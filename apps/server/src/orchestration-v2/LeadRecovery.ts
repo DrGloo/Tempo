@@ -1,10 +1,10 @@
+import { type RoutingDecisionRerouteReason } from "@drgloo/contracts/autoRouting";
 import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2Run,
   type OrchestrationV2TurnItem,
-  type RoutingDecisionRerouteReason,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/orchestrationV2";
 import { latestRootProviderFailureItem } from "@drgloo/shared/orchestrationV2ThreadError";
 
 // Unlike a delegated task, a lead run that reasoned has already been served by the model.

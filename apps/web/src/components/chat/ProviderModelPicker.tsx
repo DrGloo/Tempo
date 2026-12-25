@@ -1,13 +1,10 @@
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ResolvedKeybindingsConfig } from "@drgloo/contracts/keybindings";
+import { ANTIGRAVITY_DEFAULT_MODEL } from "@drgloo/contracts/model";
+import type { ProviderInstanceId, ProviderDriverKind } from "@drgloo/contracts/providerInstance";
 import { autoTurnSummary } from "@drgloo/client-runtime/auto-mode";
 import { useMessages } from "../../i18n/messages";
-import {
-  ANTIGRAVITY_DEFAULT_MODEL,
-  type RoutingDecision,
-  type ProviderInstanceId,
-  type EnvironmentId,
-  type ProviderDriverKind,
-  type ResolvedKeybindingsConfig,
-} from "@drgloo/contracts";
+import { type RoutingDecision } from "@drgloo/contracts/autoRouting";
 import { RegistryContext } from "@effect/atom-react";
 import { T, useGT } from "gt-react";
 import {
@@ -601,7 +598,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       >
         {docked ? (
           <DockedPickerContext value={{ modelLabel: triggerTitle }}>
-            <div className="flex max-h-(--available-height) flex-col">
+            <div className="flex max-h-(--available-height) max-w-(--available-width) flex-col">
               {/* One fixed height, so a model with more options never resizes the popup. Short
                   windows shrink it and keep the footer. */}
               <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">

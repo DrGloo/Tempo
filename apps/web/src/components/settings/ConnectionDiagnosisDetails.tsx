@@ -8,9 +8,8 @@ import {
   hasRelayRoute,
   presentConnectionDiagnosis,
 } from "@drgloo/client-runtime/connection";
-import { AsyncResult } from "effect/reactivity";
-import { msg, T, useGT, Var } from "gt-react";
-import { useMessages } from "~/i18n/messages";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 
 import { APP_VERSION } from "~/branding";

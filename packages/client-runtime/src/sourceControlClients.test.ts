@@ -1,4 +1,5 @@
-import { ProjectId, SourceControlProviderKind } from "@drgloo/contracts";
+import { SourceControlProviderKind } from "@drgloo/contracts/sourceControl";
+import { ProjectId } from "@drgloo/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { appSignInTargetForRemote, sourceControlClients } from "./sourceControlClients.ts";
@@ -96,9 +97,9 @@ describe("sourceControlClients.parseChangeRequestUrl", () => {
   });
 
   it("reads a GitLab merge request on any host, nested groups and all", () => {
-    expect(parse("https://gitlab.com/tempotools/platform/tempo/-/merge_requests/42")).toEqual({
+    expect(parse("https://gitlab.com/drgloo/platform/tempo/-/merge_requests/42")).toEqual({
       host: "gitlab.com",
-      repository: "tempotools/platform/tempo",
+      repository: "drgloo/platform/tempo",
       number: 42,
     });
     expect(parse("https://code.acme.test/team/project/-/merge_requests/9")).toEqual({
@@ -199,6 +200,16 @@ describe("sourceControlClients.parseChangeRequestUrl", () => {
     ]) {
       expect(parse(link), link).toBeNull();
     }
+  });
+});
+
+describe("sourceControlClients.parseCommitUrl", () => {
+  it("leaves a GitLab group page to no host, not even an any-host route", () => {
+    expect(
+      sourceControlClients.parseCommitUrl(
+        "https://gitlab.com/groups/gitlab-org/-/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      ),
+    ).toBeNull();
   });
 });
 
@@ -318,17 +329,14 @@ describe("sourceControlClients repository keys", () => {
   it.each([
     ["git@github.com:DrGloo/Tempo.git", "github.com/drgloo/tempo"],
     ["ssh://git@gitlab.company.com:2222/team/project.git", "gitlab.company.com/team/project"],
+    ["git@ssh.dev.azure.com:v3/DrGloo/Platform/Tempo", "dev.azure.com/drgloo/platform/_git/tempo"],
     [
-      "git@ssh.dev.azure.com:v3/TempoTools/Platform/Tempo",
-      "dev.azure.com/tempotools/platform/_git/tempo",
+      "DrGloo@vs-ssh.visualstudio.com:v3/DrGloo/Platform/Tempo",
+      "drgloo.visualstudio.com/platform/_git/tempo",
     ],
     [
-      "TempoTools@vs-ssh.visualstudio.com:v3/TempoTools/Platform/Tempo",
-      "tempotools.visualstudio.com/platform/_git/tempo",
-    ],
-    [
-      "https://TempoTools.visualstudio.com/DefaultCollection/Platform/_git/Tempo",
-      "tempotools.visualstudio.com/defaultcollection/platform/_git/tempo",
+      "https://DrGloo.visualstudio.com/DefaultCollection/Platform/_git/Tempo",
+      "drgloo.visualstudio.com/defaultcollection/platform/_git/tempo",
     ],
     ["git@ssh.dev.azure.com:v3/o/p", "ssh.dev.azure.com/v3/o/p"],
     ["ssh.dev.azure.com/v3/o/p/r", "ssh.dev.azure.com/v3/o/p/r"],

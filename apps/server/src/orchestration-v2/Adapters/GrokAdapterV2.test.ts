@@ -7,13 +7,15 @@ import {
   NodeId,
   RunAttemptId,
   RunId,
+  ProviderSessionId,
+  ThreadId,
+} from "@drgloo/contracts/baseSchemas";
+import {
   type OrchestrationV2UserInputQuestion,
   type OrchestrationV2RuntimeRequest,
-  ProviderInstanceId,
-  ProviderSessionId,
-  type RuntimeMode,
-  ThreadId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { type RuntimeMode } from "@drgloo/contracts/providerPolicy";
 import { GrokSettings } from "@drgloo/provider-grok/settings";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import { resolveSelfInvocation } from "@drgloo/shared/nodeRuntime";
@@ -44,7 +46,6 @@ import * as RuntimePolicy from "../RuntimePolicy.ts";
 import * as WorkspaceFolders from "../../workspace/WorkspaceFolders.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { acpPermissionDisposition } from "@drgloo/provider-acp/server/clientPolicy";
-import { acpCompletedTurnShouldTerminalizeTool } from "@drgloo/provider-acp/server/adapter";
 import {
   makeGrokAcpAdapterFlavor,
   makeGrokAdapterV2,
@@ -139,11 +140,11 @@ describe("GrokAdapterV2 capabilities", () => {
           code: -32603,
           errorMessage: "Internal error",
         }),
-      ).class,
+      )?.class,
       "provider_error",
     );
     assert.equal(
-      flavor.promptFailure?.(new Error("Rate limit mentioned in an ordinary error")).class,
+      flavor.promptFailure?.(new Error("Rate limit mentioned in an ordinary error"))?.class,
       "provider_error",
     );
   });
@@ -189,9 +190,12 @@ describe("GrokAdapterV2 capabilities", () => {
       },
     };
 
-    assert.isTrue(acpCompletedTurnShouldTerminalizeTool(foreground, flavor));
-    assert.isFalse(acpCompletedTurnShouldTerminalizeTool(monitor, flavor));
-    assert.isFalse(acpCompletedTurnShouldTerminalizeTool(subagent, flavor));
+    assert.isTrue(
+      flavor.extractBackgroundTaskId?.(foreground) === undefined &&
+        flavor.extractSubagentUpdate?.(foreground) === undefined,
+    );
+    assert.isFalse(flavor.extractBackgroundTaskId?.(monitor) === undefined);
+    assert.isFalse(flavor.extractSubagentUpdate?.(subagent) === undefined);
   });
 });
 

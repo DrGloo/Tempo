@@ -1,9 +1,5 @@
-import {
-  ThreadId,
-  RunId,
-  TurnItemId,
-  type OrchestrationV2HistoricalMessage,
-} from "@drgloo/contracts";
+import { ThreadId, RunId, TurnItemId } from "@drgloo/contracts/baseSchemas";
+import { type OrchestrationV2HistoricalMessage } from "@drgloo/contracts/orchestrationV2";
 import { selectHistory, renderHistory } from "@drgloo/provider-core/server/handoffBudget";
 
 const item = (id: number, kind: string, text: string): OrchestrationV2HistoricalMessage => ({

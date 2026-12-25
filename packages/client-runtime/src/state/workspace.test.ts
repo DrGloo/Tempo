@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { leftOutEnvironmentIds, type WorkspaceEnvironment } from "./workspace.ts";

@@ -8,7 +8,8 @@ import {
   threadTitleActions,
   threadTitleDeadline,
 } from "@drgloo/client-runtime/state/thread-list";
-import { AuthOrchestrationOperateScope, EnvironmentId } from "@drgloo/contracts";
+import { AuthOrchestrationOperateScope } from "@drgloo/contracts/auth";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { serverEnvironment } from "../../state/server";

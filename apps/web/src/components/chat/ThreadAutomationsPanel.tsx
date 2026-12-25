@@ -8,13 +8,9 @@ import type { MessageResolver } from "~/i18n/messages";
 import { CalendarClockIcon, PencilIcon, PlayIcon, Settings2Icon } from "lucide-react";
 import { useState } from "react";
 import { textDirection } from "~/textDirection";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type ScheduledTask,
-  type ThreadId,
-  reportedScheduledRunStatus,
-} from "@drgloo/contracts";
+import { AuthOrchestrationOperateScope } from "@drgloo/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { type ScheduledTask, reportedScheduledRunStatus } from "@drgloo/contracts/scheduledTask";
 import type { TimestampFormat } from "@drgloo/contracts/settings";
 import {
   isAtomCommandInterrupted,

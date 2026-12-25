@@ -1,4 +1,5 @@
-import { EnvironmentId, ProjectId, SourceControlProviderKind } from "@drgloo/contracts";
+import { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import { SourceControlProviderKind } from "@drgloo/contracts/sourceControl";
 import { describe, expect, it } from "vite-plus/test";
 import { nativePullRequestDestination as destination } from "../../lib/pullRequestNavigation";
 

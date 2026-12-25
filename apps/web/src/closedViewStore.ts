@@ -1,10 +1,8 @@
 import { scopedThreadKey } from "@drgloo/client-runtime/environment";
-import {
-  ChatFileAttachment,
-  INCOGNITO_BROWSER_PROFILE_ID,
-  PreviewSessionSnapshot,
-  ScopedThreadRef,
-} from "@drgloo/contracts";
+import { INCOGNITO_BROWSER_PROFILE_ID } from "@drgloo/contracts/browserProfile";
+import { ChatFileAttachment } from "@drgloo/contracts/chatAttachment";
+import { ScopedThreadRef } from "@drgloo/contracts/environment";
+import { PreviewSessionSnapshot } from "@drgloo/contracts/preview";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -29,6 +27,7 @@ interface ClosedViewStoreState {
   remember: (view: ClosedView) => string;
   defer: (id: string) => void;
   remove: (id: string) => void;
+  forget: (view: ClosedView) => void;
 }
 
 const sameTarget = (entry: ClosedViewEntry, view: ClosedView): boolean => {
@@ -147,6 +146,11 @@ export const useClosedViewStore = create<ClosedViewStoreState>()(
         }),
       remove: (id) =>
         set((state) => ({ entries: state.entries.filter((entry) => entry.id !== id) })),
+      forget: (view) =>
+        set((state) => {
+          const entries = state.entries.filter((entry) => !sameTarget(entry, view));
+          return entries.length === state.entries.length ? state : { entries };
+        }),
     }),
     {
       name: "tempo:closed-views:v2",

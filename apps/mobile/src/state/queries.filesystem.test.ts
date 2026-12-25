@@ -1,4 +1,5 @@
-import { AuthFilesystemReadScope, EnvironmentId, type AuthSessionState } from "@drgloo/contracts";
+import { AuthFilesystemReadScope, type AuthSessionState } from "@drgloo/contracts/auth";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
@@ -25,9 +26,9 @@ vi.mock("./session", () => ({
   environmentSession: { sessionStateAtom: () => state.sessionAtom },
 }));
 vi.mock("./presentation", () => ({
-  useEnvironmentPresentation: () => ({
+  useEnvironmentConnection: () => ({
     isReady: true,
-    presentation: { connection: { phase: state.phase, error: null } },
+    connection: { phase: state.phase, error: null },
   }),
 }));
 vi.mock("./pull-requests", () => ({ composerPullRequests: {} }));
@@ -41,7 +42,7 @@ vi.mock("./projects", () => ({
 }));
 vi.mock("./atom-registry", () => ({ appAtomRegistry: {} }));
 vi.mock("./orchestration", () => ({ orchestrationEnvironment: {} }));
-vi.mock("./threads", () => ({ useEnvironmentThread: vi.fn() }));
+vi.mock("./threads", () => ({}));
 vi.mock("./vcs", () => ({ vcsEnvironment: {} }));
 vi.mock("./query", () => ({
   useEnvironmentQuery: (atom: unknown) => ({

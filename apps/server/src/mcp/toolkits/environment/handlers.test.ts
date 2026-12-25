@@ -1,23 +1,22 @@
-import { CALM_HOST_PRESSURE } from "@drgloo/contracts";
+import { CALM_HOST_PRESSURE } from "@drgloo/contracts/resourceTelemetry";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import { runsWithoutModes } from "../../McpToolAccess.testkit.ts";
-import { type OrchestrationV2ThreadShell } from "@drgloo/contracts";
+import { type OrchestrationV2ThreadShell } from "@drgloo/contracts/orchestrationV2";
 import * as Deferred from "effect/Deferred";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import { expect, it } from "@effect/vitest";
 import {
-  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   EventId,
   MessageId,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   SecretRef,
   ThreadId,
-  type OrchestrationV2DomainEvent,
-  type ServerSettings,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/baseSchemas";
+import type { OrchestrationV2DomainEvent } from "@drgloo/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@drgloo/contracts/settings";
 import * as McpProviderSessions from "@drgloo/provider-core/server/McpProviderSessions";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -425,6 +424,34 @@ it.effect("tempo_mcp_server_update with projectId switches the environment's ser
     ),
   );
 });
+
+it.effect("tempo_mcp_server_update sets how a command server starts, in its own scope", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const settings = yield* Settings.ServerSettingsService;
+    const update = Effect.fnUntraced(function* (input: {
+      readonly projectId?: typeof projectId;
+      readonly server: { readonly command: string; readonly eager?: boolean };
+    }) {
+      const result = yield* toolkit
+        .handle("tempo_mcp_server_update", { name: "watcher", ...input })
+        .pipe(Stream.unwrap, Stream.runCollect);
+      return result.at(-1)?.result;
+    });
+    expect(yield* update({ server: { command: "watch", eager: true } })).toMatchObject({
+      servers: { watcher: { command: "watch", eager: true } },
+    });
+    yield* update({ projectId, server: { command: "own", eager: false } });
+    // Left out, the project's choice stays.
+    yield* update({ projectId, server: { command: "own-2" } });
+    const saved = yield* settings.getSettings;
+    expect(saved.eagerMcpServers).toEqual(["watcher"]);
+    expect(saved.projectSettingsOverrides[projectId]?.mcpServers?.watcher).toMatchObject({
+      transport: { command: "own-2" },
+      eager: false,
+    });
+  }).pipe(Effect.provide(layerEnvironment())),
+);
 
 it("preferences cuts writing-style instructions at a whole grapheme", () => {
   const view = (customInstructions: string) =>

@@ -1,15 +1,16 @@
 import { scopedThreadKey } from "@drgloo/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/models";
-import { threadCanStartHandoff } from "@drgloo/client-runtime/state/peerLinks";
-import type {
-  EnvironmentId,
-  ProjectId,
-  ScopedThreadRef,
-  ThreadWorkspaceDestination,
-} from "@drgloo/contracts";
-import { Atom } from "effect/reactivity";
+import { threadCanChangeProject } from "@drgloo/client-runtime/state/peerLinks";
+import type { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
+import type { ThreadWorkspaceDestination } from "@drgloo/contracts/rpc";
+import * as Atom from "effect/reactivity/Atom";
 
-import { dispatchCommandPalette, useCommandPaletteStore } from "../commandPaletteStore";
+import {
+  dispatchCommandPalette,
+  isCommandPaletteMounted,
+  useCommandPaletteStore,
+} from "../commandPaletteStore";
 import { registerThreadOverlay } from "../components/chat/threadOverlayRetention";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { projectEnvironment } from "./projects";
@@ -50,6 +51,9 @@ export function openThreadWorkspaceDialog(
   projectId?: ProjectId,
 ) {
   if (mode === "directory" || mode === "project-directory") {
+    if (isCommandPaletteMounted()) {
+      dispatchCommandPalette({ _tag: "OpenWorkspaceFolder", target: { thread, mode } });
+    }
     return;
   }
   appAtomRegistry.set(threadWorkspaceDialogAtom, {
@@ -78,17 +82,12 @@ export const canMoveThreadWorkspaceAtom = Atom.family((environmentId: Environmen
   }),
 );
 
-export function readCanMoveThreadWorkspace(environmentId: EnvironmentId) {
-  return appAtomRegistry.get(canMoveThreadWorkspaceAtom(environmentId));
-}
-
 /** The limits "Move to project" in the thread menu and a drop on a project folder share. */
 export function canMoveThreadWorkspace(
   thread: Pick<EnvironmentThreadShell, "environmentId" | "lineage" | "handoff">,
 ) {
   return (
-    thread.lineage.relationshipToParent !== "subagent" &&
-    threadCanStartHandoff(thread.handoff) &&
-    readCanMoveThreadWorkspace(thread.environmentId)
+    threadCanChangeProject(thread) &&
+    appAtomRegistry.get(canMoveThreadWorkspaceAtom(thread.environmentId))
   );
 }

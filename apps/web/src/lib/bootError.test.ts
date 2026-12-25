@@ -1,5 +1,6 @@
-import type { DesktopBridge, DesktopCliCommandState } from "@drgloo/contracts";
-import { describe, expect, it, vi } from "vite-plus/test";
+import type { DesktopBridge, DesktopCliCommandState } from "@drgloo/contracts/ipc";
+import { describe, expect, it } from "vite-plus/test";
+import { vi } from "vite-plus/test";
 
 import { type BootErrorEnvironment, buildErrorReport, resolveTriageCommand } from "./bootError";
 

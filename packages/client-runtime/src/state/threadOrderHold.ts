@@ -1,5 +1,6 @@
-import type { EnvironmentId } from "@drgloo/contracts";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { deadlineStore, minuteTick } from "../clock.ts";
 import type { EnvironmentThreadShell } from "./models.ts";

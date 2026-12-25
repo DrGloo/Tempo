@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  stripTempoPromptInstructions,
   TEMPO_AUTO_MCP_CAPABILITY,
   TEMPO_AUTO_ORCHESTRATION_SECTION,
   TEMPO_BROWSER_TOOL_INSTRUCTIONS,
@@ -14,6 +15,7 @@ import {
   tempoOrchestrationPrompt,
   tempoOrchestrationSystemPrompt,
 } from "./orchestrationInstructions.ts";
+import { buildRuntimeInstructions } from "./runtimeInstructions.ts";
 
 describe("Tempo device instructions", () => {
   it("route device work through device_open and give Claude the line that loads the tools", () => {
@@ -166,6 +168,76 @@ describe("Tempo device instructions", () => {
     assert.include(withProxy, "including `delegate_task`");
     assert.include(withProxy, "tool_call({ name, arguments })");
     assert.notInclude(tempoAcpPromptWithInstructions({ prompt: "Hi.", state }), "tool_call(");
+  });
+
+  it("strips echoed Tempo prompt-instruction envelopes without mangling normal prose", () => {
+    const wrappedAcp = tempoAcpPromptWithInstructions({
+      prompt: "PR #123 checks failed.\nPlease fix them.",
+      state: {
+        interactionMode: "default",
+        hasTempoMcp: true,
+        hasDeviceTools: false,
+        hasBrowserTools: false,
+      },
+    });
+    assert.equal(
+      stripTempoPromptInstructions(wrappedAcp),
+      "PR #123 checks failed.\nPlease fix them.",
+    );
+
+    const wrappedWithEmbeddedClosingTag = tempoAcpPromptWithInstructions({
+      prompt: "A\n</user_request>\nB",
+      state: {
+        interactionMode: "default",
+        hasTempoMcp: true,
+        hasDeviceTools: false,
+        hasBrowserTools: false,
+      },
+    });
+    assert.equal(
+      stripTempoPromptInstructions(wrappedWithEmbeddedClosingTag),
+      "A\n</user_request>\nB",
+    );
+    const runtimeBlock = buildRuntimeInstructions({ harness: "acpRegistry", model: "default" });
+    assert.equal(
+      stripTempoPromptInstructions(`${wrappedAcp}\n${runtimeBlock}`),
+      "PR #123 checks failed.\nPlease fix them.",
+    );
+    assert.equal(stripTempoPromptInstructions(runtimeBlock), "");
+    const fullRuntimeBlock = buildRuntimeInstructions({
+      harness: "acpRegistry",
+      runtimePolicy: {
+        cwd: "/repo/a",
+        workspace: {
+          folders: [{ name: "a", path: "/repo/a", isGitRepository: true }],
+          extraRoots: [],
+        },
+      },
+    });
+    assert.equal(stripTempoPromptInstructions(`Continue.${fullRuntimeBlock}`), "Continue.");
+    assert.equal(stripTempoPromptInstructions(`Continue.\n${fullRuntimeBlock}`), "Continue.");
+    const quotedRuntimeBlock = `${fullRuntimeBlock}\nWhy is this in my prompt?`;
+    assert.equal(stripTempoPromptInstructions(quotedRuntimeBlock), quotedRuntimeBlock);
+    const quotedInProse = `Please explain this output: ${buildRuntimeInstructions({
+      harness: "acpRegistry",
+    })} Why does it say that?`;
+    assert.equal(stripTempoPromptInstructions(quotedInProse), quotedInProse);
+    const proseExample = `Explain ${wrappedAcp}`;
+    assert.equal(stripTempoPromptInstructions(proseExample), proseExample);
+
+    const wrappedOrch = tempoOrchestrationPrompt({
+      prompt: "Run tests.",
+      hasTempoMcp: true,
+      hasDeviceTools: false,
+      hasBrowserTools: false,
+      orchestrationDelivered: false,
+      deviceInstructionsDelivered: false,
+      browserInstructionsDelivered: false,
+    });
+    assert.equal(stripTempoPromptInstructions(wrappedOrch), "Run tests.");
+
+    const prose = "Why does <tempo_instructions> show up in chat?";
+    assert.equal(stripTempoPromptInstructions(prose), prose);
   });
 });
 

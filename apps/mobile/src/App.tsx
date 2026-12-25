@@ -9,15 +9,15 @@ import {
   type NavigationAction,
   type NavigationState,
 } from "@react-navigation/native";
-import { pipe } from "effect/Function";
-import { Atom } from "effect/reactivity";
+import * as Function from "effect/Function";
+import * as Atom from "effect/reactivity/Atom";
 import { requireNativeModule } from "expo";
 import * as Linking from "expo-linking";
 import { markLaunchSplashHidden } from "./lib/launch-splash";
 import * as SplashScreen from "expo-splash-screen";
 import { useLocale } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
-import { Platform, StatusBar } from "react-native";
+import { AppState, Platform, StatusBar } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider, initialWindowMetrics } from "react-native-safe-area-context";
@@ -100,7 +100,13 @@ import { ThreadArrangementHost } from "./features/threads/ThreadArrangementSheet
 import { GlobalVoiceInputControl } from "./features/voice-input/GlobalVoiceInputControl";
 import { I18nProvider } from "./i18n/I18nProvider";
 
-import { restoreDraftLinkState, rootLinkResetAction, shouldHandleAppLink } from "./lib/appLinking";
+import {
+  consumeInitialAppURL,
+  restoreDraftLinkState,
+  rootLinkResetAction,
+  shouldHandleAppLink,
+  takeCachedAndroidNotificationPath,
+} from "./lib/appLinking";
 import {
   disposeOnFoundationReplace,
   type FoundationHotModule,
@@ -113,11 +119,13 @@ import {
 } from "./lib/rootNavigation";
 import { markLaunchSettled } from "./lib/launchSettled";
 import { useMobileNavigationTheme } from "./lib/useMobileNavigationTheme";
+import { consumeAndroidLaunchIntent } from "./native/androidLaunchIntent";
 import { useNativeWorkspaceColumnsReady } from "./native/NativeWorkspaceColumns";
 import { NativeLayoutMetricsProvider } from "./native/native-layout-metrics";
 import { readBootSnapshotSync } from "./persistence/boot-snapshot";
 import { appAtomRegistry } from "./state/atom-registry";
 import { environmentShell, shellCachesReadAtom } from "./state/shell";
+import { foregroundReturnsAtom } from "./state/threads";
 
 import "../global.css";
 
@@ -128,7 +136,7 @@ if (process.env.EXPO_PUBLIC_SHOWCASE === "1") {
 void hydrateWorkspaceSelections();
 
 function getAppStateFromPath(path: string, options: Parameters<typeof getStateFromPath>[1]) {
-  return pipe(
+  return Function.pipe(
     getStateFromPath(path, options),
     (state) => restoreDraftLinkState(state, path),
     (state) => restoreSettingsLinkState(state, settingsLinkPage()),
@@ -150,7 +158,12 @@ function defaultLinkAction(
 }
 
 async function readInitialURL() {
-  const link = await readLaunchLink().catch(() => null);
+  const link = await consumeInitialAppURL({
+    getInitialURL: () => readLaunchLink().catch(() => null),
+    clearInitialURL: () => Linking.clearInitialURL(),
+    consumeNativeLaunchIntent: () => consumeAndroidLaunchIntent("url"),
+    isAndroid: Platform.OS === "android",
+  });
   markPerfProbe("nav-link-read");
   const url = link ?? (await launchWorkspaceURL());
   markPerfProbe(
@@ -164,6 +177,15 @@ const appLinking: LinkingOptions<ReactNavigation.RootParamList> = {
   enabled: true,
   config: rootNavigationPathConfig as LinkingOptions<ReactNavigation.RootParamList>["config"],
   filter: shouldHandleAppLink,
+  ...(Platform.OS === "android" && {
+    subscribe(listener: (url: string) => void) {
+      const subscription = Linking.addEventListener("url", ({ url }) => {
+        if (rootNavigationRef.isReady()) takeCachedAndroidNotificationPath(Linking, url);
+        listener(url);
+      });
+      return () => subscription.remove();
+    },
+  }),
   // A synchronous string/null lets the container render its screens on the first pass.
   getInitialURL: () => {
     const url = launchURLNow();
@@ -230,9 +252,26 @@ function handleNavigationReady(): void {
   markPerfProbe("nav-ready");
   handleNavigationStateChange(rootNavigationRef.getRootState());
   flushRootNavigationQueue();
+  if (Platform.OS === "android") {
+    // Expo caches a tap even when the URL event arrives before navigation mounts.
+    const path = takeCachedAndroidNotificationPath(Linking);
+    if (path) linkToAppPath(path);
+  }
 }
 
 declare const module: { readonly hot?: FoundationHotModule } | undefined;
+
+/** Counts returns from the background, not Control Center or the app switcher. */
+function installForegroundReturns(): () => void {
+  let backgrounded = AppState.currentState === "background";
+  const subscription = AppState.addEventListener("change", (state) => {
+    if (state === "background") backgrounded = true;
+    if (state !== "active" || !backgrounded) return;
+    backgrounded = false;
+    appAtomRegistry.update(foregroundReturnsAtom, (count) => count + 1);
+  });
+  return () => subscription.remove();
+}
 
 const POST_LAUNCH_IDLE_AFTER_LIVE_MS = 50;
 const POST_LAUNCH_IDLE_FALLBACK_MS = 1_500;
@@ -312,6 +351,7 @@ function installPostLaunchIdleTrigger(): () => void {
 
 const outboxNeededAtBoot = readBootSnapshotSync()?.hasQueuedOutbox === true;
 const appServiceDisposers: Array<() => void> = [
+  installForegroundReturns(),
   installAppearanceRuntime(),
   installAgentThreadRowLayout(),
   installAgentNotificationNavigation(linkToAppPath),
@@ -350,9 +390,29 @@ function installDeferredAppServices(): void {
   if (appServicesDisposed || deferredAppServicesInstalled) return;
   deferredAppServicesInstalled = true;
   const deferred: DeferredAppServicesModule = require("./deferredAppServices");
+  const { scopedThreadKey } =
+    require("@drgloo/client-runtime/environment") as typeof import("@drgloo/client-runtime/environment");
+  const { subscribeMovedThreadDrafts } =
+    require("@drgloo/client-runtime/state/peerLinks") as typeof import("@drgloo/client-runtime/state/peerLinks");
+  const { environmentThreadShells, installIdleThreadPages } =
+    require("./state/threads") as typeof import("./state/threads");
+  const { moveComposerDraftContent, unsentComposerDraftKeysAtom } =
+    require("./state/use-composer-drafts") as typeof import("./state/use-composer-drafts");
+  const { installStoreUpdateChecks } =
+    require("./features/app-store/storeUpdate") as typeof import("./features/app-store/storeUpdate");
   deferredNavStateHandler = deferred.handleDeferredNavigationStateChange;
   appServiceDisposers.push(
     ...deferred.installDeferredAppServices({ outboxAlreadyInstalled: outboxNeededAtBoot }),
+    subscribeMovedThreadDrafts({
+      registry: appAtomRegistry,
+      draftKeysAtom: unsentComposerDraftKeysAtom,
+      threadShellAtom: environmentThreadShells.quietThreadShellAtom,
+      threadRefsAtom: environmentThreadShells.threadRefsAtom,
+      catalogValueAtom: environmentCatalog.catalogValueAtom,
+      move: (from, to) => moveComposerDraftContent(scopedThreadKey(from), scopedThreadKey(to)),
+    }),
+    installIdleThreadPages(),
+    installStoreUpdateChecks(),
   );
 }
 
@@ -396,10 +456,8 @@ function SplashScreenCoordinator() {
     void SplashScreen.hide();
     markLaunchSplashHidden();
     markPostSplashReady();
-    if (Platform.OS === "android") {
-      // hide() lets Android draw. Give the first frame a chance to paint before starting speech.
-      requestAnimationFrame(() => requestAnimationFrame(markLaunchSettled));
-    }
+    // hide() lets the OS draw. Give the first frame a chance to paint before other startup work.
+    requestAnimationFrame(() => requestAnimationFrame(markLaunchSettled));
   }, [
     homeBootSnapshotRowsRendered,
     homeRowsPending,

@@ -51,27 +51,22 @@ describe("reading qualifiers out of a typed query", () => {
       checks: "failing",
     });
     expect(parsePullRequestQuery("-draft:true").filters).toEqual({ draft: "hide" });
-  });
-
-  it("leaves an unknown value and a stray colon as text, and reads an unknown key as a label", () => {
-    const parsed = parsePullRequestQuery("milestone:v2 draft:maybe status: parser");
-    expect(parsed.filters).toEqual({ labels: [["milestone:v2"]] });
-    expect(parsed.text).toBe("draft:maybe status: parser");
-    expect(parsePullRequestQuery("review:constructor checks:__proto__ Status:toString")).toEqual({
-      text: "review:constructor checks:__proto__ Status:toString",
-      filters: {},
+    expect(
+      ["author:@octocat", "author:@me", "author:@@octocat"].map(
+        (query) => parsePullRequestQuery(query).filters.author,
+      ),
+    ).toEqual(["octocat", "@me", "@@octocat"]);
+    expect(parsePullRequestQuery("author:@octocat author:OctoCat").filters).toEqual({
+      author: "octocat",
     });
-  });
-
-  it("reads a quoted name holding a comma as the one label it is", () => {
-    expect(parsePullRequestQuery('label:"needs,triage"').filters.labels).toEqual([
-      ["needs,triage"],
-    ]);
-    expect(parsePullRequestQuery('label:"needs,triage",wip').filters.labels).toEqual([
-      ["needs,triage", "wip"],
-    ]);
-    expect(parsePullRequestQuery('-label:"needs,triage"').filters.excludedLabels).toEqual([
-      "needs,triage",
+    expect(
+      ["is:pr is:open is:draft", "-IS:DRAFT", "draft:false is:draft"].map((query) =>
+        parsePullRequestQuery(query),
+      ),
+    ).toEqual([
+      { text: "", filters: { draft: "only" } },
+      { text: "", filters: { draft: "hide" } },
+      { text: "", filters: { draft: "only" } },
     ]);
   });
 
@@ -99,6 +94,28 @@ describe("reading qualifiers out of a typed query", () => {
     expect(parsed.filters.labels?.[1]).toEqual(["x".repeat(200)]);
     expect(parsed.filters.author).toBe("x".repeat(200));
     expect(parsed.text).toBe("fix ".repeat(50).trim());
+  });
+
+  it("leaves an unknown value and a stray colon as text, and reads an unknown key as a label", () => {
+    const parsed = parsePullRequestQuery("size:XXL draft:maybe status: parser");
+    expect(parsed.filters).toEqual({ labels: [["size:XXL"]] });
+    expect(parsed.text).toBe("draft:maybe status: parser");
+    expect(parsePullRequestQuery("review:constructor checks:__proto__ Status:toString")).toEqual({
+      text: "review:constructor checks:__proto__ Status:toString",
+      filters: {},
+    });
+  });
+
+  it("reads a quoted name holding a comma as the one label it is", () => {
+    expect(parsePullRequestQuery('label:"needs,triage"').filters.labels).toEqual([
+      ["needs,triage"],
+    ]);
+    expect(parsePullRequestQuery('label:"needs,triage",wip').filters.labels).toEqual([
+      ["needs,triage", "wip"],
+    ]);
+    expect(parsePullRequestQuery('-label:"needs,triage"').filters.excludedLabels).toEqual([
+      "needs,triage",
+    ]);
   });
 });
 

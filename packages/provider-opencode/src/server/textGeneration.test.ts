@@ -1,4 +1,6 @@
-import { ProviderInstanceId, settingsSecretLiteral, TextGenerationError } from "@drgloo/contracts";
+import { TextGenerationError } from "@drgloo/contracts/git";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { settingsSecretLiteral } from "@drgloo/contracts/settingsSecretValue";
 import { OpenCodeSettings } from "../settings.ts";
 import type { OpencodeClient } from "@opencode-ai/sdk/v2";
 import * as NodeServices from "@effect/platform-node/NodeServices";

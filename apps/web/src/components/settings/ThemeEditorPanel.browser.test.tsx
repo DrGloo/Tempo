@@ -4,7 +4,10 @@ import { page, userEvent } from "vite-plus/test/browser";
 import type { ReactNode } from "react";
 
 import { act, render } from "../../../test/render";
-import { THEME_BACKGROUND_MAX_BYTES, THEME_BACKGROUND_VIDEO_MAX_BYTES } from "@drgloo/contracts";
+import {
+  THEME_BACKGROUND_MAX_BYTES,
+  THEME_BACKGROUND_VIDEO_MAX_BYTES,
+} from "@drgloo/contracts/assets";
 import { DEFAULT_CLIENT_SETTINGS } from "@drgloo/contracts/settings";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { THEME_BACKGROUND_LOOPS } from "../../themeBackgroundGallery";

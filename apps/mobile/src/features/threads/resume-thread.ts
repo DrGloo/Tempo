@@ -5,15 +5,14 @@ import type {
   StartThreadTurnInput,
 } from "@drgloo/client-runtime/operations";
 import type { AtomCommandResult } from "@drgloo/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  MessageId,
-  ModelSelection,
-  ProviderInteractionMode,
-  RunId,
-  RuntimeMode,
-  ThreadId,
-} from "@drgloo/contracts";
+import {
+  type EnvironmentId,
+  type MessageId,
+  type RunId,
+  type ThreadId,
+} from "@drgloo/contracts/baseSchemas";
+import { type ModelSelection } from "@drgloo/contracts/modelSelection";
+import { type ProviderInteractionMode, type RuntimeMode } from "@drgloo/contracts/providerPolicy";
 
 type Command<Input, E> = (request: {
   readonly environmentId: EnvironmentId;

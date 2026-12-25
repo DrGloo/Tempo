@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 
 import { createAtomCommandScheduler, type AtomCommandConcurrency } from "./runtime.ts";
 

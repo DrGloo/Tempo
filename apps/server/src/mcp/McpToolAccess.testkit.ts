@@ -1,13 +1,10 @@
-import {
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
-  ProjectId,
-  type ProviderInteractionMode,
-  ProviderInstanceId,
-  RunId,
-  type RuntimeMode,
-  type ThreadId,
-} from "@drgloo/contracts";
+import { ProjectId, RunId, type ThreadId } from "@drgloo/contracts/baseSchemas";
+import type {
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadShell,
+} from "@drgloo/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { ProviderInteractionMode, RuntimeMode } from "@drgloo/contracts/providerPolicy";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

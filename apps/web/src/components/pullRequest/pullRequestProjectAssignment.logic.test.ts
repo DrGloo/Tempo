@@ -1,8 +1,5 @@
-import {
-  type EnvironmentId,
-  type ProjectId,
-  type PullRequestProviderSummary,
-} from "@drgloo/contracts";
+import type { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import type { PullRequestProviderSummary } from "@drgloo/contracts/pullRequest";
 import {
   assignProjectsToEnvironments,
   rememberPullRequestHosts,

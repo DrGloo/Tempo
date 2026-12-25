@@ -9,7 +9,7 @@ import {
   prepareImageForAttachment,
 } from "./imageCompression";
 
-import type { SnapShotSource } from "@drgloo/contracts";
+import type { SnapShotSource } from "@drgloo/contracts/chatAttachment";
 import { hydrateImagesFromPersisted } from "../composerDraftStore";
 import { readImageColorSpace } from "./imageCanvas";
 import { resizeSnapShotSource } from "./snapShotSource";

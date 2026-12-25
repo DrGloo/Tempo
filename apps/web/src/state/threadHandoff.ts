@@ -1,6 +1,6 @@
 import { offersLinkedEnvironments } from "@drgloo/client-runtime/link-request";
-import type { EnvironmentId } from "@drgloo/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 
 import { createThreadDialog } from "../components/chat/threadOverlayRetention";
 import { appAtomRegistry } from "../rpc/atomRegistry";

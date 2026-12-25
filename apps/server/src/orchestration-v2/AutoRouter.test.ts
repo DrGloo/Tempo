@@ -1,12 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type ModelTier,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-} from "@drgloo/contracts";
+import { type ModelTier } from "@drgloo/contracts/autoRouting";
+import { ProjectId } from "@drgloo/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { type ServerProvider } from "@drgloo/contracts/server";
+import { DEFAULT_SERVER_SETTINGS } from "@drgloo/contracts/settings";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

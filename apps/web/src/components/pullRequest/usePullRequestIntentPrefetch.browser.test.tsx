@@ -1,25 +1,22 @@
-import { EnvironmentId, ProjectId } from "@drgloo/contracts";
+import { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 
-const state = vi.hoisted(() => ({ reads: [] as Array<unknown> }));
+const state = vi.hoisted(() => ({ mounts: [] as Array<unknown> }));
 vi.mock(import("~/state/pullRequests"), async (original) => {
   const actual = await original();
   return {
     ...actual,
     pullRequestEnvironment: {
       ...actual.pullRequestEnvironment,
-      detail: ((target: unknown) => target) as never,
-      activity: ((target: unknown) => ({ activity: target })) as never,
+      detail: ((target: unknown) => {
+        state.mounts.push(target);
+        return Atom.make(target);
+      }) as never,
+      activity: ((target: unknown) => Atom.make({ activity: target })) as never,
     },
   };
 });
-vi.mock(import("~/state/query"), async (original) => ({
-  ...(await original()),
-  useEnvironmentQuery: ((target: unknown) => {
-    if (target !== null || state.reads.length > 0) state.reads.push(target);
-    return {};
-  }) as never,
-}));
 
 import { act, fakeTimers, render } from "../../../test/render";
 import { usePullRequestIntentPrefetch } from "./usePullRequestIntentPrefetch";
@@ -48,7 +45,7 @@ function Rows() {
 }
 
 it("reads the panel's detail without eagerly prefetching activity once intent rests on a row for 150 ms", async () => {
-  state.reads = [];
+  state.mounts = [];
   await using screen = await render(<Rows />, {
     // A bare hook probe; nothing here navigates.
     router: false,
@@ -62,11 +59,11 @@ it("reads the panel's detail without eagerly prefetching activity once intent re
     leave.click();
   });
   await act(() => vi.advanceTimersByTime(1_000));
-  expect(state.reads).toEqual([]);
+  expect(state.mounts).toEqual([]);
 
   await act(() => rest.click());
   await act(() => vi.advanceTimersByTime(149));
-  expect(state.reads).toEqual([]);
+  expect(state.mounts).toEqual([]);
   await act(() => vi.advanceTimersByTime(1));
   // Query atoms key on JSON order: this is the order the PRs page panel reads.
   const reference = {
@@ -75,11 +72,14 @@ it("reads the panel's detail without eagerly prefetching activity once intent re
     number: 7,
     host: "github.com",
   };
-  expect(state.reads.length).toBeGreaterThan(0);
-  expect([...new Set(state.reads.map((read) => JSON.stringify(read)))]).toEqual([
+  expect(state.mounts.length).toBeGreaterThan(0);
+  expect([...new Set(state.mounts.map((read) => JSON.stringify(read)))]).toEqual([
     JSON.stringify({ environmentId, input: { ...reference, allowStale: false } }),
   ]);
 
   await act(() => leave.click());
-  expect(state.reads.slice(-1)).toEqual([null]);
+  expect(state.mounts.slice(-1)[0]).toEqual({
+    environmentId,
+    input: { ...reference, allowStale: false },
+  });
 });

@@ -9,7 +9,7 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/chatAttachment";
 import { imageMimeType } from "@drgloo/shared/image";
 import * as Schema from "effect/Schema";
 import type { ResolvedSharePayload, SharePayload } from "expo-sharing";
@@ -429,7 +429,7 @@ export async function buildIncomingShareDraft(input: {
     }
     const supportedImageMimeType = imageMimeType({ name, mimeType });
     if (supportedImageMimeType === null) {
-      warnings.push(m(msg("'{name}' is not a supported image type.", { name })));
+      warnings.push(m(msg("''{name}'' is not a supported image type.", { name })));
       await releaseOwnedFiles(input.fileReader, [uri, payload.value]);
       continue;
     }

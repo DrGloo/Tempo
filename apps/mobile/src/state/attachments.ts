@@ -3,8 +3,8 @@ import type { AtomCommand } from "@drgloo/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
   EnvironmentAuthorizationError,
-  type EnvironmentId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/auth";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import { msg } from "gt-react-native";
 import { withI18nMessage } from "@drgloo/client-runtime/errors";

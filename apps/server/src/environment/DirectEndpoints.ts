@@ -1,4 +1,4 @@
-import type { ServerDirectEndpoint } from "@drgloo/contracts";
+import type { ServerDirectEndpoint } from "@drgloo/contracts/server";
 import { buildTailscaleHttpsBaseUrl, probeTailscaleHttpsEndpoint } from "@drgloo/tailscale";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -7,7 +7,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
-import { HttpClient } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 
@@ -26,7 +26,6 @@ import {
   isLoopbackHost,
   isPrivateNetworkAddress,
   isVirtualInterface,
-  isVpnTunnelAddress,
   WINDOWS_HOST_ADAPTER_MAC,
 } from "../startupAccess.ts";
 
@@ -74,8 +73,8 @@ export function resolveBoundEndpoints(input: {
             !entry.internal &&
             entry.family === "IPv4" &&
             isAdvertisableAddress(entry.address) &&
+            // VPN and proxy clients number their tunnels here, so it is never a LAN.
             !isBenchmarkingHost(entry.address) &&
-            !isVpnTunnelAddress(entry.address) &&
             !(input.platform === "win32" && WINDOWS_HOST_ADAPTER_MAC.test(entry.mac)),
         )
         .map((entry) => entry.address)
@@ -133,31 +132,37 @@ export const readIsolatedLinuxBridges = Effect.fn("DirectEndpoints.readIsolatedL
 );
 
 /**
- * AWS, GCP, Azure, DigitalOcean, Hetzner, Linode, Vultr, and Oracle all serve
- * instance metadata at this address. A plain TCP connect skips HTTP proxies,
- * which would otherwise answer for a machine that is not in a cloud.
+ * Most clouds serve instance metadata here. A raw socket skips HTTP proxies
+ * that would answer for any machine, and only an HTTP reply counts: a VPN
+ * tunnel such as Tailscale's can accept the connect with nothing behind it.
  */
 const CLOUD_METADATA_ADDRESS = "169.254.169.254";
 const CLOUD_METADATA_TIMEOUT_MS = 300;
 
-const probeCloudMetadata = Effect.callback<boolean>((resume) => {
-  const socket = NodeNet.connect({
-    host: CLOUD_METADATA_ADDRESS,
-    port: 80,
-    timeout: CLOUD_METADATA_TIMEOUT_MS,
+/** @public */
+export const probeCloudMetadata = (host = CLOUD_METADATA_ADDRESS, port = 80) =>
+  Effect.callback<boolean>((resume) => {
+    const socket = NodeNet.connect({ host, port, timeout: CLOUD_METADATA_TIMEOUT_MS });
+    let received = "";
+    let settled = false;
+    const settle = (found: boolean) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resume(Effect.succeed(found));
+    };
+    socket.once("connect", () => {
+      socket.write(`GET / HTTP/1.0\r\nHost: ${host}\r\n\r\n`);
+    });
+    socket.on("data", (chunk: Buffer) => {
+      received += chunk.toString("latin1", 0, 5);
+      if (received.length >= 5) settle(received.startsWith("HTTP/"));
+    });
+    socket.once("close", () => settle(false));
+    socket.once("timeout", () => settle(false));
+    socket.once("error", () => settle(false));
+    return Effect.sync(() => socket.destroy());
   });
-  let settled = false;
-  const settle = (found: boolean) => {
-    if (settled) return;
-    settled = true;
-    socket.destroy();
-    resume(Effect.succeed(found));
-  };
-  socket.once("connect", () => settle(true));
-  socket.once("timeout", () => settle(false));
-  socket.once("error", () => settle(false));
-  return Effect.sync(() => socket.destroy());
-});
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -169,12 +174,12 @@ export const make = Effect.gen(function* () {
   const networkInterfaces = yield* HostProcess.NetworkInterfaces;
   const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
   // Only the service default listens on every interface without being asked,
-  // so only it checks once whether it runs in a cloud. The check starts now so
-  // the first client does not wait for its timeout.
+  // so only it checks once whether it runs in a cloud.
   const onCloudVm = config.privateNetworkOnly
-    ? yield* Effect.cached(probeCloudMetadata)
+    ? yield* Effect.cached(probeCloudMetadata())
     : Effect.succeed(false);
-  yield* Effect.forkDetach(onCloudVm);
+  // Starts now so the first client does not wait for its timeout.
+  if (config.privateNetworkOnly) yield* Effect.forkDetach(onCloudVm);
 
   const servedEndpoint = yield* Ref.make<Option.Option<string>>(Option.none());
   let boundCaptureSeq = 0;
@@ -182,30 +187,35 @@ export const make = Effect.gen(function* () {
     readonly seq: number;
     readonly endpoints: ReadonlyArray<ServerDirectEndpoint>;
   } | null = null;
-  const resolveAvailable = Effect.fn("DirectEndpoints.resolveAvailable")(function* () {
-    const isCloudVm = yield* onCloudVm;
+  const resolveBound = Effect.fn("DirectEndpoints.resolveBound")(function* (
+    host: string | undefined,
+  ) {
+    const isCloudVm = isLoopbackHost(host) ? false : yield* onCloudVm;
     const captureSeq = ++boundCaptureSeq;
     const interfaces = networkInterfaces();
     const isolatedBridges =
-      platform === "linux" && isWildcardHost(config.host)
+      platform === "linux" && isWildcardHost(host)
         ? yield* readIsolatedLinuxBridges(Object.keys(interfaces)).pipe(
             Effect.provideService(FileSystem.FileSystem, fileSystem),
           )
         : undefined;
     const bound = resolveBoundEndpoints({
       platform,
-      host: config.host,
+      host,
       port: config.port,
       interfaces,
       onCloudVm: isCloudVm,
       ...(isolatedBridges === undefined ? {} : { isolatedBridges }),
     });
-    const servedUrl = yield* Ref.get(servedEndpoint);
     // Order by interface capture time so a slower bridge check cannot regress a newer sample.
-    const endpoints =
-      latestBoundCapture !== null && captureSeq < latestBoundCapture.seq
-        ? latestBoundCapture.endpoints
-        : (latestBoundCapture = { seq: captureSeq, endpoints: bound }).endpoints;
+    return latestBoundCapture !== null && captureSeq < latestBoundCapture.seq
+      ? latestBoundCapture.endpoints
+      : (latestBoundCapture = { seq: captureSeq, endpoints: bound }).endpoints;
+  });
+
+  const resolveAvailable = Effect.fn("DirectEndpoints.resolveAvailable")(function* () {
+    const endpoints = yield* resolveBound(config.host);
+    const servedUrl = yield* Ref.get(servedEndpoint);
     return Option.isSome(servedUrl)
       ? [...endpoints, { kind: "tailnet" as const, httpBaseUrl: servedUrl.value }]
       : endpoints;

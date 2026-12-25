@@ -1,9 +1,7 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import {
-  AuthOrchestrationOperateScope,
-  type EditorId,
-  type EnvironmentId,
-} from "@drgloo/contracts";
+import { AuthOrchestrationOperateScope } from "@drgloo/contracts/auth";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { EditorId } from "@drgloo/contracts/editor";
 import { squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
 import { useMessages, T, useGT, Var } from "gt-react";
 

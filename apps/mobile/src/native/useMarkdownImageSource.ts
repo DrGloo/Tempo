@@ -1,9 +1,9 @@
 import { resolveFilesystemReadAccess } from "@drgloo/client-runtime/state/filesystem";
-import { useEnvironmentPresentation } from "../state/presentation";
+import { useEnvironmentConnection } from "../state/presentation";
 import { useEnvironmentQuery } from "../state/query";
 import { resolveMobileMarkdownMediaSource } from "../lib/markdownMediaSource";
 import { resolveAssetUrl } from "@drgloo/client-runtime/state/assets";
-import type { EnvironmentId, ThreadId } from "@drgloo/contracts";
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import type { MarkdownImageSourceResolver } from "./SelectableMarkdownText.types";
 import { normalizeNativeMarkdownUrl } from "../lib/markdownLinks";
 import { useCallback } from "react";
@@ -24,13 +24,13 @@ export function useMarkdownImageSource(props: {
   const m = useMessages();
   const { environmentId, threadId, workspaceRoot, captured } = props;
   const connection = usePreparedConnection(environmentId);
-  const environment = useEnvironmentPresentation(environmentId);
-  const connectionPhase = environment.presentation?.connection.phase;
+  const environment = useEnvironmentConnection(environmentId);
+  const connectionPhase = environment.connection?.phase;
   const session = useEnvironmentQuery(environmentSession.sessionStateAtom(environmentId));
   const fileAccess = resolveFilesystemReadAccess(
     {
       isCatalogReady: environment.isReady,
-      connection: environment.presentation?.connection ?? null,
+      connection: environment.connection,
       session: session.data,
       sessionError: session.error,
     },

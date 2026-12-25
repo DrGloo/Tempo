@@ -2,20 +2,22 @@
  * Translatable copies of the English labels in `@drgloo/contracts` helpers. Same ids, same
  * English; apps call these instead of the contracts helpers so the text follows the UI language.
  */
+import type { BrowserImportFailureReason } from "@drgloo/contracts/browserImport";
 import {
-  type BrowserImportFailureReason,
-  isRuntimeModeAbove,
   managedCapabilityDenial as contractsManagedCapabilityDenial,
   managedUpdatesDenial as contractsManagedUpdatesDenial,
   type ManagedPolicySummary,
-  type ProjectCloneSnapshot,
-  type ProjectCloneStage,
+} from "@drgloo/contracts/managedPolicy";
+import {
   RUN_STOPPED_BY_PROVIDER_REASON,
   RUN_STOPPED_BY_USER_REASON,
-  type RuntimeMode,
+} from "@drgloo/contracts/orchestrationV2";
+import type { ProjectCloneSnapshot, ProjectCloneStage } from "@drgloo/contracts/projectClone";
+import { isRuntimeModeAbove, type RuntimeMode } from "@drgloo/contracts/providerPolicy";
+import {
   type WorktreeSetupStageId,
   worktreeSetupStageLabel as contractsWorktreeSetupStageLabel,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/worktreeSetup";
 import type { IdleCompactionMode } from "@drgloo/contracts/settings";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
@@ -287,19 +289,22 @@ const INSTALL_HINTS = [
     },
   ),
   msg("Add a Bitbucket token in Settings → Source control & issues."),
+  msg(
+    "Add your Bitbucket server URL and an HTTP access token in Settings → Source control & issues.",
+  ),
   msg("Install the Origin CLI with {install}, then run {login}.", {
     install: "`curl -fsSL https://downloads.cursor.com/origin/install.sh | sh`",
     login: "`origin auth login`",
   }),
   msg(
-    "Install {fj} 0.6 or later from {fjUrl} and run {fjLogin}, or install {tea} 0.16 or later from {teaUrl} and run {teaLogin} for each Forgejo or Gitea server.",
+    "Install {fj} 0.6 or later from {fjUrl} and run {fjLogin}, or install {gt} 2.0 or later from {gtUrl} and run {gtLogin} for each Forgejo or Gitea server.",
     {
       fj: "`fj`",
       fjUrl: "https://codeberg.org/forgejo-contrib/forgejo-cli",
       fjLogin: "`fj --host <server-url> auth add-token`",
-      tea: "`tea`",
-      teaUrl: "https://gitea.com/gitea/tea",
-      teaLogin: "`tea login add`",
+      gt: "`gt`",
+      gtUrl: "https://gitea.com/gitea/cli",
+      gtLogin: "`gt auth login --host <server-url>`",
     },
   ),
   msg(

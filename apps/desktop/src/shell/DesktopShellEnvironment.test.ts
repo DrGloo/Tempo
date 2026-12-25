@@ -31,6 +31,7 @@ const cacheCodec = Schema.fromJsonString(
     version: Schema.Number,
     key: Schema.String,
     environment: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
+    fromUserShell: Schema.optionalKey(Schema.Boolean),
   }),
 );
 const encodeCache = Schema.encodeSync(cacheCodec);
@@ -477,7 +478,6 @@ describe("DesktopShellEnvironment", () => {
             NODE_EXTRA_CA_CERTS: "/cached/ca.pem",
             SSL_CERT_FILE: "/cached/cert.pem",
             SSL_CERT_DIR: "/cached/certs",
-            TEMPO_TELEMETRY_ENABLED: "false",
             SSH_AUTH_SOCK: "/stale.sock",
             NODE_OPTIONS: "--bad",
           },
@@ -518,11 +518,76 @@ describe("DesktopShellEnvironment", () => {
         assert.equal(env.NODE_EXTRA_CA_CERTS, "/launcher/ca.pem");
         assert.equal(env.SSL_CERT_FILE, "");
         assert.equal(env.SSL_CERT_DIR, "/cached/certs");
-        assert.isUndefined(env.TEMPO_TELEMETRY_ENABLED);
         assert.equal(env.SSH_AUTH_SOCK, "/current.sock");
         assert.isUndefined(env.NODE_OPTIONS);
         assert.equal(yield* fs.readFileString(cachePath), contents);
       }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("retains the last successful cache when the user shell fails", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const stateDir = yield* fs.makeTempDirectoryScoped();
+      const contents = encodeCache({
+        version: 1,
+        key: '["darwin","/test-home","/opt/homebrew/bin/fish",""]',
+        environment: {
+          PATH: "/cached/bin",
+          __MISE_DIFF: "cached-mise",
+          JAVA_HOME: "/cached/java",
+          PNPM_HOME: "/cached/pnpm",
+          NODE_EXTRA_CA_CERTS: "/cached/ca.pem",
+          SSL_CERT_FILE: "/cached/cert.pem",
+          SSL_CERT_DIR: "/cached/certs",
+          SSH_AUTH_SOCK: "/stale.sock",
+          NODE_OPTIONS: "--bad",
+        },
+        fromUserShell: true,
+      });
+      const cachePath = `${stateDir}/shell-environment-cache.json`;
+      yield* fs.writeFileString(cachePath, contents);
+      const env: NodeJS.ProcessEnv = {
+        SHELL: "/opt/homebrew/bin/fish",
+        PATH: "/usr/bin",
+        __MISE_DIFF: "launcher-mise",
+        JAVA_HOME: "/launcher/java",
+        NODE_EXTRA_CA_CERTS: "/launcher/ca.pem",
+        SSL_CERT_FILE: "",
+        SSH_AUTH_SOCK: "/current.sock",
+      };
+      const prepared = yield* runShellEnvironment({
+        env,
+        stateDir,
+        platform: "darwin",
+        handler: (command) =>
+          command._tag === "StandardCommand" && command.command === "/bin/zsh"
+            ? envOutput({ PATH: "/fallback/bin" })
+            : { output: "", exitCode: 7 },
+        use: (service) =>
+          Effect.gen(function* () {
+            yield* service.installIntoProcess;
+            const replay = yield* Stream.runHead(service.updates);
+            assert.isTrue(Option.isSome(replay));
+            if (Option.isSome(replay)) {
+              assert.equal(replay.value.environment.JAVA_HOME, "/launcher/java");
+              assert.equal(replay.value.environment.NODE_EXTRA_CA_CERTS, "/launcher/ca.pem");
+            }
+            return yield* service.awaitDiscovery;
+          }),
+      });
+      assert.equal(prepared, true);
+      // A fallback adds its folders without hiding the cache.
+      assert.equal(env.PATH, "/cached/bin:/usr/bin:/fallback/bin");
+      assert.equal(env.__MISE_DIFF, "cached-mise");
+      assert.equal(env.JAVA_HOME, "/launcher/java");
+      assert.equal(env.PNPM_HOME, "/cached/pnpm");
+      assert.equal(env.NODE_EXTRA_CA_CERTS, "/launcher/ca.pem");
+      assert.equal(env.SSL_CERT_FILE, "");
+      assert.equal(env.SSL_CERT_DIR, "/cached/certs");
+      assert.equal(env.SSH_AUTH_SOCK, "/current.sock");
+      assert.isUndefined(env.NODE_OPTIONS);
+      assert.equal(yield* fs.readFileString(cachePath), contents);
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("cancels background discovery when the application scope closes", () =>
@@ -596,7 +661,10 @@ describe("DesktopShellEnvironment", () => {
         env,
         platform: "linux",
         userShell: "/usr/local/bin/fish",
-        use: (service) => discovery(service).pipe(Effect.map(([, fromUserShell]) => fromUserShell)),
+        use: (service) =>
+          Effect.all([discovery(service), service.discoveryFinished]).pipe(
+            Effect.map(([[, fromUserShell], profileKnown]) => fromUserShell && !profileKnown),
+          ),
         handler: (command) => {
           if (command._tag !== "StandardCommand") return "";
           commands.push(command.command);
@@ -608,7 +676,8 @@ describe("DesktopShellEnvironment", () => {
 
       assert.deepEqual(commands, ["/bin/failing", "/usr/local/bin/fish"]);
       assert.equal(env.PATH, "/home/test/.local/bin:/usr/bin");
-      // The account's own login shell answered.
+      // The account's own login shell answered, which is enough for PATH. SHELL is where the user
+      // can have set a telemetry opt-out, and it failed, so telemetry stays paused.
       assert.isTrue(answered);
 
       // Only the platform fallback answered: its PATH can miss folders the user's shell adds.
@@ -870,6 +939,7 @@ describe("DesktopShellEnvironment", () => {
             assert.equal(env.PATH, "/usr/bin");
             // The login-shell probe has not reported yet, so discovery has not settled.
             assert.isFalse(yield* service.discoveryFinished);
+            assert.isFalse(Option.getOrThrow(yield* Stream.runHead(service.updates)).discovered);
             // The Linux probe checks the D-Bus socket on the real filesystem, which the clock does not await.
             const published = yield* service.updates.pipe(
               Stream.filter((snapshot) => snapshot.environment.PATH === "/fish/bin:/usr/bin"),
@@ -879,7 +949,7 @@ describe("DesktopShellEnvironment", () => {
 
             fishReady = true;
             yield* TestClock.adjust("30 seconds");
-            assert.isTrue(Option.isSome(yield* Fiber.join(published)));
+            assert.isTrue(Option.getOrThrow(yield* Fiber.join(published)).discovered);
             assert.equal(env.PATH, "/fish/bin:/usr/bin");
             return true;
           }),
@@ -898,6 +968,7 @@ describe("DesktopShellEnvironment", () => {
         use: (service) =>
           Effect.gen(function* () {
             assert.isTrue(yield* service.awaitDiscovery);
+            assert.isTrue(Option.getOrThrow(yield* Stream.runHead(service.updates)).discovered);
             yield* TestClock.adjust("5 minutes");
             return true;
           }),

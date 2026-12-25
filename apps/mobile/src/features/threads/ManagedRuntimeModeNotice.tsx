@@ -1,11 +1,10 @@
 import { managedRuntimeModeDenial } from "@drgloo/client-runtime/contract-labels";
 import {
   clampManagedRuntimeMode,
-  type EnvironmentId,
   type ManagedPolicySummary,
-  type RuntimeMode,
-  type ThreadId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/managedPolicy";
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { RuntimeMode } from "@drgloo/contracts/providerPolicy";
 import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 

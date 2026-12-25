@@ -10,34 +10,34 @@ import {
 import { foldPullRequestCompletionSearch } from "@drgloo/shared/pullRequestComposerTrigger";
 import { resolveFilesystemReadAccess } from "@drgloo/client-runtime/state/filesystem";
 import { environmentSession } from "./session";
-import { useEnvironmentPresentation } from "./presentation";
+import { useEnvironmentConnection } from "./presentation";
 import { mergeBranchRefPages, type VcsRefTarget } from "@drgloo/client-runtime/state/vcs";
-import type {
-  EnvironmentId,
-  OrchestrationV2ProjectedTurnItem,
-  ProjectId,
-  ThreadPullRequestLink,
-  VcsListRefsInput,
-  VcsListRefsResult,
-  VcsRef,
-} from "@drgloo/contracts";
+import {
+  type EnvironmentId,
+  type ProjectId,
+  trimAsciiWhitespace,
+} from "@drgloo/contracts/baseSchemas";
+import type { VcsListRefsInput, VcsListRefsResult, VcsRef } from "@drgloo/contracts/git";
+import type { OrchestrationV2ProjectedTurnItem } from "@drgloo/contracts/orchestrationV2";
+import type { ThreadPullRequestLink } from "@drgloo/contracts/threadPullRequest";
 import {
   createThreadSearchResultsAtomFamily,
   makeThreadSearchKey,
+  THREAD_SEARCH_SETTLE_MS,
   visibleThreadSearch,
   type EnvironmentThreadSearchMatch,
   type SettledThreadSearch,
   type ThreadSearchResultsState,
   type ThreadSearchScope,
 } from "@drgloo/client-runtime/state/thread-search";
-import { trimAsciiWhitespace } from "@drgloo/contracts";
 import { messageSearchTokens } from "@drgloo/shared/paletteSearch";
 import { normalizeThreadSearchQuery } from "@drgloo/shared/String";
 import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import { turnItemDetailRevision } from "@drgloo/client-runtime/work-log/item-detail";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect, useMemo, useState } from "react";
 
 import { appAtomRegistry } from "./atom-registry";
@@ -233,6 +233,8 @@ export function useThreadSearch(
   /** The query `matches` are for, which lags the typed one while a search runs. */
   readonly query: string;
   readonly isPending: boolean;
+  /** False until the final response (or settle window) has rendered once, so all timely environments rank fairly. */
+  readonly isSettled: boolean;
   /** No environment could run the search for the current query, so an empty result is not "no matches". */
   readonly failed: boolean;
 } {
@@ -280,6 +282,10 @@ export function useThreadSearch(
     : { query: "", matches: EMPTY_THREAD_SEARCH_MATCHES };
   // The shown results' rows stay mounted until newer results replace them.
   const shownKey = visible.query === "" ? null : searchKeyOf(visible.query);
+  const [settledKey, setSettledKey] = useState<string | null>(null);
+  if (settledKey !== null && settledKey !== shownKey) {
+    setSettledKey(null);
+  }
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- mounts the shown search results' rows into the shared thread registry until newer results replace them
   useEffect(() => {
     if (shownKey === null) return;
@@ -296,10 +302,29 @@ export function useThreadSearch(
       for (const release of releases) release();
     };
   }, [shownKey]);
+  const isShowingCurrentSearch = shownKey !== null && shownKey === searchKey;
+  const settleDelayMs =
+    !isShowingCurrentSearch || settledKey === shownKey
+      ? null
+      : result.isLoading
+        ? THREAD_SEARCH_SETTLE_MS
+        : 0;
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- locks multi-environment result order after the final response renders or the settle window expires
+  useEffect(() => {
+    if (settleDelayMs === null || shownKey === null) return;
+    const timer = setTimeout(() => {
+      setSettledKey(shownKey);
+    }, settleDelayMs);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [settleDelayMs, shownKey]);
+  const isSettled = shownKey !== null && settledKey === shownKey;
   return {
     matches: visible.matches,
     query: visible.query,
     isPending,
+    isSettled,
     failed,
   };
 }
@@ -455,11 +480,11 @@ export function useComposerPathSearch(target: ComposerPathSearchTarget) {
       ? null
       : environmentSession.sessionStateAtom(debouncedTarget.environmentId),
   );
-  const fileEnvironment = useEnvironmentPresentation(debouncedTarget.environmentId);
+  const fileEnvironment = useEnvironmentConnection(debouncedTarget.environmentId);
   const fileAccess = resolveFilesystemReadAccess(
     {
       isCatalogReady: fileEnvironment.isReady,
-      connection: fileEnvironment.presentation?.connection ?? null,
+      connection: fileEnvironment.connection,
       session: fileAccessSession.data,
       sessionError: fileAccessSession.error,
     },

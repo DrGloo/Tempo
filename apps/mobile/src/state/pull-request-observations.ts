@@ -12,8 +12,11 @@ type ObservedPullRequestStatus = Pick<
 
 export { reconcileThreadPullRequestSnapshots };
 import { threadPullRequestKeyOf } from "@drgloo/client-runtime/thread-pull-requests";
-import type { EnvironmentId, PullRequestSummary, ThreadPullRequestLink } from "@drgloo/contracts";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { PullRequestSummary } from "@drgloo/contracts/pullRequest";
+import type { ThreadPullRequestLink } from "@drgloo/contracts/threadPullRequest";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { rememberBounded } from "./thread-pr-presentation";
 

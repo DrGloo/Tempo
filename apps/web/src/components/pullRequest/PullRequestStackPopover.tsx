@@ -1,5 +1,6 @@
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { PullRequestRef, PullRequestStackMembership } from "@drgloo/contracts/pullRequest";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
-import type { EnvironmentId, PullRequestRef, PullRequestStackMembership } from "@drgloo/contracts";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 import { usePullRequestStack } from "~/state/usePullRequestStack";

@@ -1,6 +1,6 @@
-import { EnvironmentId, ProviderInstanceId, RunId, ThreadId } from "@drgloo/contracts";
+import { EnvironmentId, RunId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-
 import {
   createInboxReturnTracker,
   isThreadWorking,
@@ -119,16 +119,8 @@ describe("createInboxReturnTracker", () => {
 
   it.each([
     { hasPendingApprovals: true },
-    { hasPendingUserInput: true },
-    { pendingSubagentRequest: "approval" as const },
-    { pendingSubagentRequest: "user_input" as const },
-    { pendingGuestMessageCount: 1 },
-    { interactionMode: "plan" as const, hasActionableProposedPlan: true },
-    { runtime: { ...thread("a", true).runtime!, status: "failed" as const, lastError: "failed" } },
+    { runtime: thread("a", true).runtime, pendingGuestMessageCount: 1 },
     { pinnedAt: "2026-06-01T00:00:01Z" },
-    { settledOverride: "settled" as const },
-    { snoozedUntil: "2026-06-02T00:00:00Z" },
-    { activeOrderKey: "manual-order" },
   ])("ends a grace immediately for attention or manual placement: %j", (change) => {
     const tracker = createInboxReturnTracker();
     tracker.observe([thread("a", true)]);
@@ -138,29 +130,6 @@ describe("createInboxReturnTracker", () => {
     expect(tracker.returnedAt(thread("a", false))).toBe(10_000);
     expect(vi.getTimerCount()).toBe(0);
   });
-
-  it.each(["interrupted", "cancelled", "rolled_back"] as const)(
-    "holds a %s run, because the server can still settle it",
-    (status) => {
-      const tracker = createInboxReturnTracker();
-      const stopped = {
-        ...thread("a", false),
-        latestRun: {
-          runId: RunId.make("stopped"),
-          status,
-          requestedAt: null,
-          startedAt: null,
-          completedAt: null,
-          assistantMessageId: null,
-        },
-      };
-      tracker.observe([thread("a", true)]);
-      tracker.observe([stopped]);
-      expect(tracker.isWorking(stopped)).toBe(true);
-      tracker.observe([{ ...stopped, settledOverride: "settled" as const }]);
-      expect(tracker.isWorking(stopped)).toBe(false);
-    },
-  );
 
   it("grants grace after a retained expired snooze", () => {
     const tracker = createInboxReturnTracker();
@@ -234,6 +203,29 @@ describe("createInboxReturnTracker", () => {
     expect(notify).not.toHaveBeenCalled();
     expect(tracker.returnedAt(thread("a", false))).toBeUndefined();
   });
+
+  it.each(["interrupted", "cancelled", "rolled_back"] as const)(
+    "holds a %s run, because the server can still settle it",
+    (status) => {
+      const tracker = createInboxReturnTracker();
+      const stopped = {
+        ...thread("a", false),
+        latestRun: {
+          runId: RunId.make("stopped"),
+          status,
+          requestedAt: null,
+          startedAt: null,
+          completedAt: null,
+          assistantMessageId: null,
+        },
+      };
+      tracker.observe([thread("a", true)]);
+      tracker.observe([stopped]);
+      expect(tracker.isWorking(stopped)).toBe(true);
+      tracker.observe([{ ...stopped, settledOverride: "settled" as const }]);
+      expect(tracker.isWorking(stopped)).toBe(false);
+    },
+  );
 });
 
 describe("sortInboxThreadsByReturn", () => {

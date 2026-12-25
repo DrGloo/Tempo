@@ -1,11 +1,6 @@
 import type { NavigationState } from "@react-navigation/native";
-import {
-  EnvironmentId,
-  IssueTrackerKind,
-  ProjectId,
-  type IssueListEntry,
-  type IssueRef,
-} from "@drgloo/contracts";
+import { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import { IssueTrackerKind, type IssueListEntry, type IssueRef } from "@drgloo/contracts/issue";
 
 /** Route params that name one issue. Plain strings, so a link can carry them. */
 export type IssueParams = {

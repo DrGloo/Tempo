@@ -2,7 +2,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
 import { assert, it } from "@effect/vitest";
-import { ProviderInstanceId, ProviderSetupError, type ProviderAuthState } from "@drgloo/contracts";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { ProviderSetupError, type ProviderAuthState } from "@drgloo/contracts/providerSetup";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -72,16 +73,12 @@ const makeHarness = Effect.fn("makeAuthTestHarness")(function* (
   const closed = yield* Deferred.make<void>();
   const authenticateCalled = yield* Deferred.make<void>();
   const events: string[] = [];
-  let receiveAuthorizationUrl:
-    | ((url: string) => Effect.Effect<void, AcpErrors.AcpError>)
-    | undefined;
   let forwarded = 0;
   let catalog = ["previous-account-model"];
   const auth = yield* makeAntigravityAuth({
     instanceId,
     makeRuntime: (input) =>
       Effect.gen(function* () {
-        receiveAuthorizationUrl = input.onAuthorizationUrl;
         events.push("process-open");
         yield* Effect.addFinalizer(() =>
           Effect.gen(function* () {
@@ -166,12 +163,6 @@ const makeHarness = Effect.fn("makeAuthTestHarness")(function* (
     catalog: () => catalog,
     forwarded: () => forwarded,
     loginCodes,
-    receiveAuthorizationUrl: (url: string) =>
-      Effect.suspend(() =>
-        receiveAuthorizationUrl
-          ? receiveAuthorizationUrl(url)
-          : Effect.die("Authorization URL receiver is not ready."),
-      ),
   };
 });
 

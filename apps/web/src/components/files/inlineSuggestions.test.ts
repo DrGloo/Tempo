@@ -1,5 +1,5 @@
 import type { EditPredictRequest } from "@pierre/diffs/edit";
-import { EnvironmentId } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {

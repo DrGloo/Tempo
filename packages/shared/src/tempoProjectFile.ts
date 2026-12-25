@@ -1,7 +1,10 @@
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
-import { TempoProjectFile, TEMPO_PROJECT_FILE_SCHEMA_URL } from "@drgloo/contracts";
+import {
+  TempoProjectFile,
+  TEMPO_PROJECT_FILE_SCHEMA_URL,
+} from "@drgloo/contracts/tempoProjectFile";
 
 import { fromLenientJson } from "./schemaJson.ts";
 

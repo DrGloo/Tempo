@@ -1,4 +1,4 @@
-import { ProviderDriverKind } from "@drgloo/contracts";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

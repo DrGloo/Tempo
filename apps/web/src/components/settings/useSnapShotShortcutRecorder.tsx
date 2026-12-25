@@ -4,7 +4,7 @@ import {
   isModifierPairShortcut,
   type SnapShotModifier,
   type SnapShotShortcut,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/settings";
 import { parseKeybindingShortcut } from "@drgloo/shared/keybindings";
 import { useMessages, useGT } from "gt-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";

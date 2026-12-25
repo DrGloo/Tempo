@@ -1,21 +1,21 @@
 import {
   MessageId,
-  type ModelSelection,
   NodeId,
   ProjectId,
-  type ProviderInstanceId,
   RunAttemptId,
   RunId,
-  type OrchestrationV2ProviderThread,
   type ThreadId,
-  ProviderDriverKind,
-  ProviderReplayEntry,
+} from "@drgloo/contracts/baseSchemas";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
+import {
+  type OrchestrationV2ProviderThread,
   type ProviderReplayTranscript,
-} from "@drgloo/contracts";
+  ProviderReplayEntry,
+} from "@drgloo/contracts/orchestrationV2";
+import { type ProviderInstanceId, ProviderDriverKind } from "@drgloo/contracts/providerInstance";
 import type * as DateTime from "effect/DateTime";
 import type * as ProviderAdapter from "@drgloo/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
-import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -202,7 +202,7 @@ export function makeAcpReplayRuntime(input: {
 ) => Effect.Effect<
   AcpSessionRuntime.AcpSessionRuntime["Service"],
   EffectAcpErrors.AcpError,
-  SecureRandom.SecureRandom | Scope.Scope
+  Scope.Scope
 > {
   // Transcripts exceed the kernel's 128 KiB per-environment-variable limit.
   const transcriptPath = `${input.statusPath}.transcript.json`;

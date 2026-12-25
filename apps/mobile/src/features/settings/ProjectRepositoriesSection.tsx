@@ -7,13 +7,9 @@ import {
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@drgloo/client-runtime/state/shell";
-import {
-  AuthFilesystemReadScope,
-  AuthOrchestrationOperateScope,
-  PROJECT_TRACKED_FOLDERS_MAX,
-  type ProjectTrackedFolder,
-  type WorkspaceFolderState,
-} from "@drgloo/contracts";
+import { AuthFilesystemReadScope, AuthOrchestrationOperateScope } from "@drgloo/contracts/auth";
+import { PROJECT_TRACKED_FOLDERS_MAX, type ProjectTrackedFolder } from "@drgloo/contracts/project";
+import type { WorkspaceFolderState } from "@drgloo/contracts/workspaceFolders";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable } from "react-native";

@@ -12,14 +12,11 @@ import {
   ComposerModelPicker,
   type RuntimeModeOption,
 } from "./ComposerFooterControls";
-import {
-  type EnvironmentId,
-  type ModelSelection,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  type RuntimeMode,
-  type ServerProvider,
-} from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
+import type { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { RuntimeMode } from "@drgloo/contracts/providerPolicy";
+import type { ServerProvider } from "@drgloo/contracts/server";
 import type { EffortDisplay } from "@drgloo/contracts/settings";
 import { cn } from "~/lib/utils";
 import { resolveComposerTraitsInput } from "./composerProviderState";

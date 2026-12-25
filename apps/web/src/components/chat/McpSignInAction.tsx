@@ -1,10 +1,6 @@
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type McpStartupFailure,
-  type ProviderThreadId,
-  type ThreadId,
-} from "@drgloo/contracts";
+import { AuthSettingsWriteScope } from "@drgloo/contracts/auth";
+import type { EnvironmentId, ProviderThreadId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { McpStartupFailure } from "@drgloo/contracts/server";
 import { useAtomValue } from "@effect/atom-react";
 import { m } from "~/i18n/messages";
 import { writeAgentMcpServerOff } from "@drgloo/client-runtime/state/server";

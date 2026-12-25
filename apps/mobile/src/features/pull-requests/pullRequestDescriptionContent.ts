@@ -1,7 +1,7 @@
 import { mediaReferenceFileName } from "@drgloo/client-runtime/media-reference";
-import { m } from "../../i18n/messages";
 import type { PullRequestBodySegment } from "@drgloo/client-runtime/pull-request-markdown";
-import { msg } from "gt-react-native";
+import { videoMimeType } from "@drgloo/shared/video";
+import { mFallback, msg } from "gt-react-native";
 import type { MarkdownNode } from "../../lib/markdownDocument";
 import type { MessageResolver } from "../../i18n/messages";
 
@@ -17,7 +17,8 @@ function isWebUrl(url: string): boolean {
 export function pullRequestDescriptionContent(
   document: MarkdownNode,
   media: readonly PullRequestBodySegment[] = [],
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mFallback,
+  resolveUrl: (url: string) => string = (url) => url,
 ) {
   const attachments = new Map<
     string,
@@ -26,11 +27,13 @@ export function pullRequestDescriptionContent(
   const text: string[] = [];
   const visit = (node: MarkdownNode) => {
     if (node.type === "image") {
-      if (node.url && isWebUrl(node.url) && !attachments.has(node.url)) {
-        attachments.set(node.url, {
-          uri: node.url,
-          caption: node.alt || node.title || resolve(msg("Image")),
-          kind: "image",
+      const uri = node.url && resolveUrl(node.url);
+      if (uri && isWebUrl(uri) && !attachments.has(uri)) {
+        const isVideo = videoMimeType({ name: new URL(uri).pathname, mimeType: "" }) !== null;
+        attachments.set(uri, {
+          uri,
+          caption: node.alt || node.title || resolve(isVideo ? msg("Video") : msg("Image")),
+          kind: isVideo ? "video" : "image",
         });
       }
       return;

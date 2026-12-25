@@ -1,12 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
-import type {
-  PullRequestRef,
-  EnvironmentId,
-  PullRequestSummary,
-  ScopedThreadRef,
-  ThreadPullRequestLink,
-} from "@drgloo/contracts";
+import * as Atom from "effect/reactivity/Atom";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
+import type { PullRequestRef, PullRequestSummary } from "@drgloo/contracts/pullRequest";
+import type { ThreadPullRequestLink } from "@drgloo/contracts/threadPullRequest";
 import {
   sourceControlClients,
   UNKNOWN_SOURCE_CONTROL_CLIENT,
@@ -55,7 +52,6 @@ import {
 } from "~/state/pullRequests";
 import { usePullRequestIntentPrefetch } from "./usePullRequestIntentPrefetch";
 import { cn } from "~/lib/utils";
-import { useShortcutModifierState } from "~/shortcutModifierState";
 import { useProjects, useServerConfigs, useQuietThreadShell } from "~/state/entities";
 import { PullRequestChangeBreakdownStat } from "./PullRequestChangeBreakdownStat";
 import { PullRequestsUnavailableState } from "./PullRequestsUnavailableState";
@@ -85,7 +81,12 @@ import {
 } from "./pullRequestPresentation";
 import { PullRequestGlyph } from "./pullRequestIcons";
 import { linkedPullRequestRowDetails, pullRequestQuickActions } from "./pullRequestList.logic";
-import { PullRequestSpeedActions, PullRequestSpeedModeContext } from "./PullRequestSpeedActions";
+import {
+  PullRequestSpeedActions,
+  PullRequestSpeedModeContext,
+  usePullRequestSpeedMode,
+} from "./PullRequestSpeedActions";
+
 import { changeRequestTermKind } from "./changeRequestTerm";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 const SOURCE_LABELS: Record<ThreadPullRequestLink["source"], string> = {
@@ -338,9 +339,9 @@ function LinkRowImpl({
                           size: stack.size,
                         })
                       : gt(
-                          "{size} {terms, select, mr {merge requests} cr {change requests} other {pull requests}} chained by base branch.",
+                          "{count, plural, one {{count} {terms, select, mr {merge requests} cr {change requests} other {pull requests}} chained by base branch.} other {{count} {terms, select, mr {merge requests} cr {change requests} other {pull requests}} chained by base branch.}}",
                           {
-                            size: stack.size,
+                            count: stack.size,
                             terms: changeRequestTermKind(linkHost.changeRequest),
                           },
                         )
@@ -548,9 +549,7 @@ function EnabledThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThread
         <MiddleTruncate value={sharedRepository} />
       </span>
     );
-  const modifiers = useShortcutModifierState(true);
-  const speedMode =
-    modifiers.shiftKey && !modifiers.metaKey && !modifiers.ctrlKey && !modifiers.altKey;
+  const speedMode = usePullRequestSpeedMode();
   const openLinkDialog = () => openLinkPullRequestDialog(threadRef);
   const unlink = useAtomCommand(threadEnvironment.unlinkPullRequest, { reportFailure: true });
   const watch = useAtomCommand(threadEnvironment.watchPullRequest, { reportFailure: true });

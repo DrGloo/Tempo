@@ -1,4 +1,7 @@
-import { SNAP_SHOT_ACCESSIBLE_TEXT_MAX_CHARS, type SnapShotAccessibility } from "@drgloo/contracts";
+import {
+  SNAP_SHOT_ACCESSIBLE_TEXT_MAX_CHARS,
+  type SnapShotAccessibility,
+} from "@drgloo/contracts/chatAttachment";
 import type * as Electron from "electron";
 
 import {

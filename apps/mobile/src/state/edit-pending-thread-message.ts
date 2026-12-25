@@ -1,6 +1,6 @@
-import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@drgloo/contracts";
-import { m } from "../i18n/messages";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@drgloo/contracts/chatAttachment";
 import { msg } from "gt-react-native";
+import { m } from "../i18n/messages";
 
 import { scopedThreadKey } from "../lib/scopedEntities";
 import { appAtomRegistry } from "./atom-registry";

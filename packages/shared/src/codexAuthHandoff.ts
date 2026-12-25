@@ -1,4 +1,5 @@
-import { EnvironmentId, ProviderInstanceId } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import * as Schema from "effect/Schema";
 import { oauthCallbackUrl } from "./oauthCallback.ts";
 import { providerAuthReturnUrl } from "./providerAuthReturnUrl.ts";

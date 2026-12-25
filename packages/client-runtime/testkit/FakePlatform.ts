@@ -1,12 +1,11 @@
-import {
-  type DesktopSshEnvironmentTarget,
-  type EnvironmentId,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ThreadDetailSnapshot,
-  type ServerConfig,
-  type ThreadId,
-  type VcsListRefsResult,
-} from "@drgloo/contracts";
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { VcsListRefsResult } from "@drgloo/contracts/git";
+import type { DesktopSshEnvironmentTarget } from "@drgloo/contracts/ipc";
+import type {
+  OrchestrationV2ShellSnapshot,
+  OrchestrationV2ThreadDetailSnapshot,
+} from "@drgloo/contracts/orchestrationV2";
+import type { ServerConfig } from "@drgloo/contracts/server";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -427,6 +426,23 @@ export const makeInMemoryStorage = (): InMemoryStorage => {
             Effect.sync(() => {
               counters.threadSaves += 1;
               threadCache.set(threadKey(environmentId, snapshot.projection.thread.id), snapshot);
+            }),
+          saveThreadIfNewer: (environmentId, snapshot, wanted) =>
+            Effect.sync(() => {
+              const key = threadKey(environmentId, snapshot.projection.thread.id);
+              const stored = threadCache.get(key);
+              const sameLog =
+                stored?.eventLogId === undefined ||
+                snapshot.eventLogId === undefined ||
+                stored.eventLogId === snapshot.eventLogId;
+              if (
+                !wanted() ||
+                (sameLog && (stored?.snapshotSequence ?? -1) >= snapshot.snapshotSequence)
+              )
+                return false;
+              counters.threadSaves += 1;
+              threadCache.set(key, snapshot);
+              return true;
             }),
           removeThread: (environmentId, threadId) =>
             Effect.sync(() => {

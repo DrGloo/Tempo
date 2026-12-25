@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { readWorkflowQuestion, workflowRunState } from "@drgloo/client-runtime/workflows";
-import type { WorkflowRunsAboutInput } from "@drgloo/contracts";
+import type { WorkflowRunsAboutInput } from "@drgloo/contracts/workflow";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
 import { Pressable, View } from "react-native";

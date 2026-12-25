@@ -1,8 +1,6 @@
-import {
-  ProviderDriverKind,
-  type ProviderInstallState,
-  type ServerProviderCompatibilityAdvisory,
-} from "@drgloo/contracts";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
+import type { ProviderInstallState } from "@drgloo/contracts/providerSetup";
+import type { ServerProviderCompatibilityAdvisory } from "@drgloo/contracts/server";
 import { stripAppImageRuntimeEnv } from "@drgloo/shared/appImageRuntimeEnv";
 import { cliArchiveTarCommand, parseChecksums } from "@drgloo/shared/cliRelease";
 import { compareSemverVersions } from "@drgloo/shared/semver";
@@ -24,8 +22,11 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeCrypto from "node:crypto";
 import * as ServerConfig from "../config.ts";
 import {

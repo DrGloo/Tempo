@@ -1,5 +1,5 @@
 import * as NodeCrypto from "node:crypto";
-import { AuthSessionId } from "@drgloo/contracts";
+import { AuthSessionId } from "@drgloo/contracts/baseSchemas";
 import * as Mac from "effect/crypto/Mac";
 import * as DateTime from "effect/DateTime";
 import * as Redacted from "effect/Redacted";

@@ -4,15 +4,17 @@ import {
   threadPullRequestKeysEqual,
   visibleThreadPullRequests,
 } from "../sourceControl/threadPullRequests.ts";
+import type { ThreadId } from "@drgloo/contracts/baseSchemas";
+import { threadIssueKeyOf } from "@drgloo/contracts/issue";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+} from "@drgloo/contracts/orchestrationV2";
 import {
   PullRequestLinkedThreadsResult,
   PullRequestOperationError,
-  threadIssueKeyOf,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-  type ThreadId,
-  type ThreadPullRequestKey,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/pullRequest";
+import type { ThreadPullRequestKey } from "@drgloo/contracts/threadPullRequest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as NodeSqliteClient from "@drgloo/shared/nodeSqliteClient";

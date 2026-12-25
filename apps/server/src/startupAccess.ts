@@ -15,7 +15,7 @@ import { buildPairingAppLink } from "@drgloo/shared/remote";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import { HttpServer } from "effect/http";
+import * as HttpServer from "effect/http/HttpServer";
 import * as NetAddress from "effect/net/NetAddress";
 
 import * as ServerConfig from "./config.ts";
@@ -47,10 +47,9 @@ export const isLoopbackHost = (host: string | undefined): boolean => {
 };
 
 /**
- * Container, VM and Kubernetes networks have private addresses only this machine
- * reaches, as do Windows' hidden virtual adapters such as the hotspot's localized
- * `Local Area Connection* 2`. Docker bridges are `br-` plus 12 hex digits of the network ID; host
- * bridges such as `br0`, `br-lan` or Proxmox's `vmbr0` carry the LAN address.
+ * Container, VM, Kubernetes and hotspot networks reach only this machine's guests. Docker bridges are
+ * `br-` plus 12 hex digits; host bridges such as `br0`, `br-lan` or Proxmox's `vmbr0` carry the LAN.
+ * Windows hotspot adapters are named `Local Area Connection* 2`, with the asterisk in every language.
  */
 const VIRTUAL_INTERFACE =
   /^(docker|br-[0-9a-f]{12}$|veth|virbr|vmnet|vboxnet|vEthernet|podman|cni|flannel|cali|tunl|kube-ipvs|lxcbr|lxdbr|bridge[1-9]\d\d)|\* \d+$/;
@@ -78,7 +77,7 @@ export const isPrivateNetworkAddress = (address: string): boolean => {
 };
 
 /** VPN and proxy clients put their tunnels in 198.18.0.0/15 (RFC 2544), which is never a LAN. */
-export const isVpnTunnelAddress = (address: string): boolean => /^198\.1[89]\./.test(address);
+const isVpnTunnelAddress = (address: string): boolean => /^198\.1[89]\./.test(address);
 
 /**
  * A private-network listener binds every interface but serves only

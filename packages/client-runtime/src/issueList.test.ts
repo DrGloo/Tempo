@@ -1,23 +1,23 @@
+import type { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   IssueListEntry,
   IssueListResult,
   IssueTrackerKind,
   IssueTrackerSummary,
-  ProjectId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/issue";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  applyIssueContinuations,
   continueIssuePage,
-  createIssuePageRereader,
   groupIssues,
   holdIssuePages,
   issueCursorsForHost,
   issueFilterScopes,
-  issueMoreFailureForHost,
   rereadIssuePage,
+  issueMoreFailureForHost,
   type HeldIssuePage,
+  createIssuePageRereader,
 } from "./issueList.ts";
 
 const environmentId = "env-1" as EnvironmentId;
@@ -145,6 +145,23 @@ describe("holdIssuePages", () => {
     expect(held.entries.map((issue) => issue.key)).toContain("2");
   });
 
+  it("keeps a continuation that answers after a refresh replaced its first page", () => {
+    const cursors = { "github.com acme/api": "page-2" };
+    const first = answer({ entries: [entry({ key: "3" })], nextCursors: cursors });
+    const page = hold(first);
+    const refreshed = answer({
+      entries: [entry({ key: "4" }), entry({ key: "3" })],
+      nextCursors: cursors,
+    });
+    const pages = holdIssuePages([[environmentId, refreshed]], new Map([[environmentId, page]]));
+    const continued = applyIssueContinuations(pages, [[environmentId, refreshed]], "", [
+      { environmentId, page, result: answer({ entries: [entry({ key: "2" })] }), cursors },
+    ]);
+    const held = holdIssuePages([[environmentId, refreshed]], continued).get(environmentId)!;
+    expect(held.entries.map((issue) => issue.key)).toEqual(["3", "2"]);
+    expect(held.rereading).toBe(refreshed);
+  });
+
   it("starts over when the list's filters change", () => {
     const cursors = { "github.com acme/api": "page-2" };
     const first = holdIssuePages(
@@ -212,36 +229,6 @@ describe("holdIssuePages", () => {
   });
 });
 
-describe("createIssuePageRereader", () => {
-  it("keeps the newest refresh when an older reread answers after it", async () => {
-    const cursors = { "github.com acme/api": "page-2" };
-    const continued = continueIssuePage(
-      hold(answer({ entries: [entry({ key: "4" }), entry({ key: "3" })], nextCursors: cursors })),
-      answer({ entries: [entry({ key: "2" }), entry({ key: "1" })] }),
-      cursors,
-    );
-    // Closing #4, then #3: B still pages, C fits on one page.
-    const b = answer({ entries: [entry({ key: "3" }), entry({ key: "2" })], nextCursors: cursors });
-    const c = answer({ entries: [entry({ key: "2" }), entry({ key: "1" })] });
-    let pages: ReadonlyMap<EnvironmentId, HeldIssuePage> = new Map([[environmentId, continued]]);
-    const reread = createIssuePageRereader();
-    const commit = (id: EnvironmentId, page: HeldIssuePage) => {
-      pages = new Map(pages).set(id, page);
-    };
-    let answerB: (value: IssueListResult) => void = () => {};
-    const slow = new Promise<IssueListResult>((resolve) => (answerB = resolve));
-    reread(holdIssuePages([[environmentId, b]], pages), () => slow, commit);
-    reread(holdIssuePages([[environmentId, c]], pages), () => slow, commit);
-    await Promise.resolve();
-    answerB(answer({ entries: [entry({ key: "1" })] }));
-    await slow;
-    await Promise.resolve();
-    const held = holdIssuePages([[environmentId, c]], pages).get(environmentId)!;
-    expect(held.rereading).toBeNull();
-    expect(held.entries.map((issue) => issue.key)).toEqual(["2", "1"]);
-  });
-});
-
 describe("issueFilterScopes", () => {
   const tracker = (overrides: Partial<IssueTrackerSummary>): IssueTrackerSummary =>
     ({
@@ -293,6 +280,16 @@ describe("issueFilterScopes", () => {
     expect(issueFilterScopes(held, [])).toEqual([{ environmentId, input: scope }]);
   });
 
+  it("skips a tracker that cannot be read", () => {
+    const held = new Map([
+      [
+        environmentId,
+        hold(answer({ trackers: [tracker({ configured: false })], entries: [linearRow] })),
+      ],
+    ]);
+    expect(issueFilterScopes(held, [])).toEqual([]);
+  });
+
   it("offers the same team key of two Linear accounts as two scopes", () => {
     const first = {
       projectId: api,
@@ -321,28 +318,19 @@ describe("issueFilterScopes", () => {
     expect([count(second), count(second, other), count(other, second)]).toEqual([2, 3, 3]);
     expect([count(older), count(older, second), count(second, older)]).toEqual([1, 3, 3]);
   });
-
-  it("skips a tracker that cannot be read", () => {
-    const held = new Map([
-      [
-        environmentId,
-        hold(answer({ trackers: [tracker({ configured: false })], entries: [linearRow] })),
-      ],
-    ]);
-    expect(issueFilterScopes(held, [])).toEqual([]);
-  });
 });
 
 describe("groupIssues", () => {
+  const github = {
+    tracker: "github",
+    host: "github.com",
+    projectCount: 1,
+    capabilities: { labels: true, assignees: true },
+    configured: true,
+    detail: null,
+  } as IssueTrackerSummary;
+
   it("lists an issue once when two environments hold the same repository", () => {
-    const github = {
-      tracker: "github",
-      host: "github.com",
-      projectCount: 1,
-      capabilities: { labels: true, assignees: true },
-      configured: true,
-      detail: null,
-    } as IssueTrackerSummary;
     const page = answer({
       trackers: [github],
       entries: [entry({ key: "1" }), entry({ key: "2" })],
@@ -362,6 +350,35 @@ describe("groupIssues", () => {
     );
     const [group] = groupIssues(held, "", []);
     expect(group!.rows.map((row) => row.displayKey)).toEqual(["#1", "#2"]);
+  });
+
+  it("takes from a saved list only what no other environment has answered", () => {
+    const own = { scope: "acme/own", url: "https://github.com/acme/own/issues/5" };
+    const saved = {
+      ...answer({
+        trackers: [github],
+        entries: [
+          entry({ key: "1", title: "Old title" }),
+          entry({ key: "2", title: "Closed since" }),
+          entry({ key: "5", ...own }),
+        ],
+      }),
+      saved: true,
+    };
+    const { projectId, tracker, host, scope } = entry({ key: "1" });
+    const fresh = answer({
+      trackers: [github],
+      entries: [entry({ key: "1" })],
+      scopes: [{ projectId, tracker, host, scope }],
+    });
+    const answers = [
+      [environmentId, saved],
+      ["env-2" as EnvironmentId, fresh],
+    ] as const;
+    const held = holdIssuePages(answers, new Map());
+    const [group] = groupIssues(held, "", []);
+    expect(group!.rows.map((row) => row.title)).toEqual(["Issue 5", "Issue 1"]);
+    expect(issueFilterScopes(held, []).map((offered) => offered.input.scope)).toEqual([scope]);
   });
 
   it("keeps same-keyed issues from two Linear workspaces apart", () => {
@@ -398,5 +415,35 @@ describe("groupIssues", () => {
       "https://linear.app/acme/issue/ENG-1",
       "https://linear.app/globex/issue/ENG-1",
     ]);
+  });
+});
+
+describe("createIssuePageRereader", () => {
+  it("keeps the newest refresh when an older reread answers after it", async () => {
+    const cursors = { "github.com acme/api": "page-2" };
+    const continued = continueIssuePage(
+      hold(answer({ entries: [entry({ key: "4" }), entry({ key: "3" })], nextCursors: cursors })),
+      answer({ entries: [entry({ key: "2" }), entry({ key: "1" })] }),
+      cursors,
+    );
+    // Closing #4, then #3: B still pages, C fits on one page.
+    const b = answer({ entries: [entry({ key: "3" }), entry({ key: "2" })], nextCursors: cursors });
+    const c = answer({ entries: [entry({ key: "2" }), entry({ key: "1" })] });
+    let pages: ReadonlyMap<EnvironmentId, HeldIssuePage> = new Map([[environmentId, continued]]);
+    const reread = createIssuePageRereader();
+    const commit = (id: EnvironmentId, page: HeldIssuePage) => {
+      pages = new Map(pages).set(id, page);
+    };
+    let answerB: (value: IssueListResult) => void = () => {};
+    const slow = new Promise<IssueListResult>((resolve) => (answerB = resolve));
+    reread(holdIssuePages([[environmentId, b]], pages), () => slow, commit);
+    reread(holdIssuePages([[environmentId, c]], pages), () => slow, commit);
+    await Promise.resolve();
+    answerB(answer({ entries: [entry({ key: "1" })] }));
+    await slow;
+    await Promise.resolve();
+    const held = holdIssuePages([[environmentId, c]], pages).get(environmentId)!;
+    expect(held.rereading).toBeNull();
+    expect(held.entries.map((issue) => issue.key)).toEqual(["2", "1"]);
   });
 });

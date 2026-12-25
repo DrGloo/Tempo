@@ -1,6 +1,5 @@
+import type { GuestShareView, GuestThreadModel } from "@drgloo/contracts/guestStream";
 import type {
-  GuestShareView,
-  GuestThreadModel,
   OrchestrationV2AppThread,
   OrchestrationV2DomainEvent,
   OrchestrationV2PendingBackgroundTask,
@@ -11,22 +10,25 @@ import type {
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
-  ServerProvider,
-  ThreadPullRequestLink,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/orchestrationV2";
+import type { ServerProvider } from "@drgloo/contracts/server";
+import type { ThreadPullRequestLink } from "@drgloo/contracts/threadPullRequest";
 
 // Stands in for paths and refs the schema requires but the guest page never reads.
 const HIDDEN = ".";
 
-/** A guest sees that a file changed, never the text of the change, whatever its status. */
-export const withoutFileText = (item: OrchestrationV2TurnItem): OrchestrationV2TurnItem => {
+/** Guests see the command preview and changed filenames, without host log paths or file diffs. */
+export const guestTurnItem = (item: OrchestrationV2TurnItem): OrchestrationV2TurnItem => {
+  if (item.type === "command_execution" && item.savedOutputPath) {
+    return { ...item, savedOutputPath: null };
+  }
   if (item.type !== "file_change") return item;
   const { diffStr: _diff, oldStr: _old, newStr: _new, ...shown } = item;
   return shown;
 };
-const rowWithoutFileText = <Row extends { readonly item: OrchestrationV2TurnItem }>(
+const guestTurnItemRow = <Row extends { readonly item: OrchestrationV2TurnItem }>(
   row: Row,
-): Row => ({ ...row, item: withoutFileText(row.item) });
+): Row => ({ ...row, item: guestTurnItem(row.item) });
 
 // The guest page reads a link's state and watch, not its branches.
 const guestPullRequestLink = (link: ThreadPullRequestLink): ThreadPullRequestLink => ({
@@ -126,12 +128,12 @@ export function projectThreadProjectionForGuest(
     subagents: [],
     providerSessions: projection.providerSessions.map(guestProviderSession),
     providerThreads: projection.providerThreads.map(guestProviderThread),
-    turnItems: projection.turnItems.map(withoutFileText),
+    turnItems: projection.turnItems.map(guestTurnItem),
     checkpointScopes: [],
     checkpoints: [],
     contextHandoffs: [],
     contextTransfers: [],
-    visibleTurnItems: projection.visibleTurnItems.map(rowWithoutFileText),
+    visibleTurnItems: projection.visibleTurnItems.map(guestTurnItemRow),
   };
 }
 
@@ -140,7 +142,7 @@ export function projectHistoryPageForGuest(
   page: OrchestrationV2ThreadHistoryPage,
 ): OrchestrationV2ThreadHistoryPage {
   const { subagents: _subagents, ...shown } = page;
-  return { ...shown, items: page.items.map(rowWithoutFileText) };
+  return { ...shown, items: page.items.map(guestTurnItemRow) };
 }
 
 /**
@@ -189,7 +191,7 @@ export function projectDomainEventForGuest(
     case "provider-thread.updated":
       return { ...event, payload: guestProviderThread(event.payload) };
     case "turn-item.updated":
-      return { ...event, payload: withoutFileText(event.payload) };
+      return { ...event, payload: guestTurnItem(event.payload) };
     case "run.background-work-cancelled":
     case "run.output-submitted":
     case "run-attempt.created":

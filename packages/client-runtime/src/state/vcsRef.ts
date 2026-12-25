@@ -1,4 +1,5 @@
-import type { EnvironmentId, VcsListRefsResult, VcsRef as ContractVcsRef } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { VcsListRefsResult, VcsRef as ContractVcsRef } from "@drgloo/contracts/git";
 
 export interface VcsRefTarget {
   readonly environmentId: EnvironmentId | null;

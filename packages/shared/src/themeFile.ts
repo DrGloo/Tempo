@@ -1,6 +1,6 @@
-import { THEME_CSS_MAX_LENGTH } from "@drgloo/contracts";
-import type { MessageResolver } from "./messageResolver.ts";
+import { THEME_CSS_MAX_LENGTH } from "@drgloo/contracts/server";
 import { mFallback, msg } from "gt-i18n";
+import { type MessageResolver } from "./messageResolver.ts";
 
 import {
   createVividThemeColors,

@@ -1,11 +1,8 @@
 import { openRouterIcon } from "@drgloo/client-runtime/provider-clients";
-import type { ProviderIcon } from "@drgloo/provider-core/client";
-import {
-  CLOUD_SPEECH_LABELS,
-  ProviderDriverKind,
-  type CloudSpeechProvider,
-  type ReadAloudSettings,
-} from "@drgloo/contracts";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
+import type { ReadAloudSettings } from "@drgloo/contracts/readAloud";
+import { CLOUD_SPEECH_LABELS, type CloudSpeechProvider } from "@drgloo/contracts/speech";
+import { type ProviderIcon } from "@drgloo/provider-core/client";
 import { CpuIcon, Volume2Icon, VolumeXIcon } from "lucide-react";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ProviderPackageIcon } from "../chat/ProviderPackageIcon";

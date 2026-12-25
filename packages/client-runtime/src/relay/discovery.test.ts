@@ -1,4 +1,5 @@
-import { EnvironmentId, ORCHESTRATION_PROTOCOL_VERSION } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@drgloo/contracts/environment";
 import type {
   RelayClientEnvironmentRecord,
   RelayEnvironmentStatusResponse,

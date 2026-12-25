@@ -1,9 +1,6 @@
-import {
-  type BrowserLinkTarget,
-  DEFAULT_BROWSER_LINK_TARGET,
-  type PreviewError,
-  type ThreadId,
-} from "@drgloo/contracts";
+import type { ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { PreviewError } from "@drgloo/contracts/preview";
+import { type BrowserLinkTarget, DEFAULT_BROWSER_LINK_TARGET } from "@drgloo/contracts/settings";
 import {
   CLIENT_SETTINGS_FILE_NAME,
   decodeClientSettingsJson,

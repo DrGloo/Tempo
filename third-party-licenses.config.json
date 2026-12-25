@@ -838,6 +838,15 @@
           "copyrights": ["Copyright (c) Microsoft Corporation"]
         }
       ]
+    },
+    {
+      "name": "@microsoft/copilot-sdk",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) Microsoft Corporation"]
+        }
+      ]
     }
   ]
 }

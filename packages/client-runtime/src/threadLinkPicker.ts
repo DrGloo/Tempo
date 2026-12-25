@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { normalizeSearchText } from "@drgloo/shared/searchRanking";
 
 /** Matches a thread link picker's query in the reader's locale, or with accents folded away. */

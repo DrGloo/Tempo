@@ -1,4 +1,4 @@
-import { ExecutionEnvironmentDescriptor } from "@drgloo/contracts";
+import { ExecutionEnvironmentDescriptor } from "@drgloo/contracts/environment";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as NetService from "@drgloo/shared/Net";
 import { isLocalLoopbackHost, normalizeHostname } from "@drgloo/shared/hostClassification";
@@ -9,8 +9,11 @@ import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 export const DEFAULT_TAILSCALE_SERVE_PORT = 443;
 /**

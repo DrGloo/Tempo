@@ -1,5 +1,6 @@
 import { Button } from "../../components/ui/Button";
-import type { ChatAttachment, EnvironmentId } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ChatAttachment } from "@drgloo/contracts/chatAttachment";
 import { voiceMessageDuration } from "@drgloo/shared/speech";
 import { ThreadInlineFilePreview } from "./ThreadInlineFilePreview";
 import { Image } from "expo-image";

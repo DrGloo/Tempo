@@ -1,6 +1,7 @@
-import type { PullRequestRef, PullRequestStack, ThreadPullRequestLink } from "@drgloo/contracts";
-import type { MessageResolver } from "@drgloo/shared/messageResolver";
+import type { PullRequestRef, PullRequestStack } from "@drgloo/contracts/pullRequest";
+import type { ThreadPullRequestLink } from "@drgloo/contracts/threadPullRequest";
 import { mFallback, msg } from "gt-i18n";
+import type { MessageResolver } from "@drgloo/shared/messageResolver";
 
 /** Why a stack cannot merge through a layer; each client words it. */
 export type PullRequestStackMergeBlocker =
@@ -39,6 +40,7 @@ export function savedPullRequestStack(
 ): PullRequestStack | null {
   const matches = links.filter(
     (link) =>
+      link.source !== "stack-dismissed" &&
       link.host.toLowerCase() === reference.host?.toLowerCase() &&
       link.repository.toLowerCase() === reference.repository.toLowerCase(),
   );

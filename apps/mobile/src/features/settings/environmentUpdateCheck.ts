@@ -1,17 +1,17 @@
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import {
   errorDisplayMessage,
   MarkedText,
   messageFromError,
   translatableMessage,
 } from "@drgloo/client-runtime/errors";
-import type { EnvironmentId } from "@drgloo/contracts";
-import { type MessageResolver } from "../../i18n/messages";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { msg } from "gt-react-native";
-
+import type { MessageResolver } from "../../i18n/messages";
 import { findEnvironmentUpdate } from "./environment-maintenance";
 
 export interface EnvironmentReleaseCheck {

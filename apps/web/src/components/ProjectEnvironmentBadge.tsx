@@ -1,4 +1,5 @@
-import type { EnvironmentId, EnvironmentMachineKind } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@drgloo/contracts/environment";
 import { useGT } from "gt-react";
 
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";

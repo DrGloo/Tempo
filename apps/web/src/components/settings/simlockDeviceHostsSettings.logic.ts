@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import {
   SimlockDeviceHostConfig,
-  type EnvironmentId,
-  type SettingsSecretValue,
   type SimlockDeviceHostConfig as SimlockDeviceHostConfigType,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/device";
+import type { SettingsSecretValue } from "@drgloo/contracts/settingsSecretValue";
 import * as Option from "effect/Option";
 import { m } from "~/i18n/messages";
 import * as Schema from "effect/Schema";

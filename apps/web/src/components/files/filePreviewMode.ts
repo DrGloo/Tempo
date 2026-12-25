@@ -1,4 +1,6 @@
-import type { AssetResource, ProjectReadFileError, ScopedThreadRef } from "@drgloo/contracts";
+import type { AssetResource } from "@drgloo/contracts/assets";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
+import type { ProjectReadFileError } from "@drgloo/contracts/project";
 import { m } from "~/i18n/messages";
 import { mediaFileReference } from "@drgloo/client-runtime/media-reference";
 import { isHostPath, workspaceRelativeFilePath } from "@drgloo/shared/path";
@@ -10,6 +12,9 @@ export function resolveFilePreviewPath(path: string | null, cwd: string): string
   if (path === null) return null;
   return path === "." || workspaceRelativeFilePath(path, cwd) === "." ? null : path;
 }
+
+export const RENDER_MARKDOWN_STORAGE_KEY = "tempo.renderMarkdown";
+export const RENDER_MARKDOWN_IN_DIALOG_STORAGE_KEY = "tempo.renderMarkdownInDialog";
 
 export const isMarkdownPreviewFile = (path: string): boolean =>
   /\.(?:md|mdx|markdown|mdown|mkd)$/i.test(path);

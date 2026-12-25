@@ -14,7 +14,8 @@
       "expo.modules.temponativecontrols.TempoWorkspaceNavigationModule",
       "expo.modules.temponativecontrols.TempoKeyboardCommandsModule",
       "expo.modules.temponativecontrols.TempoFoldPostureModule",
-      "expo.modules.temponativecontrols.TempoSecretInputModule"
+      "expo.modules.temponativecontrols.TempoSecretInputModule",
+      "expo.modules.temponativecontrols.TempoStoreUpdateModule"
     ]
   }
 }

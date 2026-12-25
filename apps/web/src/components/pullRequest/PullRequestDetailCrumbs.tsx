@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@drgloo/contracts";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
 import { type MessageResolver, useMessages } from "~/i18n/messages";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";

@@ -1,7 +1,7 @@
 // Line input for the plain REPL: history, completion, multiline, and Ctrl+C routing.
 import * as NodeReadlinePromises from "node:readline/promises";
 
-import type { ServerProvider } from "@drgloo/contracts";
+import { type ServerProvider } from "@drgloo/contracts/server";
 import * as Effect from "effect/Effect";
 
 import { completeCodeInput } from "./codeFormatting.ts";

@@ -1,4 +1,5 @@
-import { EnvironmentId, PeerLinkError } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { PeerLinkError } from "@drgloo/contracts/peerLink";
 import * as Result from "effect/Result";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -6,8 +7,8 @@ import {
   linkBackOffer,
   linkBatchCandidates,
   linkBatchSummary,
-  linkListState,
   runLinkBatch,
+  linkListState,
 } from "./linkBatch.ts";
 import type { LinkableMachine } from "./linkRequest.ts";
 
@@ -228,6 +229,25 @@ describe("linkBackOffer", () => {
     ]) {
       expect(hidden).toEqual({ kind: "hidden" });
     }
+  });
+
+  it("reports no source blocker once the target is linked back", () => {
+    const linkedBack = [{ environmentId: id("source"), status: "reachable" as const }];
+    const expired = [{ environmentId: id("source"), status: "expired" as const }];
+    expect(offer({ source: { writable: false }, target: { links: linkedBack } })).toEqual({
+      kind: "hidden",
+    });
+    expect(offer({ source: { urls: [] }, target: { links: linkedBack } })).toEqual({
+      kind: "hidden",
+    });
+    expect(offer({ source: { writable: false }, target: { links: expired } })).toEqual({
+      kind: "blocked",
+      reason: "source_no_access",
+    });
+    expect(offer({ source: { urls: [] }, target: { links: null } })).toEqual({
+      kind: "blocked",
+      reason: "source_no_address",
+    });
   });
 
   it("names what is in the way between two connected environments", () => {

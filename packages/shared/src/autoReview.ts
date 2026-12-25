@@ -1,11 +1,11 @@
-import type {
-  AutoReviewPlan,
-  AutoReviewSlot,
-  AutoReviewSlotId,
-  AutoReviewSlotReason,
-  AutoReviewVerdict,
-  AutoRouteModelRef,
-} from "@drgloo/contracts";
+import {
+  type AutoReviewPlan,
+  type AutoReviewSlot,
+  type AutoReviewSlotId,
+  type AutoReviewSlotReason,
+  type AutoReviewVerdict,
+  type AutoRouteModelRef,
+} from "@drgloo/contracts/autoRouting";
 import * as DateTime from "effect/DateTime";
 
 /** Automatic helper starts per logical lead turn, across judges, critics and repairs. */

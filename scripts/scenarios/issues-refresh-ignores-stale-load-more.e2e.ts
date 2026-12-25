@@ -1,10 +1,6 @@
 /// <reference lib="dom" />
-import type {
-  IssueListInput,
-  IssueListResult,
-  IssueTrackerKind,
-  ProjectId,
-} from "@drgloo/contracts";
+import type { ProjectId } from "@drgloo/contracts/baseSchemas";
+import type { IssueListInput, IssueListResult, IssueTrackerKind } from "@drgloo/contracts/issue";
 import { expect } from "e2e";
 
 import { test, WEB } from "./tempo.ts";

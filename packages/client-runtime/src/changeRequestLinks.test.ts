@@ -1,9 +1,6 @@
-import {
-  EnvironmentId,
-  ProjectId,
-  type RepositoryIdentity,
-  SourceControlProviderKind,
-} from "@drgloo/contracts";
+import { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import type { RepositoryIdentity } from "@drgloo/contracts/environment";
+import { SourceControlProviderKind } from "@drgloo/contracts/sourceControl";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -22,17 +19,17 @@ describe("findProjectForChangeRequest", () => {
   it("matches a nested GitLab group by the whole path below the host", () => {
     const projects = [
       project({
-        canonicalKey: "gitlab.com/tempotools/platform/tempo",
+        canonicalKey: "gitlab.com/drgloo/platform/tempo",
         provider: SourceControlProviderKind.make("gitlab"),
-        displayName: "tempotools/platform/tempo",
-        owner: "tempotools",
+        displayName: "drgloo/platform/tempo",
+        owner: "drgloo",
         name: "tempo",
       }),
     ];
     expect(
       findProjectForChangeRequest(projects, {
         host: "gitlab.com",
-        repository: "tempotools/platform/tempo",
+        repository: "drgloo/platform/tempo",
         number: 42,
       }),
     ).toBe(projects[0]);

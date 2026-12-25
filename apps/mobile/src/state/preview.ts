@@ -3,16 +3,16 @@ import { parseScopedThreadKey, scopedThreadKey } from "@drgloo/client-runtime/en
 import { PREVIEW_STREAM_BASE_PATH } from "@drgloo/client-runtime/preview/server-browser-stream";
 import { createPreviewEnvironmentAtoms } from "@drgloo/client-runtime/state/preview";
 import { resolveDeviceHubAccess } from "@drgloo/client-runtime/state/deviceHubAccess";
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   PreviewEvent,
   PreviewListResult,
   PreviewSessionSnapshot,
-  ThreadId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/preview";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "./atom-registry";

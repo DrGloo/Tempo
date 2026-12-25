@@ -1,4 +1,4 @@
-import type { ContextMenuItem, ContextMenuSource } from "@drgloo/contracts";
+import type { ContextMenuItem, ContextMenuSource } from "@drgloo/contracts/ipc";
 import { m, type MessageResolver } from "~/i18n/messages";
 const defaultMessage = m;
 import { msg } from "gt-react";

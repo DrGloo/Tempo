@@ -1,15 +1,12 @@
+import { CommandId, MessageId, ThreadId, type RunId } from "@drgloo/contracts/baseSchemas";
 import {
-  CommandId,
-  isProviderAvailable,
   supportsPlaygroundMode,
-  MessageId,
   PlaygroundError,
-  ThreadId,
   type PlaygroundCommand,
   type PlaygroundResult,
   type PlaygroundRoom,
-  type RunId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/playground";
+import { isProviderAvailable } from "@drgloo/contracts/server";
 import {
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
   subagentResultForRun,

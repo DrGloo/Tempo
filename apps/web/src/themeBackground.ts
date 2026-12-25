@@ -1,8 +1,8 @@
-import type {
-  BackgroundEffect,
-  BackgroundMotionSpeed,
-  BackgroundStillMotion,
-} from "@drgloo/contracts";
+import {
+  type BackgroundEffect,
+  type BackgroundMotionSpeed,
+  type BackgroundStillMotion,
+} from "@drgloo/contracts/settings";
 import { appAtomRegistry, subscribeAtomChanges } from "./rpc/atomRegistry";
 import { localEnvironmentIdAtom } from "./state/primaryEnvironment";
 import { themeServerEnvironmentThemesAtom } from "./state/server";

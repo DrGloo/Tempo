@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { ComposerContextId, GuestMessageId, ScheduledTaskId } from "@drgloo/contracts";
+import { GuestMessageId } from "@drgloo/contracts/baseSchemas";
+import { ComposerContextId } from "@drgloo/contracts/composerContext";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@drgloo/shared/composerContextReferences";
+import { ScheduledTaskId } from "@drgloo/contracts/baseSchemas";
 
 import {
   resolveUserMessageFileCards,

@@ -1,32 +1,35 @@
-import { graphemeSegmenter } from "./graphemes.ts";
+import { graphemePrefix } from "@drgloo/shared/graphemes";
 
 import type {
   EventId,
   MessageId,
-  ModelSelection,
   NodeId,
-  OrchestrationV2AppThread,
-  OrchestrationV2Actor,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2CreationSource,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ProviderRef,
-  OrchestrationV2Run,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
-  ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
   ThreadId,
   TurnItemId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/baseSchemas";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
+import {
+  type OrchestrationV2AppThread,
+  type OrchestrationV2Actor,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2CreationSource,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2ProviderRef,
+  type OrchestrationV2Run,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2TurnItem,
+  isOrchestrationV2WorkActive,
+  latestProviderTurnForAttempt,
+} from "@drgloo/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import { backgroundWorkHoldsCompletion } from "@drgloo/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@drgloo/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Struct from "effect/Struct";
 import { derive } from "./IdAllocator.ts";
-import { isOrchestrationV2WorkActive, latestProviderTurnForAttempt } from "@drgloo/contracts";
 
 function trimmed(value: string | null | undefined): string | undefined {
   const result = value?.trim();
@@ -43,13 +46,7 @@ export function subagentThreadTitle(input: {
   if (detail === undefined) {
     return `${input.parentTitle} subagent ${input.ordinal}`;
   }
-  if (detail.length <= 72) return detail;
-  let prefix = "";
-  for (const { segment } of graphemeSegmenter().segment(detail)) {
-    if (prefix.length + segment.length > 69) break;
-    prefix += segment;
-  }
-  return `${prefix}...`;
+  return detail.length <= 72 ? detail : `${graphemePrefix(detail, 69)}...`;
 }
 
 export function makeSubagentChildThread(input: {
@@ -64,12 +61,13 @@ export function makeSubagentChildThread(input: {
   readonly createdBy: OrchestrationV2Actor;
   readonly creationSource: OrchestrationV2CreationSource;
 }): OrchestrationV2AppThread {
-  // The remote parent delegated the parent thread, not its subagents. A child runs on the model
+  // The remote parent delegated the parent thread, and an agent launched it, not its subagents. A child runs on the model
   // chosen for it, so it never inherits Auto. Nor does a subagent take part in its parent's move,
   // or join its group.
   const {
     delegatedFrom: _delegatedFrom,
     modelRouting: _modelRouting,
+    launchedFrom: _launchedFrom,
     handoff: _handoff,
     group: _group,
     ...inherited

@@ -1,7 +1,9 @@
+import { languageSearchTerms } from "@drgloo/client-runtime/locales";
 import { foldSearchQuery, rankSearchItems, scoreSearchTerms } from "@drgloo/shared/paletteSearch";
 import { m } from "../../i18n/messages";
 import { msg } from "gt-react-native";
 
+import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import type { MessageResolver } from "../../i18n/messages";
 
 import type { SettingsPageTarget } from "./components/settings-page-targets";
@@ -18,7 +20,18 @@ const SETTINGS_SEARCH_TERMS = {
     msg("link machine", { $context: "settings search keyword" }),
     "tailscale",
   ],
+  SettingsAccess: [
+    msg("pair", { $context: "settings search keyword" }),
+    msg("pairing link", { $context: "settings search keyword" }),
+    msg("QR code", { $context: "settings search keyword" }),
+    msg("authorized clients", { $context: "settings search keyword" }),
+    msg("devices", { $context: "settings search keyword" }),
+    msg("revoke", { $context: "settings search keyword" }),
+    msg("permissions", { $context: "settings search keyword" }),
+  ],
   SettingsAppearance: [
+    msg("Color scheme"),
+    msg("Themes"),
     msg("Scout"),
     msg("React to agent activity"),
     msg("Automatic"),
@@ -83,6 +96,27 @@ const SETTINGS_SEARCH_TERMS = {
     msg("read aloud", { $context: "settings search keyword" }),
     msg("text to speech", { $context: "settings search keyword" }),
     msg("speech provider", { $context: "settings search keyword" }),
+    msg("Read aloud"),
+    msg("Speech provider"),
+    msg("Model", { $context: "text-to-speech model setting" }),
+    msg("Voice", { $context: "the speaker voice used to read text aloud" }),
+    msg("Speed"),
+    msg("Background playback"),
+    msg("Skip code blocks"),
+    msg("Play preview"),
+    msg("Stop preview"),
+    msg("Local model"),
+    msg("Word timing"),
+    msg("Speech API key"),
+  ],
+  SettingsTools: [
+    "mcp",
+    msg("MCP servers", { $context: "settings search keyword" }),
+    msg("sign in", { $context: "settings search keyword" }),
+    msg("sign out", { $context: "settings search keyword" }),
+    "oauth",
+    msg("gateway", { $context: "settings search keyword" }),
+    msg("connector", { $context: "settings search keyword" }),
   ],
   SettingsScheduledTasks: [
     msg("automations", { $context: "settings search keyword" }),
@@ -102,6 +136,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg("locale", { $context: "settings search keyword" }),
     msg("translation", { $context: "settings search keyword" }),
     msg("english", { $context: "settings search keyword" }),
+    ...languageSearchTerms(SUPPORTED_LOCALES),
     msg("project grouping", { $context: "settings search keyword" }),
     msg("group projects", { $context: "settings search keyword" }),
     msg("organization", { $context: "settings search keyword" }),
@@ -118,6 +153,9 @@ const SETTINGS_SEARCH_TERMS = {
     msg("response streaming", { $context: "settings search keyword" }),
     msg("preview browser", { $context: "settings search keyword" }),
     msg("browser access", { $context: "settings search keyword" }),
+    msg("suggest next prompt", { $context: "settings search keyword" }),
+    msg("tab complete", { $context: "settings search keyword" }),
+    msg("autocomplete", { $context: "settings search keyword" }),
     msg("auto-settle", { $context: "settings search keyword" }),
     msg("settle", { $context: "settings search keyword" }),
     msg("snooze", { $context: "settings search keyword" }),
@@ -130,6 +168,8 @@ const SETTINGS_SEARCH_TERMS = {
     msg("queue", { $context: "settings search keyword" }),
     msg("steer", { $context: "settings search keyword" }),
     msg("while the agent is running", { $context: "settings search keyword" }),
+    msg("Opening threads"),
+    msg("Open threads at your last message"),
     msg("attachments", { $context: "settings search keyword" }),
     msg("resize image attachments", { $context: "settings search keyword" }),
     msg("image resizing", { $context: "settings search keyword" }),
@@ -154,11 +194,17 @@ const SETTINGS_SEARCH_TERMS = {
     "claude",
     "cursor",
     "opencode",
+    "copilot",
     msg("sign in", { $context: "settings search keyword" }),
     msg("login", { $context: "settings search keyword" }),
     msg("auth", { $context: "settings search keyword" }),
+    msg("environment variables", { $context: "settings search keyword" }),
+    msg("API key", { $context: "settings search keyword" }),
+    msg("binary path", { $context: "settings search keyword" }),
+    msg("models", { $context: "settings search keyword" }),
   ],
   SettingsEnvironmentSourceControl: [
+    msg("Source control providers"),
     "git",
     msg("pull requests", { $context: "settings search keyword" }),
     msg("co-authors", { $context: "settings search keyword" }),
@@ -180,7 +226,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg("fast worktree checkout", { $context: "settings search keyword" }),
     msg("clone cache", { $context: "settings search keyword" }),
     msg("background compaction", { $context: "settings search keyword" }),
-    msg("agent feedback", { $context: "settings search keyword" }),
+    msg("Delete old tool calls"),
   ],
   SettingsEnvironmentMaintenance: [
     msg("updates", { $context: "settings search keyword" }),
@@ -206,6 +252,7 @@ const termsById: ReadonlyMap<string, readonly string[]> = new Map(
 export interface SettingsSearchRow {
   readonly id: string;
   readonly label: string;
+  readonly terms?: readonly string[];
 }
 
 export interface SettingsSearchSection<Row extends SettingsSearchRow> {
@@ -234,6 +281,7 @@ export function filterSettingsSections<
               row.label,
               ...(section ? [section] : []),
               ...(termsById.get(row.id) ?? []).map((term) => resolve(term)),
+              ...(row.terms ?? []).map((term) => resolve(term)),
             ],
             options,
           ),

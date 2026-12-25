@@ -2,10 +2,11 @@ import * as Dialog from "../components/ui/Dialog";
 import { m, type MessageResolver } from "../i18n/messages";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import { useMessages, msg } from "gt-react-native";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { runAtomCommand } from "@drgloo/client-runtime/state/runtime";
 
 import { useConnectionController } from "../features/connection/useConnectionController";
@@ -111,6 +112,27 @@ export function useSavedRemoteConnections() {
     isLoadingSavedConnection: !catalog.isReady,
     savedConnectionsById,
   };
+}
+
+let savedEnvironmentLabels: ReadonlyMap<EnvironmentId, string> = new Map();
+/** Keeps its identity until a label changes, so connection updates do not re-render thread lists. */
+const savedEnvironmentLabelsAtom = Atom.make((get) => {
+  const next = new Map(
+    Object.values(get(savedConnectionsByIdAtom)).map(
+      (connection) => [connection.environmentId, connection.environmentLabel] as const,
+    ),
+  );
+  if (
+    next.size !== savedEnvironmentLabels.size ||
+    [...next].some(([id, label]) => savedEnvironmentLabels.get(id) !== label)
+  ) {
+    savedEnvironmentLabels = next;
+  }
+  return savedEnvironmentLabels;
+}).pipe(Atom.withLabel("mobile:saved-environment-labels"));
+
+export function useSavedEnvironmentLabels(): ReadonlyMap<EnvironmentId, string> {
+  return useAtomValue(savedEnvironmentLabelsAtom);
 }
 
 export function useSavedRemoteConnection(

@@ -1,4 +1,4 @@
-import type { DesktopBridge } from "@drgloo/contracts";
+import type { DesktopBridge } from "@drgloo/contracts/ipc";
 
 const SNAP_SHOT_FOCUS_EVENT = "tempo:focus-composer";
 

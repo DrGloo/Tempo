@@ -1,4 +1,5 @@
-import type { AutoRouteBlockedResult, ServerProvider } from "@drgloo/contracts";
+import { type AutoRouteBlockedResult } from "@drgloo/contracts/autoRouting";
+import { type ServerProvider } from "@drgloo/contracts/server";
 import { AUTO_ROUTING_REASON_COPY } from "@drgloo/shared/autoRoutingCopy";
 import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";

@@ -1,7 +1,7 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type { SourceControlProviderKind } from "@drgloo/contracts";
+import type { SourceControlProviderKind } from "@drgloo/contracts/sourceControl";
 
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import type { PullRequestProviderApi } from "@drgloo/source-control-core/server/PullRequestProvider";
@@ -11,6 +11,7 @@ export class PullRequestProviderRegistry extends Context.Service<
   {
     readonly get: (kind: SourceControlProviderKind) => PullRequestProviderApi | null;
     readonly kinds: ReadonlyArray<SourceControlProviderKind>;
+    readonly loaded: () => ReadonlyArray<PullRequestProviderApi>;
   }
 >()("@drgloo/tempo/pullRequest/PullRequestProviderRegistry") {}
 
@@ -21,6 +22,7 @@ export function fromProviders(
   return {
     get: (kind) => byKind.get(kind) ?? null,
     kinds: providers.map((provider) => provider.kind),
+    loaded: () => providers,
   };
 }
 

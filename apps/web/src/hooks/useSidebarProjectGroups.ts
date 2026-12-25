@@ -8,10 +8,11 @@ import {
   getThreadSortTimestamp,
   toSortableTimestamp,
 } from "@drgloo/client-runtime/state/thread-sort";
-import type { EnvironmentId, ProjectId, ScopedProjectRef } from "@drgloo/contracts";
+import type { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@drgloo/contracts/environment";
 import type { SidebarProjectSortOrder } from "@drgloo/contracts/settings";
-import { Atom } from "effect/reactivity";
-import { useMessages } from "../i18n/messages";
+import * as Atom from "effect/reactivity/Atom";
+import { useMessages } from "gt-react";
 
 import { orderItemsByPreferredIds } from "../components/Sidebar.logic";
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";

@@ -1,24 +1,27 @@
-import * as TestClock from "effect/testing/TestClock";
 import * as DocumentText from "../provider/DocumentText.ts";
-import { NodeHttpServer } from "@effect/platform-node";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import type { AuthMcpClientAccess } from "@drgloo/contracts/auth";
 import {
-  type AuthMcpClientAccess,
   EnvironmentId,
   EventId,
-  managedPolicyDeniedMessage,
   MessageId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2Run,
   ProjectId,
-  ProviderInstanceId,
   ProviderTurnId,
   RunId,
-  type SourceControlCloneRepositoryInput,
   ThreadId,
   TurnItemId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/baseSchemas";
+import { managedPolicyDeniedMessage } from "@drgloo/contracts/managedPolicy";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2Run,
+} from "@drgloo/contracts/orchestrationV2";
+import { OrchestratorMcpThreadListItem } from "@drgloo/contracts/orchestratorMcp";
+import { Project } from "@drgloo/contracts/project";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { SourceControlCloneRepositoryInput } from "@drgloo/contracts/sourceControl";
 import * as ProviderContinuationRequests from "@drgloo/provider-core/server/ProviderContinuationRequests";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
@@ -28,7 +31,9 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
-import { McpSchema, McpServer } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Schema from "effect/Schema";
+import { McpServer } from "effect/ai";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
@@ -56,8 +61,7 @@ import * as PeerForwarding from "./PeerForwarding.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
-import * as Duration from "effect/Duration";
-import { OrchestratorMcpFailure } from "@drgloo/contracts";
+import { OrchestratorMcpFailure } from "@drgloo/contracts/orchestratorMcp";
 
 const laptop = descriptorOf("environment-laptop", "Laptop");
 const box = descriptorOf("environment-box", "Box");
@@ -605,7 +609,13 @@ const makeLaptop = Effect.gen(function* () {
       }),
       Effect.provideService(McpSchema.McpServerClient, mcpClient),
     );
-  return { links: Context.get(linking, PeerLinks.PeerLinks), call, callAsClient };
+  return {
+    links: Context.get(linking, PeerLinks.PeerLinks),
+    peers: Context.get(linking, PeerMcpClient.PeerMcpClient),
+    sql: Context.get(linking, SqlClient.SqlClient),
+    call,
+    callAsClient,
+  };
 });
 
 const setupLinked = (access: AuthMcpClientAccess = "auto") =>
@@ -644,8 +654,42 @@ it.effect("an agent here works on a linked environment's threads within its own 
       expect(threads.isError).toBe(false);
       expect(threads.structuredContent).toMatchObject({
         projectId: boxProject,
-        threads: [{ threadId: boxThread, runtimeMode: "auto" }],
+        threads: [
+          {
+            threadId: boxThread,
+            runtimeMode: "auto",
+            link: expect.any(String),
+            settledAt: null,
+            snoozedUntil: null,
+          },
+        ],
       });
+      const projects = yield* a.call("thread:laptop-full", "tempo_project_list", {
+        environmentId: box.environmentId,
+      });
+      expect(projects.structuredContent).toEqual({
+        projects: [{ id: boxProject, title: "tempo", workspaceRoot: "/box/tempo" }],
+        nextCursor: null,
+      });
+      expect(JSON.stringify(threads.structuredContent)).not.toMatch(
+        /"(latestRunId|settled|snoozed|pinned)"/,
+      );
+
+      // An older version there or here refuses a row without every field, so the link carries them.
+      const overLink = <S extends Schema.Decoder<unknown>>(tool: string, success: S) =>
+        a.peers.call({
+          environmentId: box.environmentId,
+          tool,
+          arguments: tool === "tempo_thread_list" ? { projectId: boxProject } : {},
+          limits: { runtimeMode: "auto", interactionMode: "default" },
+          success,
+        });
+      const full = yield* overLink(
+        "tempo_thread_list",
+        Schema.Struct({ threads: Schema.Array(OrchestratorMcpThreadListItem) }),
+      );
+      expect(full.threads).toMatchObject([{ threadId: boxThread, snoozed: false, pinned: false }]);
+      yield* overLink("tempo_project_list", Schema.Struct({ projects: Schema.Array(Project) }));
 
       // A full-access agent here is held to the link's `auto` there, which
       // the box's `auto` thread is within.
@@ -1053,7 +1097,12 @@ it.effect("refuses a launch there above the link's access, naming the link", () 
       expect((yield* Ref.get(seen)).launches).toEqual([]);
 
       // Once the link has expired, that is what the agent needs to hear.
-      yield* TestClock.adjust(Duration.days(31));
+      // Advancing the test clock by the token lifetime runs every 30s recheck.
+      yield* a.sql`
+        UPDATE peer_environment_links
+        SET expires_at = ${DateTime.formatIso(DateTime.makeUnsafe(0))}
+        WHERE environment_id = ${box.environmentId}
+      `;
       expect(failureOf(yield* launchAboveLink).message).toContain("expired");
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),

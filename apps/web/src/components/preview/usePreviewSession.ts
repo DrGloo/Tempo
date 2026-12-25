@@ -4,15 +4,12 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@drgloo/client-runtime/environment";
-import {
-  type EnvironmentId,
-  type PreviewEvent,
-  type PreviewListResult,
-  type ScopedThreadRef,
-  ThreadId,
-} from "@drgloo/contracts";
+import { type EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
+import type { PreviewEvent, PreviewListResult } from "@drgloo/contracts/preview";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import {
   applyPreviewServerEvent,

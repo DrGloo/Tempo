@@ -1,4 +1,4 @@
-import { ScheduledTaskSendMode } from "@drgloo/contracts";
+import { ScheduledTaskSendMode } from "@drgloo/contracts/scheduledTask";
 import { msg } from "gt-i18n";
 
 export const SCHEDULED_TASK_SEND_MODES = ScheduledTaskSendMode.literals;

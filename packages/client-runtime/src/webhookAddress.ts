@@ -1,4 +1,4 @@
-import type { ScheduledTaskWebhookEndpoint } from "@drgloo/contracts";
+import type { ScheduledTaskWebhookEndpoint } from "@drgloo/contracts/scheduledTask";
 import { isLocalLoopbackHost } from "@drgloo/shared/hostClassification";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";

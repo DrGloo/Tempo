@@ -1,9 +1,10 @@
 import * as Cause from "effect/Cause";
 import { RegistryContext } from "@effect/atom-react";
-import { Effect } from "effect";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as Effect from "effect/Effect";
+import { Atom } from "effect/reactivity";
 import "~/index.css";
-import { EnvironmentId } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 

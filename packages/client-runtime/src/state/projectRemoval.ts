@@ -1,4 +1,5 @@
-import { type EnvironmentId, isListedThreadLineage } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { isListedThreadLineage } from "@drgloo/contracts/orchestrationV2";
 
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 import { mFallback, msg } from "gt-i18n";

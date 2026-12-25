@@ -1,9 +1,9 @@
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import {
   CALM_HOST_PRESSURE,
-  EnvironmentId,
-  type HostPressure,
   severeHostPressureKinds,
-} from "@drgloo/contracts";
+  type HostPressure,
+} from "@drgloo/contracts/resourceTelemetry";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { hideHostPressure, shownHostPressureKinds } from "./hostPressureDismissals.ts";

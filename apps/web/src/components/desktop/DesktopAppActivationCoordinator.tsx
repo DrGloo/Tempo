@@ -1,4 +1,4 @@
-import type { DesktopAppActivationRequest } from "@drgloo/contracts";
+import type { DesktopAppActivationRequest } from "@drgloo/contracts/desktopAppActivation";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import { useOpenLocalWorkspace } from "../../hooks/useOpenLocalWorkspace";

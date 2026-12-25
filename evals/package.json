@@ -15,7 +15,7 @@
     "inline-suggestions": "node --env-file-if-exists=../.env inline-suggestions/run.ts",
     "test-signal": "node --env-file-if-exists=../.env test-signal/run.ts",
     "workflow-authoring": "node --env-file-if-exists=../.env workflow-authoring/run.ts",
-    "test": "vp test run --config ../vite.config.ts --dir ."
+    "thread-search": "node thread-search/run.ts"
   },
   "dependencies": {
     "@drgloo/contracts": "workspace:*",

@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@drgloo/client-runtime/environment";
-import type { EnvironmentId, ScopedThreadRef } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
 
 import { useProjects } from "~/state/entities";
 

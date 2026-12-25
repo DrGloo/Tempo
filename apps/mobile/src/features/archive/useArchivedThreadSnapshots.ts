@@ -4,7 +4,7 @@ import {
   createArchivedThreadSnapshotsAtomFamily,
   makeArchivedThreadsEnvironmentKey,
 } from "@drgloo/client-runtime/state/threads";
-import type { EnvironmentId } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { useMemo } from "react";
 
 import { appAtomRegistry } from "../../state/atom-registry";

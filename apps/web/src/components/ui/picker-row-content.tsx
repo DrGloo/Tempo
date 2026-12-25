@@ -1,31 +1,41 @@
 import type { ReactNode } from "react";
-import { cn } from "../../lib/utils";
+
+import { cn } from "~/lib/utils";
 
 export function PickerRowContent({
-  className,
   icon,
   title,
   description,
-  children,
+  className,
+  variant = "default",
 }: {
-  readonly className?: string;
-  readonly icon?: ReactNode;
-  readonly title?: ReactNode;
-  readonly description?: ReactNode;
-  readonly children?: ReactNode;
+  icon?: ReactNode;
+  title: ReactNode;
+  description?: ReactNode;
+  className?: string;
+  variant?: "default" | "palette";
 }) {
-  if (children !== undefined) {
-    return (
-      <div className={cn("flex min-w-0 flex-1 items-center gap-2", className)}>{children}</div>
-    );
-  }
+  const hasIcon = icon !== undefined && icon !== null && typeof icon !== "boolean";
   return (
-    <div className={cn("flex min-w-0 flex-1 items-center gap-2", className)}>
-      {icon}
-      <div className="flex min-w-0 flex-1 flex-col">
+    <span
+      className={cn(
+        "grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] items-center",
+        hasIcon && "gap-x-2",
+        className,
+      )}
+    >
+      {hasIcon ? <span className="flex min-h-5 items-center">{icon}</span> : null}
+      <span
+        className={cn(
+          "col-start-2 flex min-w-0 items-center gap-1.5",
+          variant === "palette" && "text-sm text-foreground",
+        )}
+      >
         {title}
-        {description}
-      </div>
-    </div>
+      </span>
+      {description ? (
+        <span className="col-start-2 flex min-w-0 flex-col">{description}</span>
+      ) : null}
+    </span>
   );
 }

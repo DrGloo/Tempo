@@ -1,6 +1,12 @@
 import { WelcomeIntro } from "../../components/ui/WelcomeIntro";
-import { homeProjectIconFallbacksByKey } from "@drgloo/client-runtime/state/home-project-scopes";
+import * as Atom from "effect/reactivity/Atom";
 import { createListedThreadGroupsCache } from "@drgloo/client-runtime/state/thread-groups";
+import {
+  THREAD_LIST_SETTLED_INITIAL_COUNT,
+  THREAD_LIST_SETTLED_PAGE_COUNT,
+  threadGroupHeadingPermissions,
+  threadListRowsAreEqual,
+} from "@drgloo/client-runtime/state/thread-list";
 import { useGT, useMessages } from "gt-react-native";
 
 import { useContentTopInset } from "../../components/ui/useBarInset";
@@ -9,7 +15,6 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { RecentSearchList } from "./RecentSearchList";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
-import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
 import type { LegendListRef, LegendListState } from "@legendapp/list/react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
@@ -19,16 +24,13 @@ import {
   type EnvironmentThreadShell,
 } from "@drgloo/client-runtime/state/shell";
 import { pickableProjectGroups } from "@drgloo/client-runtime/state/project-grouping";
-import {
-  groupProjectIdsByEnvironment,
-  threadSearchMatchKey,
-} from "@drgloo/client-runtime/state/thread-search";
-import { type EnvironmentId, type SidebarProjectGroupingMode } from "@drgloo/contracts";
+import { threadSearchMatchKey } from "@drgloo/client-runtime/state/thread-search";
+import type { ThreadSelectionState } from "@drgloo/client-runtime/state/thread-selection";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { SidebarProjectGroupingMode } from "@drgloo/contracts/settings";
 import { useAtomValue } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
 import {
   use,
-  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -41,8 +43,8 @@ import {
   ScrollView,
   useWindowDimensions,
   View,
-  type GestureResponderEvent,
   type ScrollViewProps,
+  type GestureResponderEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
@@ -62,7 +64,7 @@ import { wallpaperSurfaceClassName } from "../wallpaper/wallpaperSurface";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { FloatingActionButton } from "../../components/ui/FloatingActionButton";
 import type { WorkspaceEnvironment, WorkspaceState } from "../../state/workspaceModel";
-import type { SavedRemoteConnection } from "../../lib/connection";
+import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-registry";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import {
   NativePrimaryColumnContext,
@@ -74,19 +76,18 @@ import {
 } from "../../native/native-layout-metrics";
 import { useWorkspaceListEmptyTopInset } from "../layout/workspace/workspace-list-insets";
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
-import { useThreadSearch } from "../../state/queries";
-import { requestThreadMessageJump } from "../threads/threadMessageJump";
+import { requestThreadMessageJump } from "@drgloo/client-runtime/thread-message-jump";
 import { useThreadListSearchMatches } from "../threads/useThreadListSearchMatches";
 import {
-  useThreadList,
   useThreadListProjectFolders,
+  useThreadList,
   useThreadListSnoozePresets,
 } from "../threads/useThreadList";
 import { useSidebarRowThreadKey } from "../threads/useSidebarRowThreadKey";
 import { useThreadListNow } from "../threads/use-thread-list-now";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
+import { ThreadJumpHintBadge } from "../keyboard/ThreadJumpHintBadge";
 import { useThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
-import { showMoreOlderSettled } from "../../state/olderSettledShelf";
 import { usePendingThreadOrder } from "../../state/thread-order";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { threadRowPermissionsAtom } from "../../state/thread-row-permissions-atom";
@@ -96,7 +97,7 @@ import {
 } from "../../state/thread-row-permissions";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
-
+import { showMoreOlderSettled } from "../../state/olderSettledShelf";
 import { useThreadRowLayout, useThreadSwipes } from "../threads/thread-row-layout";
 import {
   renderThreadListProjectFolderRow,
@@ -112,22 +113,25 @@ import { useThreadRowProviderInstanceResolver } from "../threads/thread-provider
 import { useOpenThreadPullRequests } from "../threads/use-open-thread-pull-requests";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
 import { ThreadPrDemandProvider } from "../../state/thread-pr-demand";
+import { isThreadListRowItem, type ThreadListRowItem } from "../threads/threadList";
 import {
-  threadListRowsAreEqual,
-  THREAD_LIST_SETTLED_INITIAL_COUNT,
-  THREAD_LIST_SETTLED_PAGE_COUNT,
-  type ThreadListRowItem,
-} from "../threads/threadList";
+  insertThreadListShelfSpacer,
+  ThreadListShelfSpacer,
+  useThreadListShelfAnchor,
+  type ThreadListShelfSpacerItem,
+} from "../threads/thread-list-shelf-anchor";
+import { useThreadListScrollAnchor } from "../threads/thread-list-scroll-anchor";
 import { useThreadListShelfPreferences } from "../threads/use-thread-list-shelf-preferences";
 import type { HomeListFilterMenuEnvironment } from "./home-list-filter-menu";
 import {
   buildHomeProjectScopes,
+  homeProjectDisplayNamesByKey,
+  homeProjectIconFallbacksByKey,
   findHomeProjectScope,
   type HomeProjectScope,
   type HomeProjectSortOrder,
   sortHomeProjectScopes,
 } from "./homeThreadList";
-import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { perfProbe } from "../development/perf-probe-hooks";
 import {
   flushBootSnapshotSync,
@@ -149,25 +153,42 @@ import {
 } from "./home-first-paint-gate";
 import { createSwipeRowActivation } from "./swipe-row-activation";
 import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "./thread-swipe-actions";
-import { useFabScroll } from "./FabScrollContext";
+import { FabTopContext, useFabScroll } from "./FabScrollContext";
+import { useAndroidFloatingTabs } from "../settings/appearance/AppearancePreferencesProvider";
 import {
   holdLaunchSplashForHomeRows,
   markLaunchSplashHomeBootSnapshotRowsRendered,
   settleLaunchSplashHomeRows,
   usePostSplashReady,
 } from "./home-launch-splash";
+import {
+  useWorkspaceTabControls,
+  useWorkspaceTabsSelector,
+} from "../layout/workspace/WorkspaceTabsContext";
 import { ThreadListFilters } from "./ThreadListFilters";
 import { deriveHomeEmptyState } from "./home-empty-state";
+import type { OpenThread } from "./HostPressurePill";
+import { ThreadUndoNotice } from "./ThreadUndoNotice";
+import {
+  useThreadListSelection,
+  type BulkThreadListHandlers,
+} from "../threads/ThreadListSelectionBar";
 
 interface HomeScreenProps {
   /** Whether this list is the one on screen; see `useHomeRouteVisible`. */
   readonly visible: boolean;
   readonly bootFirstScreen?: HydratedHomeBootFirstScreen | null;
+  readonly selection: ThreadSelectionState;
+  readonly onSelectionChange: (
+    next: ThreadSelectionState | ((current: ThreadSelectionState) => ThreadSelectionState),
+  ) => void;
+  readonly onHasSelectableThreadsChange?: (hasSelectableThreads: boolean) => void;
+  readonly bulkActions: BulkThreadListHandlers;
+  readonly onOpenThread: OpenThread;
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly catalogState: WorkspaceState;
-  readonly savedConnectionsById: Readonly<Record<string, SavedRemoteConnection>>;
   readonly environments: ReadonlyArray<
     HomeListFilterMenuEnvironment & Pick<WorkspaceEnvironment, "connectionState">
   >;
@@ -214,14 +235,15 @@ interface HomeScreenProps {
 }
 
 const ESTIMATED_THREAD_LIST_ROW_HEIGHT = 72;
-const THREAD_LIST_INITIAL_DRAW_DISTANCE = 150;
+
+type HomeListItem = ThreadListRowItem | ThreadListShelfSpacerItem;
 // Rows away from the viewport skip their swipe actions (see
 // swipe-row-activation), so render further ahead: a fast fling then reaches
 // rows that are already built instead of rows still being rebuilt.
+const THREAD_LIST_INITIAL_DRAW_DISTANCE = 150;
 const THREAD_LIST_DRAW_DISTANCE = 1_000;
 const FIRST_PAINT_SAFETY_TIMEOUT_MS = 2_000;
 const LAYOUT_ANIMATIONS_IDLE_SETTLE_MS = 750;
-const EMPTY_ENVIRONMENT_LABELS: ReadonlyMap<string, string | null> = new Map();
 const EMPTY_SNOOZE_PRESETS: ReadonlyMap<EnvironmentId, undefined> = new Map();
 const EMPTY_THREAD_LIST_ITEMS: ReadonlyArray<ThreadListRowItem> = [];
 const EMPTY_ROW_PERMISSIONS: ReadonlyMap<EnvironmentId, ThreadRowPermissions> = new Map();
@@ -288,10 +310,12 @@ function renderHomeScrollView(props: ScrollViewProps) {
 
 export function HomeScreen(props: HomeScreenProps) {
   const gt = useGT();
+  const rowLayout = useThreadRowLayout();
   const threadSwipes = useThreadSwipes();
   const m = useMessages();
   const usesNativeWorkspaceColumns = useNativeWorkspaceColumnsSupported();
-  const workspace = useWorkspaceTabs();
+  const workspace = useWorkspaceTabControls();
+  const threadsTab = useWorkspaceTabsSelector((state) => state.tabs.threads);
   const [initialScrollOffset] = useState(() => workspace?.getScrollOffset("threads") ?? 0);
   const [scrollAnchor] = useState(createListScrollAnchor);
   const primaryColumn = use(NativePrimaryColumnContext);
@@ -311,14 +335,14 @@ export function HomeScreen(props: HomeScreenProps) {
   const sidebarRowThreadKey = useSidebarRowThreadKey(primaryColumn?.selectedThreadKey ?? null);
   const selectedThreadKey = activeNewTask ? null : sidebarRowThreadKey;
   const fullSwipeWidth = primaryColumn && columnMetrics ? columnMetrics.width - 20 : undefined;
-  const rowLayout = useThreadRowLayout();
   const queuedThreadKeys = useQueuedThreadKeys();
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
   const homeScrollGesture = useNativeGesture();
   const insets = useSafeAreaInsets();
   const contentTopInset = useContentTopInset();
   const emptyTopInset = useWorkspaceListEmptyTopInset();
-  const { fabClearance } = useAndroidControlSizing();
+  const fabTop = use(FabTopContext);
+  const floatingTabsEnabled = useAndroidFloatingTabs();
   const screenMetrics = useNativeLayoutMetrics();
   const contentSideInsets = usesNativeWorkspaceColumns
     ? (columnMetrics ?? screenMetrics)?.safeArea
@@ -377,8 +401,8 @@ export function HomeScreen(props: HomeScreenProps) {
   };
   const onFabScroll = useFabScroll();
   const listRef = useRef<LegendListRef>(null);
-  const searchMode = workspace?.state.tabs.threads.searchMode;
-  const restoredOffset = workspace?.state.tabs.threads.scrollOffset;
+  const searchMode = threadsTab?.searchMode;
+  const restoredOffset = threadsTab?.scrollOffset;
   useSearchScrollRestoration(searchMode, () => {
     if (restoredOffset === undefined) return;
     void listRef.current?.scrollToOffset({
@@ -386,26 +410,19 @@ export function HomeScreen(props: HomeScreenProps) {
       animated: false,
     });
   });
-  const [swipeRowActivation] = useState(createSwipeRowActivation);
-  const activateVisibleRows = useCallback(
-    (rows: ReadonlyArray<ThreadListRowItem>) => {
-      const state = listRef.current?.getState();
-      if (state === undefined || !(state.end >= 0)) return;
-      swipeRowActivation.activate(
-        rows.slice(Math.max(0, state.start - 2), state.end + 3).map((row) => row.key),
-      );
-    },
-    [swipeRowActivation],
-  );
+  const swipeRowActivation = createSwipeRowActivation();
+  const activateVisibleRows = (rows: ReadonlyArray<HomeListItem>) => {
+    const state = listRef.current?.getState();
+    if (state === undefined || !(state.end >= 0)) return;
+    swipeRowActivation.activate(
+      rows.slice(Math.max(0, state.start - 2), state.end + 3).map((row) => row.key),
+    );
+  };
   // Status-bar, accessibility and programmatic scrolls bypass the gate; activate visible rows after settling.
   const activationTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- clears any pending scroll-settle swipe-row activation timer on unmount
-  useEffect(
-    () => () => {
-      clearTimeout(activationTimerRef.current);
-    },
-    [],
-  );
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- clears the row activation timer on unmount
+  useEffect(() => () => clearTimeout(activationTimerRef.current), []);
+  const hasSearchQuery = props.searchQuery.trim().length > 0;
   const handleListScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     onFabScroll?.(event);
     // A shrinking result list clamps the offset; keep the pre-search position for the list's remount.
@@ -479,7 +496,6 @@ export function HomeScreen(props: HomeScreenProps) {
           })),
     [firstPaintReady, providedProjectFilterOptions, projectScopes, props.threads],
   );
-  const hasSearchQuery = props.searchQuery.trim().length > 0;
   const projectByKey = useMemo(() => {
     const map = new Map<string, EnvironmentProject>();
     for (const project of projects) {
@@ -487,26 +503,6 @@ export function HomeScreen(props: HomeScreenProps) {
     }
     return map;
   }, [projects]);
-  const multiEnvironmentLabelKey = (() => {
-    const entries = Object.entries(props.savedConnectionsById);
-    if (entries.length <= 1) return "";
-    return entries
-      .map(([id, connection]) => `${id}\u0000${connection.environmentLabel ?? ""}`)
-      .sort()
-      .join("\u0001");
-  })();
-  const environmentLabelById = useMemo(() => {
-    if (multiEnvironmentLabelKey === "") return EMPTY_ENVIRONMENT_LABELS;
-    const map = new Map<string, string | null>();
-    for (const pair of multiEnvironmentLabelKey.split("\u0001")) {
-      const separator = pair.indexOf("\u0000");
-      if (separator === -1) continue;
-      const id = pair.slice(0, separator);
-      const label = pair.slice(separator + 1);
-      map.set(id, label.length > 0 ? label : null);
-    }
-    return map;
-  }, [multiEnvironmentLabelKey]);
 
   const projectScopeKey = props.selectedProjectKey;
   // An archived project's filter reads as all projects, matching the filter menu.
@@ -514,16 +510,25 @@ export function HomeScreen(props: HomeScreenProps) {
     pickableProjectGroups(projectScopes),
     projectScopeKey,
   );
-  const threadSearch = useThreadSearch(
-    searchEnvironmentIds,
-    props.searchQuery,
-    scopedProjectGroup === null
-      ? {}
-      : {
-          projectIdsByEnvironment: groupProjectIdsByEnvironment(scopedProjectGroup.projectRefs),
-        },
+  const projectDisplayNameByKey = useMemo(
+    () => homeProjectDisplayNamesByKey(projects, projectScopes),
+    [projects, projectScopes],
   );
-  const threadSearchMatchByKey = useThreadListSearchMatches(props.threads, threadSearch);
+  const environmentLabelsById = useSavedEnvironmentLabels();
+  const {
+    search: threadSearch,
+    searchMatches: threadSearchMatchByKey,
+    projectTitleByKey: searchProjectTitleByKey,
+    environmentLabelById: searchEnvironmentLabelById,
+  } = useThreadListSearchMatches({
+    threads: props.threads,
+    projects: props.projects,
+    environmentLabelsById,
+    environmentIds: searchEnvironmentIds,
+    projectRefs: scopedProjectGroup?.projectRefs ?? null,
+    query: props.searchQuery,
+    selectedThreadKey,
+  });
   const handleSettleThread = props.onSettleThread;
   const handleSnoozeThread = props.onSnoozeThread;
   const handleUnsnoozeThread = props.onUnsnoozeThread;
@@ -535,6 +540,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const handleRenameThread = props.onRenameThread;
   const handleDeleteThread = props.onDeleteThread;
   const handleUnsettleThread = props.onUnsettleThread;
+  const [noticeClearance, setNoticeClearance] = useState(0);
   const [settledVisibleCount, setSettledVisibleCount] = useState(THREAD_LIST_SETTLED_INITIAL_COUNT);
   const settledResetKey = `${props.selectedEnvironmentId ?? "all"}:${projectScopeKey ?? "all"}:${props.searchQuery.trim()}`;
   const [lastSettledResetKey, setLastSettledResetKey] = useState(settledResetKey);
@@ -598,11 +604,14 @@ export function HomeScreen(props: HomeScreenProps) {
     props.bootFirstScreen && settlementEnvironmentIds.size === 0
       ? props.bootFirstScreen.settlementEnvironmentIds
       : settlementEnvironmentIds;
-  const { locale: snoozeMenuLocale, presetsByEnvironment: resolvedSnoozePresets } =
-    useThreadListSnoozePresets(
-      firstPaintReady ? snoozePresetsByEnvironmentId : EMPTY_SNOOZE_PRESETS,
-      now,
-    );
+  const {
+    locale: snoozeMenuLocale,
+    minute: snoozePresetMinute,
+    presetsByEnvironment: resolvedSnoozePresets,
+  } = useThreadListSnoozePresets(
+    firstPaintReady ? snoozePresetsByEnvironmentId : EMPTY_SNOOZE_PRESETS,
+    now,
+  );
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
   const {
@@ -618,8 +627,11 @@ export function HomeScreen(props: HomeScreenProps) {
     projectRefs: scopedProjectGroup === null ? null : scopedProjectGroup.projectRefs,
     searchQuery: props.searchQuery,
     searchMatches: threadSearchMatchByKey,
+    projectTitleByKey: searchProjectTitleByKey,
+    ...(searchEnvironmentLabelById === undefined
+      ? {}
+      : { environmentLabelById: searchEnvironmentLabelById }),
     settlementEnvironmentIds: effectiveSettlementEnvironmentIds,
-    snoozeEnvironmentIds,
     pinReorderEnvironmentIds,
     activeReorderEnvironmentIds,
     queuedThreadKeys,
@@ -658,7 +670,7 @@ export function HomeScreen(props: HomeScreenProps) {
   );
   // Called as `props.onSelectThread(...)`, the compiler would cache this handler on the whole
   // props object, which is new on every render of Home's parent.
-  const { onSelectThread } = props;
+  const { onSelectThread, onNewThreadInProject } = props;
   // A row listed for a message match opens the thread at that message, by
   // tap or by shortcut.
   const selectThread = (thread: EnvironmentThreadShell) => {
@@ -671,27 +683,120 @@ export function HomeScreen(props: HomeScreenProps) {
     }
     onSelectThread(thread);
   };
-  useThreadJumpShortcuts(
+  const visibleThreads = threadListItems.flatMap((item) =>
+    item.type === "list-thread" ? [item.item.thread] : [],
+  );
+  const hasVisibleThreads = visibleThreads.length > 0;
+  const { onHasSelectableThreadsChange } = props;
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- mirrors filtered visible thread availability up to HomeRouteScreen's Android header filter menu
+  useEffect(() => {
+    onHasSelectableThreadsChange?.(hasVisibleThreads);
+  }, [hasVisibleThreads, onHasSelectableThreadsChange]);
+  const { selectionMode, selectedThreadKeys, startSelection, toggleSelection, selectionBar } =
+    useThreadListSelection({
+      selection: props.selection,
+      onSelectionChange: props.onSelectionChange,
+      visibleThreads,
+      active: props.visible,
+      now,
+      listEnvironments,
+      rowPermissionsByEnvironmentId,
+      resolvedSnoozePresets,
+      queuedThreadKeys,
+      actions: props.bulkActions,
+      onBeforeEnterSelection: () => openSwipeableRef.current?.close(),
+    });
+  const homeListItems = insertThreadListShelfSpacer(threadListItems);
+  const hasAnyThreads =
+    threadListItems.length > 0 ||
+    props.threads.some((thread) => thread.archivedAt === null) ||
+    props.pendingTasks.length > 0 ||
+    threadListLayout.settledCount > 0 ||
+    (boringSidebarEnabled &&
+      (props.projects.some((project) => project.pinnedAt != null && project.archivedAt == null) ||
+        scopedProjectGroup !== null ||
+        (threadListLayout.projectFolders?.length ?? 0) > 0));
+  const listPaddingBottom = Math.max(
+    noticeClearance,
+    Platform.OS === "ios"
+      ? iosBottomClearance
+      : floatingTabsEnabled && workspace
+        ? workspace.bottomClearance
+        : Math.max(insets.bottom, 16, (fabTop ?? 0) + 12),
+  );
+  const listMounted = hasAnyThreads && (Platform.OS !== "android" || threadListItems.length > 0);
+  // Android unmounts the list for an empty search. A remount measures rows afresh, so a pixel
+  // offset drifts; anchor on the row that was at the top when returning to the unfiltered list.
+  const [lastListMounted, setLastListMounted] = useState(listMounted);
+  const [remountScrollIndex, setRemountScrollIndex] = useState<ListScrollTarget | undefined>();
+  if (lastListMounted !== listMounted) {
+    setLastListMounted(listMounted);
+    setRemountScrollIndex(
+      listMounted && Platform.OS === "android" && !hasSearchQuery
+        ? scrollAnchor.resolve(homeListItems)
+        : undefined,
+    );
+  }
+  const shelfAnchor = useThreadListShelfAnchor({
+    listRef,
+    listMounted,
+    estimatedItemSize: ESTIMATED_THREAD_LIST_ROW_HEIGHT,
+    nativeTopInset: Platform.OS === "ios" ? contentTopInset : 0,
+    paddingBottom: listPaddingBottom,
+    hasShelves: homeListItems !== threadListItems,
+  });
+  const { bindContainer, maintainVisibleContentPosition } = useThreadListScrollAnchor(
+    homeListItems,
+    props.visible &&
+      !hasSearchQuery &&
+      (searchMode === undefined || searchMode === "resting") &&
+      pendingOrder === null &&
+      activeNewTask === null &&
+      shelfPreferencesLoaded,
+    props.selectedEnvironmentId,
+    scopedProjectGroup?.key ?? null,
+    () => listRef.current?.getState(),
+  );
+  const jumpHintByKey = useThreadJumpShortcuts(
     firstPaintReady ? threadListItems : EMPTY_THREAD_LIST_ITEMS,
+    props.visible && tabActive,
     selectThread,
     props.onSelectPendingTask,
   );
-  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- reads the list's visible range after commit to enable swipe gestures on visible rows once interactive
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- reads the list's visible range after commit to enable swipe gestures on those rows
   useEffect(() => {
-    if (firstPaintReady && swipeEnabled) activateVisibleRows(threadListItems);
-  }, [activateVisibleRows, firstPaintReady, swipeEnabled, threadListItems]);
+    if (firstPaintReady && swipeEnabled) activateVisibleRows(homeListItems);
+  }, [activateVisibleRows, firstPaintReady, homeListItems, swipeEnabled]);
 
   const effectiveRowPermissionsByEnvironmentId = firstPaintReady
     ? rowPermissionsByEnvironmentId
     : EMPTY_ROW_PERMISSIONS;
 
-  const listPaddingBottom =
-    Platform.OS === "ios"
-      ? iosBottomClearance
-      : (workspace?.bottomClearance ??
-        Math.max(insets.bottom, 16) + (Platform.OS === "android" ? fabClearance : 88));
+  const homeItemsAreEqual = (previous: HomeListItem, item: HomeListItem): boolean => {
+    if (previous.type === "list-shelf-spacer" && item.type === "list-shelf-spacer") {
+      return true;
+    }
+    if (isThreadListRowItem(previous) && isThreadListRowItem(item)) {
+      return threadListRowsAreEqual(previous, item);
+    }
+    return false;
+  };
 
-  const renderItem = ({ item }: { readonly item: ThreadListRowItem }) => {
+  const renderItem = ({ item }: { readonly item: HomeListItem }) => {
+    // Pending rows place their own hint, below the section divider they may start with.
+    const jumpHint = item.type === "list-pending" ? undefined : jumpHintByKey?.get(item.key);
+    // Always a fragment, so the hint coming and going never remounts the row under it.
+    return (
+      <>
+        {renderRow(item)}
+        {jumpHint ? <ThreadJumpHintBadge label={jumpHint} /> : null}
+      </>
+    );
+  };
+  const renderRow = (item: HomeListItem) => {
+    if (item.type === "list-shelf-spacer") {
+      return <ThreadListShelfSpacer store={shelfAnchor.store} />;
+    }
     if (item.type === "list-pending") {
       const pendingScopeKey = scopedProjectKey(
         item.pendingTask.environmentId,
@@ -708,19 +813,25 @@ export function HomeScreen(props: HomeScreenProps) {
               scopedThreadKey(item.pendingTask.environmentId, item.pendingTask.message.threadId) ===
                 selectedThreadKey)
           }
-          projectIconFallbacks={projectIconFallbacksByKey.get(pendingScopeKey)}
           project={projectByKey.get(pendingScopeKey) ?? null}
-          environmentLabel={environmentLabelById.get(item.pendingTask.environmentId) ?? null}
+          projectDisplayName={projectDisplayNameByKey.get(pendingScopeKey) ?? null}
+          projectIconFallbacks={projectIconFallbacksByKey.get(pendingScopeKey)}
+          environmentLabel={
+            environmentLabelsById.size > 1
+              ? (environmentLabelsById.get(item.pendingTask.environmentId) ?? null)
+              : null
+          }
           environmentMachine={machineByEnvironmentId.get(item.pendingTask.environmentId)}
           showPendingDivider={item.showPendingDivider}
+          jumpHint={jumpHintByKey?.get(item.key)}
           showTrailingDivider={item.showTrailingDivider}
           onSelectPendingTask={props.onSelectPendingTask}
           onDeletePendingTask={props.onDeletePendingTask}
           fullSwipeWidth={fullSwipeWidth}
           onSwipeableClose={handleSwipeableClose}
           onSwipeableWillOpen={handleSwipeableWillOpen}
-          activationKey={item.key}
           simultaneousSwipeGesture={homeScrollGesture}
+          activationKey={item.key}
         />
       );
     }
@@ -729,9 +840,20 @@ export function HomeScreen(props: HomeScreenProps) {
         <ThreadListGroupHeader
           heading={item.heading}
           sharedWakeLabelText={item.sharedWakeLabelText}
-          canEdit={item.heading.environmentIds.every(
-            (id) => rowPermissionsByEnvironmentId.get(id)?.canOperateThread === true,
-          )}
+          {...threadGroupHeadingPermissions({
+            heading: item.heading,
+            canOperate: (id) => rowPermissionsByEnvironmentId.get(id)?.canOperateThread === true,
+            canTriage: (id) => {
+              const permissions = rowPermissionsByEnvironmentId.get(id);
+              return permissions?.canOperateThread === true || permissions?.triageOnly === true;
+            },
+            pinningEnvironmentIds,
+            settlementEnvironmentIds,
+            snoozeEnvironmentIds,
+          })}
+          snoozePresets={resolvedSnoozePresets.get(item.heading.environmentIds[0]!)}
+          snoozePresetSettings={snoozePresetsByEnvironmentId.get(item.heading.environmentIds[0]!)}
+          actions={props.bulkActions}
           onToggle={toggleThreadGroup}
           pane={sidebarSurface ? "sidebar" : "screen"}
         />
@@ -746,7 +868,7 @@ export function HomeScreen(props: HomeScreenProps) {
             scope,
             (id) => rowPermissionsByEnvironmentId.get(id)?.canOperateThread ?? false,
           ),
-        onNewThreadInProject: props.onNewThreadInProject,
+        onNewThreadInProject,
         onToggle: toggleProjectFolder,
         onToggleShowAll: toggleProjectFolderShowAll,
         pane: sidebarSurface ? "sidebar" : "screen",
@@ -759,6 +881,7 @@ export function HomeScreen(props: HomeScreenProps) {
           disabled={item.disabled}
           expanded={item.expanded}
           onToggle={toggleWorkingShelf}
+          pane={sidebarSurface ? "sidebar" : "screen"}
         />
       );
     }
@@ -769,6 +892,7 @@ export function HomeScreen(props: HomeScreenProps) {
           disabled={item.disabled}
           expanded={item.expanded}
           onToggle={toggleSnoozedShelf}
+          pane={sidebarSurface ? "sidebar" : "screen"}
         />
       );
     }
@@ -779,18 +903,33 @@ export function HomeScreen(props: HomeScreenProps) {
           disabled={item.disabled}
           expanded={item.expanded}
           onToggle={toggleSettledShelf}
+          pane={sidebarSurface ? "sidebar" : "screen"}
         />
       );
     }
     const thread = item.item.thread;
+    const threadKey = scopedThreadKey(thread.environmentId, thread.id);
+    const searchMatchKey = threadSearchMatchKey({
+      environmentId: thread.environmentId,
+      threadId: thread.id,
+    });
+    // Only rows listed for their messages show one and open at it.
+    const searchMatch = contentOnlyThreadKeys.has(searchMatchKey)
+      ? threadSearchMatchByKey.get(searchMatchKey)
+      : undefined;
     const rowPermissions =
       effectiveRowPermissionsByEnvironmentId.get(thread.environmentId) ??
       DEFAULT_THREAD_ROW_PERMISSIONS;
     return (
       <ThreadListRow
         threadSwipes={threadSwipes}
+        rowLayout={rowLayout}
         pane={sidebarSurface ? "sidebar" : "screen"}
-        selected={scopedThreadKey(thread.environmentId, thread.id) === selectedThreadKey}
+        selected={threadKey === selectedThreadKey}
+        selectionMode={selectionMode}
+        multiSelected={selectedThreadKeys.has(threadKey)}
+        onStartMultiSelect={startSelection}
+        onToggleMultiSelect={toggleSelection}
         fullSwipeWidth={fullSwipeWidth}
         onNewThreadOnBranch={props.onNewThreadOnBranch}
         thread={thread}
@@ -804,34 +943,30 @@ export function HomeScreen(props: HomeScreenProps) {
         snoozed={item.item.snoozed}
         pinned={item.item.pinned}
         wokeAt={item.item.wokeAt}
-        snoozePresetMinute={item.snoozePresetMinute}
-        resolvedSnoozePresets={
-          item.snoozePresetMinute === undefined
-            ? undefined
-            : resolvedSnoozePresets.get(thread.environmentId)
-        }
+        snoozePresetMinute={snoozePresetMinute}
+        resolvedSnoozePresets={resolvedSnoozePresets.get(thread.environmentId)}
         snoozeWakeLabelText={item.snoozeWakeLabelText}
         timeLabel={item.timeLabel}
         showTrailingDivider={item.showTrailingDivider}
+        project={projectByKey.get(scopedProjectKey(thread.environmentId, thread.projectId)) ?? null}
+        projectDisplayName={
+          projectDisplayNameByKey.get(scopedProjectKey(thread.environmentId, thread.projectId)) ??
+          null
+        }
         projectIconFallbacks={projectIconFallbacksByKey.get(
           scopedProjectKey(thread.environmentId, thread.projectId),
         )}
-        project={projectByKey.get(scopedProjectKey(thread.environmentId, thread.projectId)) ?? null}
         providerInstance={resolveProviderInstance(thread)}
         providers={providersByEnvironmentId.get(thread.environmentId)}
-        environmentLabel={environmentLabelById.get(thread.environmentId) ?? null}
-        environmentMachine={machineByEnvironmentId.get(thread.environmentId)}
-        searchMatch={
-          // Only rows listed for their messages show one and open at it.
-          contentOnlyThreadKeys.has(
-            threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
-          )
-            ? threadSearchMatchByKey.get(
-                threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
-              )
-            : undefined
+        environmentLabel={
+          environmentLabelsById.size > 1
+            ? (environmentLabelsById.get(thread.environmentId) ?? null)
+            : null
         }
-        searchQuery={threadSearch.query}
+        environmentMachine={machineByEnvironmentId.get(thread.environmentId)}
+        searchMatch={searchMatch}
+        // Only rows that show the query get it, so a new one does not render the others.
+        searchQuery={searchMatch ? threadSearch.query : ""}
         onSelectThread={selectThread}
         onOpenThreadPullRequests={handleOpenThreadPullRequests}
         onDeleteThread={handleDeleteThread}
@@ -839,17 +974,17 @@ export function HomeScreen(props: HomeScreenProps) {
         onRenameThread={handleRenameThread}
         onRegenerateThreadTitle={handleRegenerateThreadTitle}
         titleRegenerationSupported={titleRegenerationEnvironmentIds.has(thread.environmentId)}
+        canOperateThread={rowPermissions.canOperateThread}
+        triageOnly={rowPermissions.triageOnly}
+        canShareWithGuest={rowPermissions.canShareWithGuest}
+        canMoveThreads={rowPermissions.canMoveThreads}
         settlementSupported={settlementEnvironmentIds.has(thread.environmentId)}
         onSettleThread={handleSettleThread}
         snoozeSupported={snoozeEnvironmentIds.has(thread.environmentId)}
         snoozePresets={snoozePresetsByEnvironmentId.get(thread.environmentId)}
         pinningSupported={pinningEnvironmentIds.has(thread.environmentId)}
         autoSettleOptOutSupported={autoSettleOptOutEnvironmentIds.has(thread.environmentId)}
-        reorderSupported={
-          item.item.pinned
-            ? pinReorderEnvironmentIds.has(thread.environmentId)
-            : !workingShelfEnabled && activeReorderEnvironmentIds.has(thread.environmentId)
-        }
+        reorderSupported={item.reorderSupported}
         canMoveUp={item.canMoveUp}
         canMoveDown={item.canMoveDown}
         onSnoozeThread={handleSnoozeThread}
@@ -859,80 +994,45 @@ export function HomeScreen(props: HomeScreenProps) {
         onUnpinThread={handleUnpinThread}
         onSetThreadAutoSettle={handleSetThreadAutoSettle}
         onMoveThread={handleMoveThread}
-        canOperateThread={rowPermissions.canOperateThread}
-        triageOnly={rowPermissions.triageOnly}
-        canShareWithGuest={rowPermissions.canShareWithGuest}
-        canMoveThreads={rowPermissions.canMoveThreads}
-        rowLayout={rowLayout}
         onSwipeableClose={handleSwipeableClose}
         onSwipeableWillOpen={handleSwipeableWillOpen}
-        activationKey={item.key}
         simultaneousSwipeGesture={homeScrollGesture}
+        activationKey={item.key}
       />
     );
   };
-  const keyExtractor = (item: ThreadListRowItem) => item.key;
+  const keyExtractor = (item: HomeListItem) => item.key;
 
-  // extraData changes invalidate every visible row; keep all fields referentially stable across ticks.
-  const extraData = useMemo(
-    () => ({
-      listedThreadGroups,
-      snoozeMenuLocale,
-      activeNewTask,
-      projectByKey,
-      listEnvironments,
-      rowPermissionsByEnvironmentId: effectiveRowPermissionsByEnvironmentId,
-      environmentLabelById,
-      searchQuery: props.searchQuery,
-      selectedThreadKey,
-      preferredFolderProjectKey,
-      folderScopeByKey,
-      threadSearchMatchByKey,
-      workingShelfEnabled,
-      rowLayout,
-      threadSwipes,
-    }),
-    [
-      listedThreadGroups,
-      snoozeMenuLocale,
-      activeNewTask,
-      projectByKey,
-      listEnvironments,
-      effectiveRowPermissionsByEnvironmentId,
-      environmentLabelById,
-      props.searchQuery,
-      selectedThreadKey,
-      preferredFolderProjectKey,
-      folderScopeByKey,
-      threadSearchMatchByKey,
-      workingShelfEnabled,
-      rowLayout,
-      threadSwipes,
-    ],
-  );
+  // extraData changes invalidate every visible row; keep reorder support on items and the snooze minute in rows to limit updates.
+  const extraData = {
+    jumpHintByKey,
+    listedThreadGroups,
+    snoozeMenuLocale,
+    activeNewTask,
+    projectByKey,
+    projectIconFallbacksByKey,
+    projectDisplayNameByKey,
+    providersByEnvironmentId,
+    machineByEnvironmentId,
+    settlementEnvironmentIds,
+    snoozeEnvironmentIds,
+    pinningEnvironmentIds,
+    autoSettleOptOutEnvironmentIds,
+    titleRegenerationEnvironmentIds,
+    snoozePresetsByEnvironmentId,
+    rowPermissionsByEnvironmentId: effectiveRowPermissionsByEnvironmentId,
+    environmentLabelsById,
+    searchQuery: props.searchQuery,
+    selectedThreadKey,
+    selectionMode,
+    selectedThreadKeys,
+    preferredFolderProjectKey,
+    folderScopeByKey,
+    threadSearchMatchByKey,
+    rowLayout,
+    threadSwipes,
+  };
 
-  const hasAnyThreads =
-    threadListItems.length > 0 ||
-    props.pendingTasks.length > 0 ||
-    threadListLayout.settledCount > 0 ||
-    props.threads.some((thread) => thread.archivedAt === null) ||
-    (boringSidebarEnabled &&
-      (props.projects.some((project) => project.pinnedAt != null && project.archivedAt == null) ||
-        scopedProjectGroup !== null ||
-        (threadListLayout.projectFolders?.length ?? 0) > 0));
-  const listMounted = hasAnyThreads && (Platform.OS !== "android" || threadListItems.length > 0);
-  // Android unmounts the list for an empty search. A remount measures rows afresh, so a pixel
-  // offset drifts; anchor on the row that was at the top when returning to the unfiltered list.
-  const [lastListMounted, setLastListMounted] = useState(listMounted);
-  const [remountScrollIndex, setRemountScrollIndex] = useState<ListScrollTarget | undefined>();
-  if (lastListMounted !== listMounted) {
-    setLastListMounted(listMounted);
-    setRemountScrollIndex(
-      listMounted && Platform.OS === "android" && !hasSearchQuery
-        ? scrollAnchor.resolve(threadListItems)
-        : undefined,
-    );
-  }
   // A hidden list gets no layout, so it never reports its rows as laid out.
   const hasRowsToLayOut = props.visible && hasAnyThreads && threadListItems.length > 0;
   // Until the sidebar column measures itself, Home lays out with the screen's insets (the unfolded
@@ -1041,9 +1141,16 @@ export function HomeScreen(props: HomeScreenProps) {
   const selectedEnvironmentLabel =
     props.selectedEnvironmentId === null
       ? null
-      : (props.savedConnectionsById[props.selectedEnvironmentId]?.environmentLabel ??
-        "this environment");
+      : (environmentLabelsById.get(props.selectedEnvironmentId) ?? "this environment");
   const emptyState = deriveHomeEmptyState(props.catalogState, props.projects.length, m);
+  const bottomNotice = (
+    <ThreadUndoNotice
+      visible={props.visible}
+      onOpenThread={props.onOpenThread}
+      onClearanceChange={setNoticeClearance}
+      selectionBar={selectionBar}
+    />
+  );
 
   const recentSearchesOverlay = (
     <RecentSearchList
@@ -1121,6 +1228,7 @@ export function HomeScreen(props: HomeScreenProps) {
             {recentSearchesOverlay}
           </View>
         </ScreenContent>
+        {bottomNotice}
       </View>
     );
   }
@@ -1200,6 +1308,7 @@ export function HomeScreen(props: HomeScreenProps) {
             {recentSearchesOverlay}
           </View>
         </ScreenContent>
+        {bottomNotice}
       </View>
     );
   }
@@ -1214,7 +1323,10 @@ export function HomeScreen(props: HomeScreenProps) {
     <View className={containerClassName}>
       {wallpaperActive && !sharedWallpaper ? <WallpaperBackdrop /> : null}
       <ScreenContent surface="screen">
-        <View className={cn("flex-1", Platform.OS !== "android" && contentBackground)}>
+        <View
+          ref={bindContainer}
+          className={cn("flex-1", Platform.OS !== "android" && contentBackground)}
+        >
           <ThreadPrDemandProvider visible={props.visible && firstPaintReady}>
             <HomeFirstPaintReadyContext value={firstPaintReady}>
               <SwipeableScrollGateProvider enabled={swipeEnabled} activation={swipeRowActivation}>
@@ -1224,25 +1336,27 @@ export function HomeScreen(props: HomeScreenProps) {
                       layoutAnimationsEnabled ? THREAD_LIST_ROW_LAYOUT : undefined
                     }
                     ref={listRef}
+                    onLayout={shelfAnchor.sync}
                     onLoad={() => {
                       if (!rowsLoadedMarkedRef.current) {
                         rowsLoadedMarkedRef.current = true;
                         perfProbe?.mark("home-rows-loaded");
                       }
                       settleLaunchSplashHomeRows();
-                      if (firstPaintReady) activateVisibleRows(threadListItems);
+                      shelfAnchor.sync();
+                      if (firstPaintReady) activateVisibleRows(homeListItems);
                     }}
                     onTouchStart={(event) => trackListTouches(event, true)}
                     onTouchEnd={(event) => trackListTouches(event, false)}
                     onTouchCancel={(event) => trackListTouches(event, false)}
                     renderScrollComponent={Platform.OS === "ios" ? renderHomeScrollView : undefined}
-                    data={threadListItems}
+                    data={homeListItems}
                     renderItem={renderItem}
                     keyExtractor={keyExtractor}
                     getItemType={(item) =>
                       item.type === "list-thread" ? `list-thread:${item.item.variant}` : item.type
                     }
-                    itemsAreEqual={threadListRowsAreEqual}
+                    itemsAreEqual={homeItemsAreEqual}
                     estimatedItemSize={ESTIMATED_THREAD_LIST_ROW_HEIGHT}
                     {...(estimatedListWidth > 0 && estimatedListHeight > 0
                       ? {
@@ -1258,6 +1372,7 @@ export function HomeScreen(props: HomeScreenProps) {
                         : THREAD_LIST_INITIAL_DRAW_DISTANCE
                     }
                     showImmediately
+                    maintainVisibleContentPosition={maintainVisibleContentPosition}
                     recycleItems
                     extraData={extraData}
                     ListHeaderComponent={listHeader}
@@ -1283,7 +1398,10 @@ export function HomeScreen(props: HomeScreenProps) {
                         />
                       ) : null
                     }
-                    ListEmptyComponent={listEmpty}
+                    // Rows inset their own content, so the card needs the same inset to clear the edges.
+                    ListEmptyComponent={
+                      <View className={sidebarSurface ? "px-3" : "px-5"}>{listEmpty}</View>
+                    }
                     style={{ flex: 1 }}
                     automaticallyAdjustsScrollIndicatorInsets={Platform.OS === "ios"}
                     contentInsetAdjustmentBehavior="never"
@@ -1318,6 +1436,7 @@ export function HomeScreen(props: HomeScreenProps) {
           {recentSearchesOverlay}
         </View>
       </ScreenContent>
+      {bottomNotice}
     </View>
   );
 }

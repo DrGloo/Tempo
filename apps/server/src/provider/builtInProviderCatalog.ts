@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ProviderInstanceId, ServerProvider } from "@drgloo/contracts";
+import type { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { ServerProvider } from "@drgloo/contracts/server";
 import type * as Stream from "effect/Stream";
 import type { ManagedServerProvider } from "@drgloo/provider-core/server/snapshot";
 

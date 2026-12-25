@@ -2,14 +2,14 @@ import * as NodePath from "node:path";
 
 import {
   GitRefName,
-  ORCHESTRATION_V2_WS_METHODS,
   ProjectId,
-  RuntimeMode,
   ThreadId,
   TrimmedNonEmptyString,
-  type ModelSelection,
-  type ServerProvider,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/baseSchemas";
+import { type ModelSelection } from "@drgloo/contracts/modelSelection";
+import { ORCHESTRATION_V2_WS_METHODS } from "@drgloo/contracts/orchestrationV2";
+import { RuntimeMode } from "@drgloo/contracts/providerPolicy";
+import { type ServerProvider } from "@drgloo/contracts/server";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";

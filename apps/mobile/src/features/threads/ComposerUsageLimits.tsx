@@ -1,5 +1,6 @@
 import { providerClients } from "@drgloo/client-runtime/provider-clients";
-import type { EnvironmentId, UsageLimitsReport } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { UsageLimitsReport } from "@drgloo/contracts/providerUsageLimits";
 import { T, useGT } from "gt-react-native";
 import { Pressable, ScrollView, View } from "react-native";
 

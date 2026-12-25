@@ -1,10 +1,10 @@
-import type {
-  AutoModePolicy,
-  AutoRouteBlockedResult,
-  AutoRoutingFilterReason,
-  AutoRoutingReasonCode,
-  AutoRoutingRole,
-} from "@drgloo/contracts";
+import {
+  type AutoModePolicy,
+  type AutoRouteBlockedResult,
+  type AutoRoutingFilterReason,
+  type AutoRoutingReasonCode,
+  type AutoRoutingRole,
+} from "@drgloo/contracts/autoRouting";
 import { mFallback, msg } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
 

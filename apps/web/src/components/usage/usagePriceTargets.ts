@@ -1,8 +1,5 @@
-import type {
-  EnvironmentId,
-  ServerSettingsPatch,
-  UsageModelPriceOverride,
-} from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ServerSettingsPatch, UsageModelPriceOverride } from "@drgloo/contracts/settings";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 

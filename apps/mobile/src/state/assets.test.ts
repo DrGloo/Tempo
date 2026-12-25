@@ -1,10 +1,6 @@
-import {
-  AuthFilesystemReadScope,
-  EnvironmentId,
-  ThreadId,
-  type AuthSessionState,
-} from "@drgloo/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { AuthFilesystemReadScope, type AuthSessionState } from "@drgloo/contracts/auth";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
@@ -34,9 +30,9 @@ vi.mock("./session", () => ({
   usePreparedConnection: () => ({ _tag: "Some", value: { httpBaseUrl: "https://host.test" } }),
 }));
 vi.mock("./presentation", () => ({
-  useEnvironmentPresentation: () => ({
+  useEnvironmentConnection: () => ({
     isReady: true,
-    presentation: { connection: { phase: state.phase, error: null } },
+    connection: { phase: state.phase, error: null },
   }),
 }));
 vi.mock("./query", () => ({

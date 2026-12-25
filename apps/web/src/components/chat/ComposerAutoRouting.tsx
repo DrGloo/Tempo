@@ -1,4 +1,6 @@
-import type { AutoRouteBlockedResult, ProviderInstanceId, ServerProvider } from "@drgloo/contracts";
+import { type AutoRouteBlockedResult } from "@drgloo/contracts/autoRouting";
+import { type ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { type ServerProvider } from "@drgloo/contracts/server";
 import {
   AUTO_ROUTING_FILTER_REASON_COPY,
   AUTO_ROUTING_REASON_COPY,

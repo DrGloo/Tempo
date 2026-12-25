@@ -1,6 +1,6 @@
-import { CLOUD_SPEECH_PROVIDER_NAMES, type CloudSpeechProvider } from "@drgloo/contracts";
+import { CLOUD_SPEECH_PROVIDER_NAMES, type CloudSpeechProvider } from "@drgloo/contracts/speech";
 import { mFallback, msg } from "gt-i18n";
-import type { MessageResolver } from "./messageResolver.ts";
+import { type MessageResolver } from "./messageResolver.ts";
 
 /** @public */
 export function cloudSpeechDisclosure(

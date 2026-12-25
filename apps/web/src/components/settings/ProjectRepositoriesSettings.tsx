@@ -8,13 +8,10 @@ import {
   getBrowseParentPath,
   suggestedTrackedFolders,
 } from "@drgloo/client-runtime/state/projects";
-import {
-  AuthOrchestrationOperateScope,
-  PROJECT_TRACKED_FOLDERS_MAX,
-  type EnvironmentId,
-  type ProjectTrackedFolder,
-  type WorkspaceFolderState,
-} from "@drgloo/contracts";
+import { AuthOrchestrationOperateScope } from "@drgloo/contracts/auth";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { PROJECT_TRACKED_FOLDERS_MAX, type ProjectTrackedFolder } from "@drgloo/contracts/project";
+import type { WorkspaceFolderState } from "@drgloo/contracts/workspaceFolders";
 import { FolderIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, Var } from "gt-react";
 import { useMessages } from "../../i18n/messages";

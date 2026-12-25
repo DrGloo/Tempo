@@ -8,9 +8,9 @@ import {
   type DeviceStreamStatus,
 } from "@drgloo/client-runtime/device/stream";
 import type { DeviceHubAccess } from "@drgloo/client-runtime/state/deviceHubAccess";
-import type { DevicePlatform, EnvironmentId } from "@drgloo/contracts";
-
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { DevicePlatform } from "@drgloo/contracts/device";
+import * as Atom from "effect/reactivity/Atom";
 
 import { refreshDeviceHubAccess } from "~/state/device";
 import { deviceStreamScreenAtom } from "./deviceStreamScreen";

@@ -1,11 +1,11 @@
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
+import type { VcsStatusResult } from "@drgloo/contracts/git";
+import type { PullRequestSummary } from "@drgloo/contracts/pullRequest";
 import { m } from "../i18n/messages";
 import type {
-  PullRequestSummary,
   ThreadPullRequestKey,
   ThreadPullRequestLink,
-  VcsStatusResult,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/threadPullRequest";
 import {
   sourceControlClients,
   type ChangeRequestTerminology,
@@ -228,6 +228,7 @@ export function knownPullRequestSummary(
   }
   for (const thread of threads) {
     for (const link of thread.pullRequests) {
+      if (link.source === "stack-dismissed") continue;
       const snapshot = link.snapshot;
       if (snapshot?.updatedAt == null || threadPullRequestKeyOf(link) !== key) continue;
       consider(

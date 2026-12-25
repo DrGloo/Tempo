@@ -1,14 +1,14 @@
+import { EasDeviceHostConfig, SimlockDeviceHostConfig } from "@drgloo/contracts/device";
 import {
-  CLOUD_SPEECH_LABELS,
-  CloudSpeechProvider,
-  EasDeviceHostConfig,
-  isSecretReference,
-  secretReferencesInSettings,
   type ServerSettings,
-  SimlockDeviceHostConfig,
   TextGeneratorConfig,
   UsageLimitSourceConfig,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/settings";
+import {
+  isSecretReference,
+  secretReferencesInSettings,
+} from "@drgloo/contracts/settingsSecretValue";
+import { CLOUD_SPEECH_LABELS, CloudSpeechProvider } from "@drgloo/contracts/speech";
 import { getProviderClient } from "@drgloo/client-runtime/provider-clients";
 import { m } from "~/i18n/messages";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
@@ -16,7 +16,10 @@ import { msg } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
 
-import { deriveProviderSettingsFields, type SettingsFormDefinition } from "./ProviderSettingsForm";
+import {
+  deriveProviderSettingsFields,
+  type SettingsFormDefinition,
+} from "@drgloo/client-runtime/provider-settings-form";
 
 type SecretUseSettings = Pick<
   ServerSettings,

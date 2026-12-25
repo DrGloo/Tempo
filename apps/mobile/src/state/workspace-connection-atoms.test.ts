@@ -6,9 +6,11 @@ import {
 } from "@drgloo/client-runtime/connection";
 import type { EnvironmentCatalogState } from "@drgloo/client-runtime/state/connections";
 import type { EnvironmentShellSummary } from "@drgloo/client-runtime/state/shell";
-import { EnvironmentId, type ServerConfig } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ServerConfig } from "@drgloo/contracts/server";
 import * as Option from "effect/Option";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { createWorkspaceConnectionAtoms } from "./workspace-connection-atoms";
 import { projectWorkspaceState } from "./workspaceModel";

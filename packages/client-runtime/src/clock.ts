@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 
 /**
  * A `useSyncExternalStore`-shaped clock. Snapshots stay cached between

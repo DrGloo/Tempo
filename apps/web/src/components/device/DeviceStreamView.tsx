@@ -1,6 +1,9 @@
-import type { DevicePlatform, EnvironmentId } from "@drgloo/contracts";
-import { useAtomMount, useAtomValue } from "@effect/atom-react";
-import { AsyncResult, Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { DevicePlatform } from "@drgloo/contracts/device";
+import { useAtomValue } from "@effect/atom-react";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import { useAtomMount } from "@effect/atom-react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -295,7 +298,7 @@ export function DeviceStreamView(props: {
   return (
     <div
       className={cn(
-        "relative flex size-full min-h-0 min-w-0",
+        "relative flex size-full min-h-0 min-w-0 rounded-[inherit]",
         props.allowPhoneView ? "bg-background" : "bg-black/90",
       )}
     >
@@ -358,9 +361,9 @@ export function DeviceStreamView(props: {
       <div
         ref={hostRef}
         className={cn(
-          "relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden outline-none",
+          "relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden rounded-[inherit] outline-none",
           // Overlay so the ring paints above the stream canvas.
-          "after:pointer-events-none after:absolute after:inset-0 after:z-10 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring",
+          "after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring",
           controlsInset && "pr-14",
         )}
         tabIndex={0}

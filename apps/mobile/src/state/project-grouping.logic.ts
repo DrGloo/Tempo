@@ -1,5 +1,5 @@
 import type { ProjectGroupingSettings } from "@drgloo/client-runtime/state/project-grouping";
-import type { SidebarProjectGroupingMode } from "@drgloo/contracts";
+import type { SidebarProjectGroupingMode } from "@drgloo/contracts/settings";
 
 import type { Preferences } from "../persistence/mobile-preferences";
 

@@ -1,6 +1,7 @@
 import { type KnownTerminalSession } from "@drgloo/client-runtime/state/terminal";
+import type { ProjectScript } from "@drgloo/contracts/project";
+import { DEFAULT_TERMINAL_ID } from "@drgloo/contracts/terminal";
 import { m } from "../../i18n/messages";
-import { DEFAULT_TERMINAL_ID, type ProjectScript } from "@drgloo/contracts";
 import { fileBasename, isWindowsAbsolutePath } from "@drgloo/shared/path";
 import { projectScriptMenuLabel } from "@drgloo/shared/projectScriptsCopy";
 import { nextTerminalId } from "@drgloo/shared/terminalLabels";

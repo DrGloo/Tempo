@@ -28,7 +28,7 @@ vi.mock("expo-file-system", () => ({
 }));
 
 import type { SQLiteDatabase } from "expo-sqlite";
-import { EnvironmentId } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 
 import {
   downscaleProjectFavicon,

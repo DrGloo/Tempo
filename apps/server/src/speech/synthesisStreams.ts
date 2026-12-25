@@ -1,13 +1,13 @@
 import {
   SPEECH_SYNTHESIS_AUDIO_PATH,
   SpeechSynthesisError,
-  type ServerSettingsError,
   type SpeechSynthesisLevel,
   type SpeechSynthesisProvider,
   type SpeechSynthesisRequest,
   type SpeechSynthesisTimings,
   type SpeechSynthesisWord,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/readAloud";
+import { type ServerSettingsError } from "@drgloo/contracts/settings";
 import type * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";

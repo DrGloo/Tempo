@@ -1,10 +1,120 @@
 import {
-  SERVER_SETTINGS_DEFAULTS_DIGEST,
-  RelayClientInstallFailedError,
-  AgentToolsListError,
+  AcpRegistryOperationError,
+  type AcpRegistryDisableProviderInput,
+  type AcpRegistryListProvidersInput,
+  type AcpRegistrySetProviderInput,
+} from "@drgloo/contracts/acpRegistry";
+import { AgentToolsListError } from "@drgloo/contracts/agentTools";
+import type { ApplicationStoredEvent } from "@drgloo/contracts/applicationEvent";
+import {
+  AssetWorkspaceContextNotFoundError,
+  AssetWorkspaceContextResolutionError,
+  SOURCE_CONTROL_MEDIA_ASSET,
+} from "@drgloo/contracts/assets";
+import {
+  authScopeResponse,
+  AuthAccessStreamError,
+  AuthOrchestrationOperateScope,
+  AuthTerminalOperateScope,
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
+  EnvironmentAuthorizationError,
+  type AuthAccessStreamEvent,
+  type AuthEnvironmentScope,
+} from "@drgloo/contracts/auth";
+import {
+  CommandId,
+  AuthSessionId,
+  RpcClientId,
+  ThreadId,
+  type MessageId,
+} from "@drgloo/contracts/baseSchemas";
+import {
+  PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
+  ChatAttachmentId,
+  PersistChatAttachmentsError,
+} from "@drgloo/contracts/chatAttachment";
+import {
+  OrchestrationGetFullThreadDiffError,
+  OrchestrationGetTurnDiffError,
+} from "@drgloo/contracts/checkpointDiff";
+import type { EditorId, FileManagerRevealKind } from "@drgloo/contracts/editor";
+import {
+  type ExecutionEnvironmentCapabilities,
+  ORCHESTRATION_PROTOCOL_QUERY_PARAM,
+  CLIENT_CAPABILITIES_QUERY_PARAM,
+  HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
+  SETTINGS_SECRET_REFERENCES_CAPABILITY,
+  ORCHESTRATION_PROTOCOL_VERSION,
+} from "@drgloo/contracts/environment";
+import { type FilesystemBrowseFailure, FilesystemBrowseError } from "@drgloo/contracts/filesystem";
+import {
   GitCommandError,
-  OrchestrationDispatchCommandError,
-} from "@drgloo/contracts";
+  type GitActionProgressEvent,
+  type GitManagerServiceError,
+  type GitRunStackedActionInput,
+  type GitRunStackedActionResult,
+} from "@drgloo/contracts/git";
+import type { ResolvedKeybindingsConfig } from "@drgloo/contracts/keybindings";
+import { OrchestrationDispatchCommandError } from "@drgloo/contracts/orchestrationDispatch";
+import type { OrchestrationProjectShell } from "@drgloo/contracts/orchestrationProject";
+import {
+  type OrchestrationV2SearchThreadInput,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2GetArchivedShellSnapshotInput,
+  type OrchestrationV2ShellSnapshot,
+  type OrchestrationV2ShellStreamItem,
+  type OrchestrationV2ThreadStreamItem,
+  OrchestrationV2SearchThreadError,
+  ORCHESTRATION_V2_WS_METHODS,
+  OrchestrationV2DispatchCommandError,
+  OrchestrationV2GetShellSnapshotError,
+  OrchestrationV2GetThreadProjectionError,
+  OrchestrationV2ThreadLaunchError,
+} from "@drgloo/contracts/orchestrationV2";
+import type { DiscoveredLocalServerList } from "@drgloo/contracts/preview";
+import {
+  type ProjectEntriesFailure,
+  type ProjectFileFailure,
+  type ProjectFileOperation,
+  type ProjectMutation,
+  ProjectListEntriesError,
+  ProjectReadFileError,
+  ProjectSearchContentsError,
+  ProjectSearchEntriesError,
+  ProjectWriteFileError,
+  ProjectMutationError,
+} from "@drgloo/contracts/project";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
+import { ProviderSetupError } from "@drgloo/contracts/providerSetup";
+import type { UsageLimitSourceSnapshot } from "@drgloo/contracts/providerUsageLimits";
+import type { PullRequestRef } from "@drgloo/contracts/pullRequest";
+import { RelayClientInstallFailedError } from "@drgloo/contracts/relayClient";
+import { type RpcScopeAuthorization, WS_METHODS, WsRpcGroup } from "@drgloo/contracts/rpc";
+import type { ScheduledTaskListResult } from "@drgloo/contracts/scheduledTask";
+import {
+  type CompactServerConfig,
+  type ServerConfig as ClientServerConfig,
+  type ServerConfigStreamEvent,
+  type ServerDirectEndpoint,
+  type ServerLifecycleStreamEvent,
+  type ServerProvider,
+  compactProviderModelCapabilities,
+  serverConfigSnapshotDigest,
+  serverConfigSnapshotUnchangedEvent,
+  serverProviderCheckStamps,
+  serverProviderDeltas,
+  usageLimitSourceCheckStamps,
+} from "@drgloo/contracts/server";
+import {
+  SERVER_SETTINGS_DEFAULTS_DIGEST,
+  diffServerSettingsWire,
+  encodeSparseServerSettings,
+  type ServerSettings as ContractServerSettings,
+} from "@drgloo/contracts/settings";
+import type { TerminalMetadataStreamEvent } from "@drgloo/contracts/terminal";
+import { OrchestrationSearchThreadsError } from "@drgloo/contracts/threadSearch";
+import { WorkflowRequestError } from "@drgloo/contracts/workflow";
 import * as NodeCrypto from "node:crypto";
 import * as FeatureFlags from "@drgloo/shared/FeatureFlags";
 import * as HostProcess from "@drgloo/shared/HostProcess";
@@ -41,105 +151,13 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
 import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
-import {
-  AcpRegistryOperationError,
-  CommandId,
-  authScopeResponse,
-  AuthAccessStreamError,
-  type AuthAccessStreamEvent,
-  AuthOrchestrationOperateScope,
-  AuthTerminalOperateScope,
-  AuthProvidersManageScope,
-  AuthSettingsWriteScope,
-  type AuthEnvironmentScope,
-  ProviderDriverKind,
-  type RpcScopeAuthorization,
-  type ScheduledTaskListResult,
-  WorkflowRequestError,
-  AuthSessionId,
-  type DiscoveredLocalServerList,
-  type EditorId,
-  type ExecutionEnvironmentCapabilities,
-  type FileManagerRevealKind,
-  type GitActionProgressEvent,
-  type GitManagerServiceError,
-  type GitRunStackedActionInput,
-  type GitRunStackedActionResult,
-  type MessageId,
-  type AcpRegistryDisableProviderInput,
-  type AcpRegistryListProvidersInput,
-  type AcpRegistrySetProviderInput,
-  OrchestrationGetFullThreadDiffError,
-  OrchestrationSearchThreadsError,
-  OrchestrationV2SearchThreadError,
-  type OrchestrationV2SearchThreadInput,
-  type OrchestrationV2ThreadProjection,
-  OrchestrationGetTurnDiffError,
-  ORCHESTRATION_V2_WS_METHODS,
-  ORCHESTRATION_PROTOCOL_QUERY_PARAM,
-  CLIENT_CAPABILITIES_QUERY_PARAM,
-  HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
-  SETTINGS_SECRET_REFERENCES_CAPABILITY,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
-  OrchestrationV2DispatchCommandError,
-  OrchestrationV2GetShellSnapshotError,
-  OrchestrationV2GetThreadProjectionError,
-  OrchestrationV2ThreadLaunchError,
-  type OrchestrationProjectShell,
-  type OrchestrationV2GetArchivedShellSnapshotInput,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ShellStreamItem,
-  type OrchestrationV2ThreadStreamItem,
-  type ApplicationStoredEvent,
-  type ProjectEntriesFailure,
-  type ProjectFileFailure,
-  type ProjectFileOperation,
-  type ProjectMutation,
-  ProjectListEntriesError,
-  ProjectReadFileError,
-  ProjectSearchContentsError,
-  ProjectSearchEntriesError,
-  ProjectWriteFileError,
-  ProjectMutationError,
-  ProviderSetupError,
-  type CompactServerConfig,
-  type ResolvedKeybindingsConfig,
-  type ServerConfig as ClientServerConfig,
-  type ServerConfigStreamEvent,
-  type ServerDirectEndpoint,
-  type ServerLifecycleStreamEvent,
-  type ServerProvider,
-  type ServerSettings as ContractServerSettings,
-  compactProviderModelCapabilities,
-  diffServerSettingsWire,
-  encodeSparseServerSettings,
-  serverProviderCheckStamps,
-  serverProviderDeltas,
-  type UsageLimitSourceSnapshot,
-  usageLimitSourceCheckStamps,
-  type FilesystemBrowseFailure,
-  FilesystemBrowseError,
-  AssetWorkspaceContextNotFoundError,
-  AssetWorkspaceContextResolutionError,
-  SOURCE_CONTROL_MEDIA_ASSET,
-  ChatAttachmentId,
-  PersistChatAttachmentsError,
-  RpcClientId,
-  EnvironmentAuthorizationError,
-  ThreadId,
-  type TerminalMetadataStreamEvent,
-  type PullRequestRef,
-  WS_METHODS,
-  WsRpcGroup,
-} from "@drgloo/contracts";
-import {
-  HttpRouter,
-  HttpServerRequest,
-  HttpServerRespondable,
-  HttpServerResponse,
-} from "effect/http";
-import { RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as RpcGroup from "effect/rpc/RpcGroup";
+import * as RpcSerialization from "effect/rpc/RpcSerialization";
+import * as RpcServer from "effect/rpc/RpcServer";
 
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
@@ -220,7 +238,10 @@ import { dedupeSnapshotBodies } from "@drgloo/shared/orchestrationV2DedupedBodie
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
-import { userFacingDispatchErrorMessage } from "./orchestration-v2/UserFacingErrors.ts";
+import {
+  dispatchErrorCode,
+  userFacingDispatchErrorMessage,
+} from "./orchestration-v2/UserFacingErrors.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
 import * as AcpRegistrySessions from "./provider/AcpRegistrySessions.ts";
@@ -781,9 +802,10 @@ const withCompactServerConfigStream = (options: {
   readonly keybindingsOverridesOnly: boolean;
   readonly modelCapabilityProfiles: boolean;
   readonly sparseSettings: boolean;
+  readonly initialSettings?: ContractServerSettings;
 }) =>
   Stream.mapAccum(
-    (): ContractServerSettings | undefined => undefined,
+    (): ContractServerSettings | undefined => options.initialSettings,
     (
       lastSentSettings,
       event: ServerConfigStreamEvent,
@@ -1155,6 +1177,7 @@ function filesystemBrowseFailureContext(error: WorkspaceEntries.WorkspaceEntries
 function projectFileFailureContext(
   error:
     | WorkspaceFileSystem.WorkspaceFileSystemError
+    | WorkspaceFileSystem.WorkspaceFileChangedError
     | WorkspacePaths.WorkspacePathOutsideRootError
     | KnownWorkspaces.UnknownWorkspaceError,
 ): {
@@ -1185,6 +1208,8 @@ function projectFileFailureContext(
       return { failure: "path_not_file", resolvedPath: error.resolvedPath };
     case "WorkspaceBinaryFileError":
       return { failure: "binary_file", resolvedPath: error.resolvedPath };
+    case "WorkspaceFileChangedError":
+      return { failure: "changed_on_disk", resolvedPath: error.resolvedPath };
     default:
       return unexpectedCompatibilityError(error);
   }
@@ -1414,6 +1439,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
     input: {
       readonly threadId: ThreadId;
       readonly afterSequence?: number;
+      readonly eventLogId?: string;
       readonly requestCompletionMarker?: boolean;
       readonly acceptBoundedSnapshot?: boolean;
       readonly acceptDeferredWork?: boolean;
@@ -1508,6 +1534,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
           ),
         );
 
+    const { eventLogId } = applicationEvents;
     // The marker shares the initial chunk, so RPC sends it without waiting for an Ack.
     const initialThenLive = (
       items: ReadonlyArray<OrchestrationV2ThreadStreamItem>,
@@ -1515,7 +1542,13 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
     ) =>
       rpcInitialItems(
         input.requestCompletionMarker === true
-          ? [...items, { kind: "synchronized" as const }]
+          ? [
+              ...items,
+              {
+                kind: "synchronized" as const,
+                ...(input.eventLogId === eventLogId ? {} : { eventLogId }),
+              },
+            ]
           : items,
       ).pipe(Stream.concat(eventStreamFrom(liveAfterSequence)), withLiveDedupe);
 
@@ -1573,6 +1606,14 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
 
     // Subscribe before reading persisted events to retain concurrent publishes; clients dedupe overlap by sequence.
     if (input.afterSequence !== undefined) {
+      if (
+        !applicationEvents.holdsCursor({
+          sequence: input.afterSequence,
+          eventLogId: input.eventLogId,
+        })
+      ) {
+        return yield* snapshotThenLive();
+      }
       const highWater = yield* applicationEvents.latestAgentSequence(input.threadId).pipe(
         Effect.mapError(
           (cause) =>
@@ -1695,6 +1736,7 @@ const shellReads = new WeakMap<
 export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subscribeShell")(
   function* (input: {
     readonly afterSequence?: number;
+    readonly eventLogId?: string;
     readonly httpSnapshotFallback?: true;
     readonly knownProjectIdentities?: string;
     readonly requestCompletionMarker?: boolean;
@@ -1751,6 +1793,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       return {
         snapshot: {
           ...forSubscriber.snapshot,
+          eventLogId: applicationEvents.eventLogId,
           projects: enriched.projects,
         } as OrchestrationV2ShellSnapshot,
         resolvedRepositoryIdentityRoots: enriched.resolvedRepositoryIdentityRoots,
@@ -1891,6 +1934,9 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
         ? Stream.make({
             kind: "synchronized" as const,
             ...(throughSequence === undefined ? {} : { throughSequence }),
+            ...(input.eventLogId === applicationEvents.eventLogId
+              ? {}
+              : { eventLogId: applicationEvents.eventLogId }),
           })
         : Stream.empty;
     const initialSnapshotItems = (loaded: {
@@ -1961,6 +2007,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
         applicationEvents,
         input.afterSequence,
         yield* applicationEvents.latestApplicationSequence,
+        input.eventLogId,
       );
       yield* Effect.annotateCurrentSpan({
         "orchestration_v2.shell_resume": resume.kind,
@@ -2113,6 +2160,11 @@ export const refreshGitStatus = (
     .refreshStatus(cwd)
     .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid);
 
+const captureBeforeCheckout = (operation: string, cwd: string) =>
+  Effect.context<Effect.Services<ReturnType<typeof assertCheckoutIdle>>>().pipe(
+    Effect.map((services) => assertCheckoutIdle(operation, cwd).pipe(Effect.provide(services))),
+  );
+
 export const runGitStackedActionStream = (
   input: GitRunStackedActionInput,
   deps: {
@@ -2146,7 +2198,7 @@ export const runGitStackedActionStream = (
 export const layerServerConfigWsRpc = (options: {
   readonly currentSession: EnvironmentAuth.AuthenticatedSession;
   readonly settingsClient: ServerSettings.SettingsClient;
-  /** Set for a socket from this machine or over Tailscale: its uploads may pass the usual cap. */
+  /** A direct connection can upload files above the usual limit. */
   readonly directFileAttachments?: ExecutionEnvironmentCapabilities["fileAttachments"] | undefined;
 }) =>
   ServerConfigWsRpcGroup.toLayer(
@@ -2302,6 +2354,7 @@ export const layerServerConfigWsRpc = (options: {
           secretReferences: true,
           secretRequestReferences: true,
           autoMode: true,
+          pastedSecretReferences: true,
           featureFlags: {
             secretProviders: featureFlags.secretProviders,
           },
@@ -2673,10 +2726,14 @@ export const layerServerConfigWsRpc = (options: {
                 managedFolders.settledScratchRoot,
                 { discoveryDeltas: input.discoveryDeltas === true },
               );
+              const knownConfigMatched =
+                input.knownConfigDigest !== undefined &&
+                input.knownConfigDigest === serverConfigSnapshotDigest(initialConfig);
+              const initialEvent: ServerConfigStreamEvent = knownConfigMatched
+                ? serverConfigSnapshotUnchangedEvent(initialConfig)
+                : { version: 1 as const, type: "snapshot" as const, config: initialConfig };
               const events = Stream.concat(
-                rpcInitialItems([
-                  { version: 1 as const, type: "snapshot" as const, config: initialConfig },
-                ]),
+                rpcInitialItems([initialEvent]),
                 input.providerStatusDeltas === true || input.checkStampDeltas === true
                   ? updates.pipe(
                       withConfigDeltas(initialConfig.providers, {
@@ -2692,6 +2749,7 @@ export const layerServerConfigWsRpc = (options: {
                       keybindingsOverridesOnly,
                       modelCapabilityProfiles,
                       sparseSettings,
+                      ...(knownConfigMatched ? { initialSettings: initialConfig.settings } : {}),
                     }),
                   )
                 : events;
@@ -3083,11 +3141,13 @@ export const layerOrchestrationDispatchWsRpc = (options: {
                   Effect.mapError((cause) => {
                     if (cause._tag === "EnvironmentAuthorizationError") return cause;
                     const detail = userFacingDispatchErrorMessage(cause);
+                    const code = dispatchErrorCode(detail);
                     return new OrchestrationV2DispatchCommandError({
                       commandId: command.commandId,
                       commandType: command.type,
                       message: detail ?? "Failed to dispatch orchestration V2 command",
                       ...(detail === undefined ? {} : { detail }),
+                      ...(code === undefined ? {} : { code }),
                       cause,
                     });
                   }),
@@ -3179,7 +3239,7 @@ const layerWsRpc = (
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
   reportProfiles: ServerBrowser.ProfileReporter,
   settingsClient: ServerSettings.SettingsClient,
-  /** Set for a socket from this machine or over Tailscale: its uploads may pass the usual cap. */
+  /** A direct connection can upload files above the usual limit. */
   directFileAttachments?: ExecutionEnvironmentCapabilities["fileAttachments"],
 ) =>
   Layer.mergeAll(
@@ -3836,7 +3896,9 @@ const layerWsRpc = (
                   threadId: input.threadId,
                   requestNamespace: "composer",
                   requestKey,
-                  value: input.value,
+                  ...("reference" in input
+                    ? { reference: input.reference }
+                    : { value: input.value }),
                 }),
               ),
               Effect.map((file) => ({ file })),
@@ -4655,12 +4717,16 @@ const layerWsRpc = (
           [WS_METHODS.gitResolvePullRequest]: (input) => gitWorkflow.resolvePullRequest(input),
           [WS_METHODS.gitPreparePullRequestThread]: (input) =>
             (input.mode === "local"
-              ? assertCheckoutIdle("GitWorkflowService.preparePullRequestThread", input.cwd)
-              : Effect.void
-            ).pipe(
-              Effect.andThen(gitWorkflow.preparePullRequestThread(input)),
-              Effect.tap(() => refreshStatusForCwd(input.cwd)),
-            ),
+              ? captureBeforeCheckout(
+                  "GitWorkflowService.preparePullRequestThread",
+                  input.cwd,
+                ).pipe(
+                  Effect.flatMap((beforeCheckout) =>
+                    gitWorkflow.preparePullRequestThread(input, { beforeCheckout }),
+                  ),
+                )
+              : gitWorkflow.preparePullRequestThread(input)
+            ).pipe(Effect.tap(() => refreshStatusForCwd(input.cwd))),
           [WS_METHODS.vcsListRefs]: (input) => gitWorkflow.listRefs(input),
           [WS_METHODS.vcsCreateWorktree]: (input) =>
             // A project that tracks repositories gets a task folder, as its new worktree threads do.
@@ -4710,10 +4776,13 @@ const layerWsRpc = (
               ),
           [WS_METHODS.vcsCreateRef]: (input) =>
             (input.switchRef
-              ? assertCheckoutIdle("GitWorkflowService.createRef", input.cwd)
-              : Effect.void
+              ? captureBeforeCheckout("GitWorkflowService.createRef", input.cwd).pipe(
+                  Effect.flatMap((beforeCheckout) =>
+                    gitWorkflow.createRef(input, { beforeCheckout }),
+                  ),
+                )
+              : gitWorkflow.createRef(input)
             ).pipe(
-              Effect.andThen(gitWorkflow.createRef(input)),
               Effect.tap(() =>
                 input.switchRef
                   ? vcsStatusBroadcaster.refreshAfterCheckout(input.cwd)
@@ -4721,8 +4790,8 @@ const layerWsRpc = (
               ),
             ),
           [WS_METHODS.vcsSwitchRef]: (input) =>
-            assertCheckoutIdle("GitWorkflowService.switchRef", input.cwd).pipe(
-              Effect.andThen(gitWorkflow.switchRef(input)),
+            captureBeforeCheckout("GitWorkflowService.switchRef", input.cwd).pipe(
+              Effect.flatMap((beforeCheckout) => gitWorkflow.switchRef(input, { beforeCheckout })),
               Effect.tap(() => vcsStatusBroadcaster.refreshAfterCheckout(input.cwd)),
             ),
           [WS_METHODS.vcsInit]: (input) =>

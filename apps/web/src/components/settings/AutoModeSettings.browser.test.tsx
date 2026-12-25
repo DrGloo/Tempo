@@ -1,11 +1,10 @@
+import { ProjectId } from "@drgloo/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import {
   DEFAULT_SERVER_SETTINGS,
   DEFAULT_UNIFIED_SETTINGS,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   type ServerSettings,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/settings";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";

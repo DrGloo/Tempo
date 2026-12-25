@@ -1,8 +1,8 @@
-import type { EnvironmentId, ServerConfig } from "@drgloo/contracts";
-import type { MessageResolver } from "@drgloo/shared/messageResolver";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ServerConfig } from "@drgloo/contracts/server";
 import { mFallback, msg } from "gt-i18n";
-
+import type { MessageResolver } from "@drgloo/shared/messageResolver";
 import type { NetworkStatus } from "../connection/model.ts";
 import {
   connectionErrorText,

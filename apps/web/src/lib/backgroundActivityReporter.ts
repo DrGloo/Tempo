@@ -4,12 +4,9 @@ import {
   request,
   type EnvironmentRpcSubscriptionObservation,
 } from "@drgloo/client-runtime/rpc";
-import {
-  type BackgroundScope,
-  type ClientActivityReportInput,
-  type EnvironmentId,
-  WS_METHODS,
-} from "@drgloo/contracts";
+import type { BackgroundScope, ClientActivityReportInput } from "@drgloo/contracts/background";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { WS_METHODS } from "@drgloo/contracts/rpc";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

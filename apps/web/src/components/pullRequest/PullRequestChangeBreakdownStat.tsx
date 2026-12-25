@@ -1,5 +1,6 @@
 import { formatDiffCount } from "@drgloo/client-runtime/diff-count";
-import type { EnvironmentId, PullRequestRef } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { PullRequestRef } from "@drgloo/contracts/pullRequest";
 import { T } from "gt-react";
 import { useState } from "react";
 

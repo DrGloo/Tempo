@@ -1,8 +1,5 @@
-import {
-  CustomModelSetting,
-  makeBinaryPathSetting,
-  makeProviderSettingsSchema,
-} from "@drgloo/contracts";
+import { CustomModelSetting } from "@drgloo/contracts/model";
+import { makeBinaryPathSetting, makeProviderSettingsSchema } from "@drgloo/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   PullRequestDetailView,
   PullRequestRef,
   PullRequestConversationThread,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/pullRequest";
 import { canResolvePullRequestThread } from "@drgloo/client-runtime/pull-request-editing";
 import { useMessages, msg, useGT } from "gt-react";
 import { useState } from "react";

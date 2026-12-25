@@ -2,11 +2,10 @@ import * as NodeCrypto from "node:crypto";
 
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
-import {
-  type ManagedPolicyDocument,
-  ScheduledTaskUpsertInput,
-  SecretRequestError,
-} from "@drgloo/contracts";
+import type { ManagedPolicyDocument } from "@drgloo/contracts/managedPolicy";
+import { ScheduledTaskUpsertInput } from "@drgloo/contracts/scheduledTask";
+import { SecretRequestError } from "@drgloo/contracts/secretRequest";
+import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -284,6 +283,15 @@ it.effect("dispatches exactly the rendered prompt and logs the delivery", () =>
       });
       assert.equal(delivery.body, new TextDecoder().decode(pullRequestBody));
       assert.equal(delivery.renderedPrompt, launched.initialMessage?.text);
+      const {
+        query: _query,
+        headers: _headers,
+        body: _body,
+        bodyTruncated: _bodyTruncated,
+        renderedPrompt: _renderedPrompt,
+        ...summary
+      } = delivery;
+      assert.deepEqual(deliveries[0], summary);
 
       yield* service.triggerWebhook(requestFor(task));
       const next = framed.exec((yield* Queue.take(launches)).initialMessage?.text ?? "")?.[1];
@@ -1357,7 +1365,7 @@ it.effect("checks filters after the signature and max age, and runs only matchin
       const delivery = (
         event: string,
         action: string,
-        options: { readonly signed?: boolean } = {},
+        options: { readonly signed?: boolean; readonly receivedAt?: string } = {},
       ) => {
         const body = new TextEncoder().encode(
           JSON.stringify({ action, pull_request: { url: "https://github.com/org/repo/pull/45" } }),
@@ -1371,11 +1379,17 @@ it.effect("checks filters after the signature and max age, and runs only matchin
           },
           body,
           bodyText: new TextDecoder().decode(body),
+          ...(options.receivedAt === undefined ? {} : { receivedAt: options.receivedAt }),
         });
       };
-      // A request failing a filter is still refused first for its signature.
+      const now = yield* DateTime.now;
+      const old = DateTime.formatIso(DateTime.subtract(now, { minutes: 31 }));
+
+      // A request failing a filter is still refused first for its signature or age.
       const unsigned = yield* service.triggerWebhook(delivery("push", "opened", { signed: false }));
       assert.equal(unsigned._tag, "rejected_signature");
+      const tooOld = yield* service.triggerWebhook(delivery("push", "opened", { receivedAt: old }));
+      assert.equal(tooOld._tag, "expired");
 
       const wrongEvent = yield* service.triggerWebhook(delivery("push", "opened"));
       const wrongAction = yield* service.triggerWebhook(delivery("pull_request", "closed"));

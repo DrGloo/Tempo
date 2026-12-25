@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { ProviderInstanceId } from "@drgloo/contracts";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import { createModelSelection } from "@drgloo/shared/model";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";

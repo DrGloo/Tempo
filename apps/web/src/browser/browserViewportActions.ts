@@ -1,7 +1,8 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { runAtomCommand, squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
-import type { PreviewViewportSetting, ScopedThreadRef } from "@drgloo/contracts";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
+import type { PreviewViewportSetting } from "@drgloo/contracts/preview";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 

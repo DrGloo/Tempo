@@ -1,10 +1,9 @@
+import type { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
 import type {
-  EnvironmentId,
-  ProjectId,
   PullRequestDetailView,
   PullRequestRef,
   PullRequestReferenceCandidate,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/pullRequest";
 import {
   debouncedPullRequestCompletionSearch,
   detectPullRequestComposerTrigger,
@@ -130,7 +129,9 @@ function CompletionRow({ completion }: { completion: PullRequestCompletion }) {
         <PullRequestActorAvatar actor={actor} className="size-5" />
         <span className="truncate font-medium">{actor.login}</span>
         {actor.name && actor.name !== actor.login ? (
-          <span className="min-w-0 truncate text-muted-foreground">{actor.name}</span>
+          <span dir="auto" className="min-w-0 truncate text-muted-foreground">
+            {actor.name}
+          </span>
         ) : null}
       </>
     );
@@ -219,6 +220,7 @@ export function PullRequestMarkdownTextarea({
     flushSync(() => onValueChange(next.text));
     element.setSelectionRange(next.cursor, next.cursor);
     setCaret(next.cursor);
+    if (next.stillTriggers) setDismissedAt(trigger.rangeStart);
   };
 
   return (

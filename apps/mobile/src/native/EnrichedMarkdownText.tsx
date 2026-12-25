@@ -1,4 +1,5 @@
 import { decodeComposerContextFragment } from "@drgloo/shared/composerContextClipboard";
+import { nativeMarkdown } from "../lib/nativeMarkdownStream";
 import {
   collectComposerContextReferences,
   formatComposerContextHref,
@@ -7,14 +8,7 @@ import {
 import {
   exceedsNativeMarkdownBudget,
   extractMarkdownLinkUrls,
-  markdownForNativeRendering,
-  markdownWithBlockImages,
-  markdownWithFileEmbeds,
-  markdownForNativeParsing,
-  markdownWithInlineFileLinks,
   markdownWithLiteralSingleTildes,
-  markdownWithTableBreaks,
-  markdownWithTextDirection,
 } from "../lib/markdownDocument";
 import { useGT } from "gt-react-native";
 import { isValidElement, useMemo, useState, type ReactElement, type ReactNode } from "react";
@@ -26,6 +20,7 @@ import {
   type MarkdownImageBlock,
   type MarkdownLinkOccurrence,
   type MarkdownStyle,
+  type SelectionCopyEvent,
   type TextSelectionMenuConfig,
 } from "react-native-enriched-markdown";
 import { codeFenceRenderer } from "./codeBlockMarkdown";
@@ -39,7 +34,10 @@ import { inlineCodeFileLinkRegexFor } from "@drgloo/shared/markdownLinks";
 import { useEnrichedLinkVariants } from "./useEnrichedLinkVariants";
 import { useRetryingImageSource } from "./useRetryingImageSource";
 import * as Dialog from "../components/ui/Dialog";
+import { attachComposerContextClipboard } from "../lib/composerContextClipboard";
+import { notifyClipboardWriteStart } from "../lib/clipboardWriteObserver";
 import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";
+import { writeCopiedSelectionComposerContext } from "./selectionCopyComposerContext";
 import type { HighlightScheme } from "../lib/highlights";
 import {
   enrichedTextLinkRegex,
@@ -274,34 +272,27 @@ function RichMarkdownText(props: SelectableMarkdownTextProps) {
     }),
     [gt],
   );
-  const { windowsDrivePaths } = props;
+  const { windowsDrivePaths, localFileLinks = true } = props;
   const { markdown, fileHrefs } = useMemo(() => {
-    const fileLink = inlineCodeFileLinkRegexFor(windowsDrivePaths);
-    const literalTildes = (value: string) =>
-      props.userMessage ? markdownWithLiteralSingleTildes(value) : value;
-    if (!fileEmbedLabel) {
-      return {
-        markdown: literalTildes(
-          markdownWithTextDirection(
-            markdownForNativeRendering(props.markdown, fileLink),
-            mathEnabled,
-          ),
-        ),
-        fileHrefs: new Set<string>(),
-      };
-    }
-    const content = markdownWithInlineFileLinks(
-      markdownWithBlockImages(markdownForNativeParsing(props.markdown)),
-      fileLink,
-    );
-    const files = markdownWithFileEmbeds(content, fileEmbedLabel);
-    return {
-      ...files,
-      markdown: literalTildes(
-        markdownWithTextDirection(markdownWithTableBreaks(files.markdown), mathEnabled),
-      ),
-    };
-  }, [props.markdown, props.userMessage, fileEmbedLabel, mathEnabled, windowsDrivePaths]);
+    const rendered = nativeMarkdown(props.markdown, {
+      fileLink: localFileLinks ? inlineCodeFileLinkRegexFor(windowsDrivePaths) : undefined,
+      math: mathEnabled,
+      fileEmbedLabel,
+    });
+    return props.userMessage
+      ? {
+          markdown: markdownWithLiteralSingleTildes(rendered.markdown),
+          fileHrefs: rendered.fileHrefs,
+        }
+      : rendered;
+  }, [
+    props.markdown,
+    props.userMessage,
+    fileEmbedLabel,
+    mathEnabled,
+    windowsDrivePaths,
+    localFileLinks,
+  ]);
   // Pre-extract link URLs synchronously so link pills render at their final size on render #1
   // instead of waiting for native onLinksChange to trigger a second layout pass.
   const preExtractedLinkUrls = useMemo(() => extractMarkdownLinkUrls(markdown), [markdown]);
@@ -401,8 +392,22 @@ function RichMarkdownText(props: SelectableMarkdownTextProps) {
           }),
         )
       : undefined;
+  const contextClipboardFragment = useMemo(
+    () => decodeComposerContextFragment(props.contextClipboardFragment),
+    [props.contextClipboardFragment],
+  );
+  const onSelectionCopy = (event: SelectionCopyEvent) => {
+    notifyClipboardWriteStart();
+    if (contextClipboardFragment) {
+      writeCopiedSelectionComposerContext(
+        event,
+        contextClipboardFragment,
+        attachComposerContextClipboard,
+      );
+    }
+  };
   const selectionClipboard = useMemo(() => {
-    const fragment = decodeComposerContextFragment(props.contextClipboardFragment);
+    const fragment = contextClipboardFragment;
     if (!fragment) return undefined;
     const references = collectComposerContextReferences(props.markdown);
     const linkTextByUrl = Object.fromEntries(
@@ -425,7 +430,7 @@ function RichMarkdownText(props: SelectableMarkdownTextProps) {
       },
       mimeTypes: { "app.tempo.context-fragment": props.contextClipboardFragment! },
     };
-  }, [props.contextClipboardFragment, props.markdown]);
+  }, [contextClipboardFragment, props.contextClipboardFragment, props.markdown]);
   const { fontScale } = useWindowDimensions();
   const baseMarkdownStyle = useMemo(() => {
     const style = enrichedStyle(props.textStyle, themeAppearance === "dark", fontScale);
@@ -533,6 +538,9 @@ function RichMarkdownText(props: SelectableMarkdownTextProps) {
           }
           // @ts-expect-error selectionClipboard is supported by the native markdown view
           selectionClipboard={selectionClipboard}
+          copyLinksAs={contextClipboardFragment ? "markdown" : undefined}
+          onCopyPress={notifyClipboardWriteStart}
+          onSelectionCopy={onSelectionCopy}
           selectionMenuConfig={selectionMenuConfig}
           selectionColor={props.textStyle.selectionColor}
           selectionHandleColor={props.textStyle.selectionHandleColor}

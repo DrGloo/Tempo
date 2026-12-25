@@ -1,6 +1,6 @@
 import type { WorkEntryIconName } from "@drgloo/client-runtime/work-log/entry-icon";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
-import { type ToolActivityIcon } from "@drgloo/contracts";
+import type { ToolActivityIcon } from "@drgloo/contracts/providerRuntime";
 import { toolActivityFaviconUrl } from "@drgloo/shared/favicon";
 import { getProjectFaviconCacheKey } from "@drgloo/shared/projectFavicon";
 import { use, useState } from "react";

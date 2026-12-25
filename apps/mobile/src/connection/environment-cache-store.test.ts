@@ -9,14 +9,16 @@ import {
   CommandId,
   EnvironmentId,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ThreadDetailSnapshot,
-  type ThreadPullRequestLink,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/baseSchemas";
+import type {
+  OrchestrationV2ShellSnapshot,
+  OrchestrationV2ThreadDetailSnapshot,
+} from "@drgloo/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { ThreadPullRequestLink } from "@drgloo/contracts/threadPullRequest";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -266,7 +268,7 @@ function makeDatabase() {
     saveCache: (environmentId, kind, cacheKey, schemaVersion, payload) =>
       Effect.sync(() => {
         const id = cacheId(environmentId, kind, cacheKey);
-        values.set(id, payload);
+        if (typeof payload === "string") values.set(id, payload);
         schemaVersions.set(id, schemaVersion);
       }),
     removeCache: (environmentId, kind, cacheKey) =>
@@ -295,11 +297,75 @@ function makeDatabase() {
   return { database, removed, schemaVersions, values };
 }
 
+function storedServerConfig(cwd: string) {
+  return JSON.stringify({
+    schemaVersion: 1,
+    environmentId: ENVIRONMENT_ID,
+    config: {
+      environment: {
+        environmentId: ENVIRONMENT_ID,
+        label: "Host",
+        platform: { os: "linux", arch: "x64" },
+        serverVersion: "1.0.0",
+        capabilities: { repositoryIdentity: true },
+      },
+      auth: {
+        policy: "loopback-browser",
+        bootstrapMethods: [],
+        sessionMethods: ["browser-session-cookie"],
+        sessionCookieName: "tempo_session",
+      },
+      cwd,
+      keybindingsConfigPath: "/tmp/keybindings.json",
+      keybindings: [],
+      issues: [],
+      providers: [],
+      availableEditors: [],
+      observability: {
+        logsDirectoryPath: "/tmp/logs",
+        localTracingEnabled: false,
+        otlpTracesEnabled: false,
+        otlpMetricsEnabled: false,
+        otlpLogsEnabled: false,
+      },
+      settings: {},
+    },
+  });
+}
+
 describe("mobile SQLite environment cache store", () => {
-  it.effect("loads a V5 record and migrates to V6 on the next save without losing items", () =>
+  it.effect("decodes a server config once until its stored text changes", () =>
     Effect.gen(function* () {
       const memory = makeDatabase();
-      const store = yield* make().pipe(
+      const store = yield* make(async (text) => text).pipe(
+        Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
+      );
+      const id = cacheId(ENVIRONMENT_ID, "server-config", "config");
+      const raw = storedServerConfig("/repo");
+      memory.values.set(id, raw);
+      using parse = vi.spyOn(JSON, "parse");
+
+      const load = store.loadServerConfig(ENVIRONMENT_ID);
+      const loaded = [...(yield* Effect.all([load, load], { concurrency: 2 })), yield* load];
+      expect(loaded.map((config) => Option.getOrThrow(config).cwd)).toEqual([
+        "/repo",
+        "/repo",
+        "/repo",
+      ]);
+      expect(parse.mock.calls.filter(([text]) => text === raw)).toHaveLength(1);
+
+      memory.values.set(id, storedServerConfig("/moved"));
+      expect(Option.getOrThrow(yield* load).cwd).toBe("/moved");
+      // Settings clears the database directly, without going through this store.
+      yield* memory.database.clearAllCaches;
+      expect(yield* load).toEqual(Option.none());
+    }),
+  );
+
+  it.effect("loads a full record and saves it compact without losing items", () =>
+    Effect.gen(function* () {
+      const memory = makeDatabase();
+      const store = yield* make(async (text) => text).pipe(
         Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
       );
       const snapshot = threadSnapshotWithItems();
@@ -326,7 +392,7 @@ describe("mobile SQLite environment cache store", () => {
   it.effect("discards corrupt or partial thread records so they can be refetched", () =>
     Effect.gen(function* () {
       const memory = makeDatabase();
-      const store = yield* make().pipe(
+      const store = yield* make(async (text) => text).pipe(
         Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
       );
       const id = cacheId(ENVIRONMENT_ID, "thread", THREAD_ID);
@@ -406,7 +472,7 @@ describe("mobile SQLite environment cache store", () => {
   it.effect("round-trips V5 exactly and restores shared items before returning to a consumer", () =>
     Effect.gen(function* () {
       const memory = makeDatabase();
-      const store = yield* make().pipe(
+      const store = yield* make(async (text) => text).pipe(
         Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
       );
       const original = threadSnapshotWithItems();
@@ -468,8 +534,8 @@ describe("mobile SQLite environment cache store", () => {
       yield* store.saveThread(ENVIRONMENT_ID, snapshot);
       const id = cacheId(ENVIRONMENT_ID, "thread", THREAD_ID);
       const encoded = JSON.parse(memory.values.get(id)!);
-      expect(encoded.schemaVersion).toBe(6);
-      expect(memory.schemaVersions.get(id)).toBe(6);
+      expect(encoded.schemaVersion).toBe(COMPACT_THREAD_CACHE_SCHEMA_VERSION);
+      expect(memory.schemaVersions.get(id)).toBe(COMPACT_THREAD_CACHE_SCHEMA_VERSION);
       expect(encoded.snapshot.turnItemsOmitLocalVisible).toBe(true);
       expect(encoded.snapshot.turnItemCount).toBe(3);
       expect(encoded.snapshot.visibleTurnItemCount).toBe(4);
@@ -503,7 +569,7 @@ describe("mobile SQLite environment cache store", () => {
   it.effect("keeps a full projection when visible rows cannot reproduce the original items", () =>
     Effect.gen(function* () {
       const memory = makeDatabase();
-      const store = yield* make().pipe(
+      const store = yield* make(async (text) => text).pipe(
         Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
       );
       const original = threadSnapshotWithItems();
@@ -517,7 +583,7 @@ describe("mobile SQLite environment cache store", () => {
         yield* store.saveThread(ENVIRONMENT_ID, snapshot);
         const raw = memory.values.get(cacheId(ENVIRONMENT_ID, "thread", THREAD_ID))!;
         const encoded = JSON.parse(raw);
-        expect(encoded.schemaVersion).toBe(6);
+        expect(encoded.schemaVersion).toBe(COMPACT_THREAD_CACHE_SCHEMA_VERSION);
         expect(encoded.snapshot.turnItemsOmitLocalVisible).toBe(false);
         expect(encoded.snapshot.turnItemCount).toBe(2);
         expect(encoded.snapshot.projection.turnItems).toHaveLength(2);
@@ -531,7 +597,7 @@ describe("mobile SQLite environment cache store", () => {
   it.effect("round-trips V2 shell and thread DateTime fields with the shared cache schema", () =>
     Effect.gen(function* () {
       const memory = makeDatabase();
-      const store = yield* make().pipe(
+      const store = yield* make(async (text) => text).pipe(
         Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
       );
 
@@ -576,7 +642,7 @@ describe("mobile SQLite environment cache store", () => {
   it.effect("returns cached threads before their pull request links, which load after", () =>
     Effect.gen(function* () {
       const memory = makeDatabase();
-      const store = yield* make().pipe(
+      const store = yield* make(async (text) => text).pipe(
         Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
       );
       const link: ThreadPullRequestLink = {
@@ -611,7 +677,7 @@ describe("mobile SQLite environment cache store", () => {
     });
     return Effect.gen(function* () {
       const memory = makeDatabase();
-      const store = yield* make().pipe(
+      const store = yield* make(async (text) => text).pipe(
         Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
       );
       const link: ThreadPullRequestLink = {
@@ -657,7 +723,7 @@ describe("mobile SQLite environment cache store", () => {
         ) => Effect.Effect<void, ConnectionPersistenceError>,
       ) {
         const memory = makeDatabase();
-        const store = yield* make().pipe(
+        const store = yield* make(async (text) => text).pipe(
           Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
         );
         const older = yield* store
@@ -683,7 +749,7 @@ describe("mobile SQLite environment cache store", () => {
   it.effect("removes the older copy of a thread that grew past the cache limit", () =>
     Effect.gen(function* () {
       const memory = makeDatabase();
-      const store = yield* make().pipe(
+      const store = yield* make(async (text) => text).pipe(
         Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
       );
       const id = cacheId(ENVIRONMENT_ID, "thread", THREAD_ID);
@@ -698,7 +764,7 @@ describe("mobile SQLite environment cache store", () => {
   it.effect("defers cache writes while a list is scrolling and flushes once idle", () =>
     Effect.gen(function* () {
       const memory = makeDatabase();
-      const store = yield* make().pipe(
+      const store = yield* make(async (text) => text).pipe(
         Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
       );
       const scrollOwner = {};
@@ -735,7 +801,7 @@ describe("mobile SQLite environment cache store", () => {
   it.effect("deletes a corrupt cache record and treats it as a miss", () =>
     Effect.gen(function* () {
       const memory = makeDatabase();
-      const store = yield* make().pipe(
+      const store = yield* make(async (text) => text).pipe(
         Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
       );
       const id = cacheId(ENVIRONMENT_ID, "vcs-refs", "/repo");
@@ -750,7 +816,7 @@ describe("mobile SQLite environment cache store", () => {
     Effect.gen(function* () {
       resetBootSnapshotMemoryCacheForTests();
       const memory = makeDatabase();
-      const store = yield* make().pipe(
+      const store = yield* make(async (text) => text).pipe(
         Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
       );
       const origin = {
@@ -782,7 +848,7 @@ describe("mobile SQLite environment cache store", () => {
     Effect.gen(function* () {
       resetBootSnapshotMemoryCacheForTests();
       const memory = makeDatabase();
-      const store = yield* make().pipe(
+      const store = yield* make(async (text) => text).pipe(
         Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
       );
 

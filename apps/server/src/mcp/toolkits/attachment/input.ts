@@ -1,4 +1,4 @@
-import { AgentChatFileAttachment, ChatImageAttachment } from "@drgloo/contracts";
+import { AgentChatFileAttachment, ChatImageAttachment } from "@drgloo/contracts/chatAttachment";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 

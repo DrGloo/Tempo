@@ -8,7 +8,7 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import type { DesktopAppActivationRequest } from "@drgloo/contracts";
+import type { DesktopAppActivationRequest } from "@drgloo/contracts/desktopAppActivation";
 import { resolveDesktopAppControlAddress } from "@drgloo/shared/desktopAppControl";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as NetService from "@drgloo/shared/Net";

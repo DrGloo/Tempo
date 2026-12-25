@@ -1,6 +1,7 @@
 import { rankModelPickerSearch } from "@drgloo/client-runtime/model-search";
 import type { ModelOption, ProviderGroup } from "../../lib/modelOptions";
-import type { ModelSelection, ProviderInstanceId } from "@drgloo/contracts";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
+import type { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 
 export function modelFavoriteKey(provider: ProviderInstanceId, model: string): string {
   return `${provider}:${model}`;

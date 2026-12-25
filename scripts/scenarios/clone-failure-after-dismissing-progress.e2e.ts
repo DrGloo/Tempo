@@ -1,6 +1,6 @@
 import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { ProjectId } from "@drgloo/contracts";
+import { ProjectId } from "@drgloo/contracts/baseSchemas";
 import { expect } from "e2e";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

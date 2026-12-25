@@ -1,10 +1,10 @@
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@drgloo/client-runtime/environment";
 import { groupIconFallbacks } from "@drgloo/client-runtime/state/project-grouping";
-import type { ContextMenuSource } from "@drgloo/contracts";
-import { ChevronDownIcon, PinIcon, SquarePenIcon } from "lucide-react";
-import { msg, T, useGT, Var } from "gt-react";
-import { useMessages } from "~/i18n/messages";
+import type { ContextMenuSource } from "@drgloo/contracts/ipc";
+import { ChevronDownIcon, PinIcon } from "lucide-react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { SquarePenIcon } from "lucide-react";
 import { memo, useState } from "react";
 
 import { observeResize } from "~/lib/observeResize";

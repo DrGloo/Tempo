@@ -1,4 +1,4 @@
-import type { UsageProviderKind } from "@drgloo/contracts";
+import type { UsageProviderKind } from "@drgloo/contracts/usage";
 import type { TranscriptUsageFormat } from "@drgloo/provider-core/server/usage";
 import { piUsageFormat } from "@drgloo/provider-pi/server/usage";
 import { grokUsageFormat } from "@drgloo/provider-grok/server/usage";

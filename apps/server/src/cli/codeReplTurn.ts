@@ -1,13 +1,12 @@
 // Streams one turn of the plain REPL, answering approvals and questions along the way.
-import type {
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2ThreadStreamItem,
-  OrchestrationV2TurnItem,
-  ProjectId,
-  ProviderApprovalDecision,
-  ServerProvider,
-  ThreadId,
-} from "@drgloo/contracts";
+import { type ProjectId, type ThreadId } from "@drgloo/contracts/baseSchemas";
+import {
+  type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2ThreadStreamItem,
+  type OrchestrationV2TurnItem,
+} from "@drgloo/contracts/orchestrationV2";
+import { type ProviderApprovalDecision } from "@drgloo/contracts/providerPolicy";
+import { type ServerProvider } from "@drgloo/contracts/server";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";

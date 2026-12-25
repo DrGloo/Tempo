@@ -4,7 +4,7 @@ import {
   THEME_BACKGROUND_VIDEO_MAX_BYTES,
   themeBackgroundMaxBytes,
   type ThemeBackgroundMimeType as ContractThemeBackgroundMimeType,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/assets";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "./i18n/messages";

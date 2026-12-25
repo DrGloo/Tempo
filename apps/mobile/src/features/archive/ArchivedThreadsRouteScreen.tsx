@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import * as Arr from "effect/Array";
 import { Struct as structOrder } from "effect/Order";
 import * as Order from "effect/Order";

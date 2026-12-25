@@ -1,12 +1,8 @@
-import { RunId } from "@drgloo/contracts";
+import { RunId } from "@drgloo/contracts/baseSchemas";
 import { describe, expect, it } from "@effect/vitest";
-import {
-  ProjectId,
-  ProviderInstanceId,
-  RuntimeRequestId,
-  ThreadId,
-  type OrchestrationV2ThreadShell,
-} from "@drgloo/contracts";
+import { ProjectId, RuntimeRequestId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@drgloo/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 
 import type * as ProjectionStore from "./ProjectionStore.ts";
@@ -178,6 +174,27 @@ describe("resolveAutoSettlementAt", () => {
       autoSettleOnMerge: true,
     };
     expect(ThreadSettlementService.resolveAutoSettlementAt(input)).toBeNull();
+
+    const review = { ...link, reviewTarget: true };
+    const worktree = {
+      ...thread,
+      branch: "review/pr-42",
+      worktreePath: "/reviews/pr-42",
+      branchPullRequest: null,
+    };
+    expect(
+      ThreadSettlementService.resolveAutoSettlementAt({
+        ...input,
+        thread: { ...worktree, pullRequests: [review] },
+      }),
+    ).toEqual(thread.latestRunCompletedAt);
+    const open = { ...persistedLink("open", at(-60_000)), number: 43 };
+    expect(
+      ThreadSettlementService.resolveAutoSettlementAt({
+        ...input,
+        thread: { ...worktree, pullRequests: [review, open] },
+      }),
+    ).toBeNull();
 
     // A checked-out fork can have a different local branch name.
     const branchPullRequest = { ...link, projectId: thread.projectId };

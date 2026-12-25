@@ -1,5 +1,7 @@
 import type { EnvironmentRpcSubscriptionObservation } from "@drgloo/client-runtime/rpc";
-import { type BackgroundScope, type EnvironmentId, WS_METHODS } from "@drgloo/contracts";
+import { type BackgroundScope } from "@drgloo/contracts/background";
+import { type EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { WS_METHODS } from "@drgloo/contracts/rpc";
 import * as Effect from "effect/Effect";
 
 interface RetainedScope {

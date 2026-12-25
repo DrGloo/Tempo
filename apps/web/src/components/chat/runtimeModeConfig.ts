@@ -1,9 +1,7 @@
 import { managedRuntimeModeDenial } from "@drgloo/client-runtime/contract-labels";
-import type {
-  ManagedPolicySummary,
-  ProviderRuntimeModeLimit,
-  RuntimeMode,
-} from "@drgloo/contracts";
+import type { ManagedPolicySummary } from "@drgloo/contracts/managedPolicy";
+import type { RuntimeMode } from "@drgloo/contracts/providerPolicy";
+import type { ProviderRuntimeModeLimit } from "@drgloo/contracts/server";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import type { MessageResolver } from "~/i18n/messages";

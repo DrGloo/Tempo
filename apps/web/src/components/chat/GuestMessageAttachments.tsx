@@ -1,6 +1,5 @@
-import type { ChatAttachment } from "@drgloo/contracts";
-import { useGT } from "gt-react";
-import { useMessages } from "~/i18n/messages";
+import type { ChatAttachment } from "@drgloo/contracts/chatAttachment";
+import { useGT, useMessages } from "gt-react";
 import { formatAttachmentSize } from "@drgloo/client-runtime/state/attachments";
 
 import { useTheme } from "~/hooks/useTheme";

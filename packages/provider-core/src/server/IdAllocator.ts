@@ -9,8 +9,6 @@ import {
   NodeId,
   PlanId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
@@ -20,7 +18,8 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import * as NodeCrypto from "node:crypto";
 
 import * as Context from "effect/Context";

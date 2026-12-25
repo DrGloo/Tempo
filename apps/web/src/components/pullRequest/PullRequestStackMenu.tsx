@@ -1,10 +1,10 @@
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import type {
-  EnvironmentId,
   PullRequestRef,
   PullRequestStack,
   PullRequestMergeMethod,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/pullRequest";
 import { squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
 import { ClockIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { msg, T, useGT, Var } from "gt-react";

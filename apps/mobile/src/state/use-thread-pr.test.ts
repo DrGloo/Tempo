@@ -1,11 +1,8 @@
-import {
-  ProjectId,
-  type PullRequestSummary,
-  SourceControlProviderKind,
-  type ThreadPullRequestLink,
-} from "@drgloo/contracts";
+import { ProjectId } from "@drgloo/contracts/baseSchemas";
+import type { ThreadPullRequestLink } from "@drgloo/contracts/threadPullRequest";
+import type { PullRequestSummary } from "@drgloo/contracts/pullRequest";
+import { SourceControlProviderKind } from "@drgloo/contracts/sourceControl";
 import { describe, expect, it } from "vite-plus/test";
-
 import { reconcileThreadPullRequestSnapshots } from "./pull-request-observations";
 import {
   knownPullRequestSummary,

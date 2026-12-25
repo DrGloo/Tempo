@@ -1,4 +1,5 @@
-import type { EnvironmentId, PlaygroundSeat } from "@drgloo/contracts";
+import { type EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { type PlaygroundSeat } from "@drgloo/contracts/playground";
 import { useGT } from "gt-react";
 
 import { deriveProviderInstanceEntries } from "../../providerInstances";

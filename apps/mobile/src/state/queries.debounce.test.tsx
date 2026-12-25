@@ -1,7 +1,10 @@
-import { AuthFilesystemReadScope, EnvironmentId, ProjectId } from "@drgloo/contracts";
+import { AuthFilesystemReadScope } from "@drgloo/contracts/auth";
+import { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
 import { RegistryContext } from "@effect/atom-react";
 import type { VcsRefTarget } from "@drgloo/client-runtime/state/vcs";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -21,9 +24,9 @@ vi.mock("./session", () => ({
   environmentSession: { sessionStateAtom: () => mocks.sessionAtom },
 }));
 vi.mock("./presentation", () => ({
-  useEnvironmentPresentation: () => ({
+  useEnvironmentConnection: () => ({
     isReady: true,
-    presentation: { connection: { phase: "connected", error: null } },
+    connection: { phase: "connected", error: null },
   }),
 }));
 vi.mock("./pull-requests", () => ({

@@ -8,26 +8,21 @@ import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
 import { useDiffTotalFormat } from "./chat/DiffStatLabel";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import { AuthOrchestrationOperateScope, AuthSourceControlWriteScope } from "@drgloo/contracts/auth";
+import type { ProjectId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
+import type { GitStackedAction, VcsStatusResult } from "@drgloo/contracts/git";
 import {
-  AuthOrchestrationOperateScope,
-  AuthSourceControlWriteScope,
   SourceControlProviderKind,
-  type ProjectId,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@drgloo/contracts";
+  type SourceControlCloneProtocol,
+  type SourceControlProviderDiscoveryItem,
+  type SourceControlPublishRepositoryResult,
+  type SourceControlRepositoryVisibility,
+} from "@drgloo/contracts/sourceControl";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
-import type {
-  GitStackedAction,
-  SourceControlCloneProtocol,
-  SourceControlProviderDiscoveryItem,
-  SourceControlPublishRepositoryResult,
-  SourceControlRepositoryVisibility,
-  VcsStatusResult,
-} from "@drgloo/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { memo, useEffect, useEffectEvent, useId, useRef, useState } from "react";
@@ -48,6 +43,7 @@ import {
 } from "lucide-react";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { RadioGroup } from "~/components/ui/radio-group";
+import { Skeleton } from "~/components/ui/skeleton";
 import { Spinner } from "~/components/ui/spinner";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
@@ -205,6 +201,7 @@ interface RunGitActionWithToastInput {
   statusOverride?: VcsStatusResult | null;
   featureBranch?: boolean;
   filePaths?: string[];
+  onFailed?: (createdBranch: string | undefined) => void;
 }
 
 interface InlineGitActionSuccess {
@@ -386,10 +383,13 @@ function GitActionProgressButtonContent({
           <Tooltip>
             <TooltipTrigger
               render={
-                <p className="truncate pt-0.5 text-left text-2xs font-normal text-muted-foreground" />
+                <p
+                  dir="ltr"
+                  className="truncate pt-0.5 text-left text-2xs font-normal text-muted-foreground"
+                />
               }
             >
-              {progress.output}
+              {<bdi dir="ltr">{progress.output}</bdi>}
             </TooltipTrigger>
             <TooltipPopup side="bottom" className="max-w-96 break-words">
               {progress.output}
@@ -411,7 +411,7 @@ function GitActionSuccessButtonContent({ success }: { success: InlineGitActionSu
       role="status"
     >
       <CheckIcon aria-hidden="true" className="size-3.5 shrink-0 text-success" />
-      <p className={cn("min-w-0 truncate text-left", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+      <p dir="auto" className={cn("min-w-0 truncate text-left", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
         {success.title}
       </p>
       <div
@@ -424,7 +424,10 @@ function GitActionSuccessButtonContent({ success }: { success: InlineGitActionSu
           <Tooltip>
             <TooltipTrigger
               render={
-                <p className="truncate pt-0.5 text-left text-2xs font-normal text-muted-foreground" />
+                <p
+                  dir="auto"
+                  className="truncate pt-0.5 text-left text-2xs font-normal text-muted-foreground"
+                />
               }
             >
               {success.description}
@@ -848,6 +851,7 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                       <T context="git remote name">Remote</T>
                     </span>
                     <Input
+                      dir="ltr"
                       id="publish-remote-name"
                       value={publishRemoteName}
                       onChange={(event) => setPublishRemoteName(event.target.value)}
@@ -1007,6 +1011,16 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
   );
 }
 
+interface FailedCommit {
+  readonly message: string;
+  readonly excludedFiles: ReadonlySet<string>;
+  readonly selectionBranch: string | null;
+  readonly createdBranch: string | undefined;
+}
+
+// Outlives the control, which unmounts when you open a thread in another folder.
+const failedCommits = new Map<string, FailedCommit>();
+
 // Local state belongs to one checkout; a new key drops it when the target changes.
 export const GitActionsControl = memo(function GitActionsControl(props: GitActionsControlProps) {
   const checkoutKey = JSON.stringify([
@@ -1058,6 +1072,7 @@ function CheckoutGitActionsControl({
   const [isCommitDialogOpen, setIsCommitDialogOpen] = useState(false);
   const [dialogCommitMessage, setDialogCommitMessage] = useState("");
   const [excludedFiles, setExcludedFiles] = useState<ReadonlySet<string>>(new Set());
+  const failedCommitKey = JSON.stringify([activeEnvironmentId, gitCwd]);
   const [featureCommitSelection, setFeatureCommitSelection] = useState<{
     readonly createdBranch: string | null;
   } | null>(null);
@@ -1246,6 +1261,7 @@ function CheckoutGitActionsControl({
     statusOverride,
     featureBranch = false,
     filePaths,
+    onFailed,
   }: RunGitActionWithToastInput) {
     if (
       activeEnvironmentId === null ||
@@ -1319,6 +1335,7 @@ function CheckoutGitActionsControl({
     }
 
     if (result._tag === "Failure") {
+      onFailed?.(submittedSelection ? createdBranch : undefined);
       if (isAtomCommandInterrupted(result)) {
         if (featureBranch && createdBranch && gitCwd !== null && branchFollower?.canFollow()) {
           const status = await refreshVcsStatus({
@@ -1353,6 +1370,7 @@ function CheckoutGitActionsControl({
 
     const actionResult = result.value;
     if (actionResult.commit.status === "created") {
+      failedCommits.delete(failedCommitKey);
       setExcludedFiles((current) => (current === excludedFiles ? new Set() : current));
     }
     const branchUpdate = resolveThreadBranchUpdate(actionResult);
@@ -1390,6 +1408,7 @@ function CheckoutGitActionsControl({
     if (!isCommitDialogOpen) return;
     const commitMessage = dialogCommitMessage.trim();
 
+    failedCommits.delete(failedCommitKey);
     setIsCommitDialogOpen(false);
     setDialogCommitMessage("");
     setIsEditingFiles(false);
@@ -1400,11 +1419,27 @@ function CheckoutGitActionsControl({
       ...(!allSelected ? { filePaths: selectedFiles.map((f) => f.path) } : {}),
       featureBranch,
       skipDefaultBranchPrompt: featureBranch,
+      onFailed: (createdBranch) => {
+        failedCommits.set(failedCommitKey, {
+          message: commitMessage,
+          excludedFiles,
+          selectionBranch,
+          createdBranch,
+        });
+      },
     });
     if (!committed && commitMessage) {
       // Keep a typed message for the retry unless the user already started a new one.
       setDialogCommitMessage((current) => current || commitMessage);
     }
+  };
+
+  const closeCommitDialog = () => {
+    failedCommits.delete(failedCommitKey);
+    setIsCommitDialogOpen(false);
+    setDialogCommitMessage("");
+    setExcludedFiles(new Set());
+    setIsEditingFiles(false);
   };
 
   const runQuickAction = () => {
@@ -1476,6 +1511,15 @@ function CheckoutGitActionsControl({
     if (item.dialogAction === "create_pr") {
       void runGitActionWithToast({ action: "create_pr" });
       return;
+    }
+    const saved = failedCommits.get(failedCommitKey);
+    if (saved && !dialogCommitMessage && excludedFiles.size === 0) {
+      setDialogCommitMessage(saved.message);
+      setExcludedFiles(saved.excludedFiles);
+      setSelectionBranch(saved.selectionBranch);
+      setFeatureCommitSelection(
+        saved.createdBranch ? { createdBranch: saved.createdBranch } : null,
+      );
     }
     setIsEditingFiles(false);
     setIsCommitDialogOpen(true);
@@ -1818,45 +1862,58 @@ function CheckoutGitActionsControl({
                 <Tooltip>
                   <TooltipTrigger
                     render={
-                      <span className="pointer-events-auto min-w-0 truncate font-normal text-muted-foreground" />
+                      <span
+                        dir="ltr"
+                        className="pointer-events-auto min-w-0 truncate font-normal text-muted-foreground"
+                      />
                     }
                   >
-                    {changesBaseLabel}
+                    {<bdi dir="ltr">{changesBaseLabel}</bdi>}
                   </TooltipTrigger>
                   <TooltipPopup side="top" className="max-w-96 break-words">
                     {changesBaseLabel}
                   </TooltipPopup>
                 </Tooltip>
               ) : null}
-              <span
-                role="group"
-                aria-label={gt("{additions} additions, {deletions} deletions", {
-                  additions: changesTotals.insertions,
-                  deletions: changesTotals.deletions,
-                })}
-                className="ml-auto flex shrink-0 items-baseline gap-2 ps-2 font-mono tabular-nums"
-              >
+              {resolvedChangesTotals ? (
                 <span
-                  aria-hidden="true"
-                  className={
-                    changesTotals.insertions
-                      ? "text-diff-addition-foreground"
-                      : "text-muted-foreground"
-                  }
+                  role="group"
+                  aria-label={gt("{additions} additions, {deletions} deletions", {
+                    additions: changesTotals.insertions,
+                    deletions: changesTotals.deletions,
+                  })}
+                  className="ml-auto flex shrink-0 items-baseline gap-2 ps-2 font-mono tabular-nums"
                 >
-                  +{formatDiffTotal(changesTotals.insertions)}
+                  <span
+                    aria-hidden="true"
+                    className={
+                      changesTotals.insertions
+                        ? "text-diff-addition-foreground"
+                        : "text-muted-foreground"
+                    }
+                  >
+                    +{formatDiffTotal(changesTotals.insertions)}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={
+                      changesTotals.deletions
+                        ? "text-diff-deletion-foreground"
+                        : "text-muted-foreground"
+                    }
+                  >
+                    -{formatDiffTotal(changesTotals.deletions)}
+                  </span>
                 </span>
-                <span
-                  aria-hidden="true"
-                  className={
-                    changesTotals.deletions
-                      ? "text-diff-deletion-foreground"
-                      : "text-muted-foreground"
-                  }
-                >
-                  -{formatDiffTotal(changesTotals.deletions)}
+              ) : gitStatusError ? null : (
+                <span className="ml-auto flex shrink-0 items-center gap-2 self-center ps-2">
+                  <Skeleton shape="pill" className="h-3 w-5" />
+                  <Skeleton shape="pill" className="h-3 w-5" />
+                  <span className="sr-only">
+                    <T>Loading totals</T>
+                  </span>
                 </span>
-              </span>
+              )}
             </span>
           </TooltipTrigger>
           {changesBreakdown && (changesTotals.insertions > 0 || changesTotals.deletions > 0) ? (
@@ -1875,12 +1932,7 @@ function CheckoutGitActionsControl({
       <Dialog
         open={isCommitDialogOpen}
         onOpenChange={(open) => {
-          if (!open) {
-            setIsCommitDialogOpen(false);
-            setDialogCommitMessage("");
-            setExcludedFiles(new Set());
-            setIsEditingFiles(false);
-          }
+          if (!open) closeCommitDialog();
         }}
       >
         <DialogPopup>
@@ -1894,7 +1946,9 @@ function CheckoutGitActionsControl({
                 <span className="text-muted-foreground">
                   <T context="the folder Git actions run in">Folder</T>
                 </span>
-                <span className="min-w-0 truncate font-medium">{target?.name}</span>
+                <span dir="ltr" className="min-w-0 truncate font-medium">
+                  {target?.name}
+                </span>
                 <span className="text-muted-foreground">
                   <T context="git branch">Branch</T>
                 </span>
@@ -2000,6 +2054,7 @@ function CheckoutGitActionsControl({
                                       ? gt("Include {path}", { path: file.path })
                                       : gt("Open {path} in editor", { path: file.path })
                                   }
+                                  aria-pressed={isEditingFiles ? !isExcluded : undefined}
                                   aria-description={
                                     isExcluded
                                       ? undefined
@@ -2070,7 +2125,6 @@ function CheckoutGitActionsControl({
                 <T>Commit message (optional)</T>
               </p>
               <Textarea
-                dir="auto"
                 value={dialogCommitMessage}
                 onChange={(event) => setDialogCommitMessage(event.target.value)}
                 placeholder={gt("Leave empty to auto-generate")}
@@ -2079,16 +2133,7 @@ function CheckoutGitActionsControl({
             </div>
           </DialogPanel>
           <DialogFooter variant="bare">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setIsCommitDialogOpen(false);
-                setDialogCommitMessage("");
-                setExcludedFiles(new Set());
-                setIsEditingFiles(false);
-              }}
-            >
+            <Button variant="outline" size="sm" onClick={closeCommitDialog}>
               <T>Cancel</T>
             </Button>
             <Button

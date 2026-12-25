@@ -1,4 +1,4 @@
-import { MessageId, ProjectId, ThreadId } from "@drgloo/contracts";
+import { MessageId, ProjectId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import { m } from "~/i18n/messages";
 import { isMacPlatform } from "@drgloo/shared/keybindings";
 import { normalizeSearchText } from "@drgloo/shared/searchRanking";

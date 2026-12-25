@@ -1,6 +1,8 @@
+import * as Dialog from "../../components/ui/Dialog";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { m, type MessageResolver } from "../../i18n/messages";
-import * as Dialog from "../../components/ui/Dialog";
 import {
   StackActions,
   type NavigationState,
@@ -12,6 +14,7 @@ import {
   findPromptLinkProjects,
   findPromptLinkPullRequestThread,
   resolvePromptLinkModelSelection,
+  parseNewThreadLink,
 } from "@drgloo/client-runtime/prompt-links";
 import {
   executeAtomQuery,
@@ -20,20 +23,19 @@ import {
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@drgloo/client-runtime/state/shell";
-import type { EnvironmentId, ThreadId } from "@drgloo/contracts";
-import type {
-  LinkedPrompt,
-  PromptLinkPullRequest,
-  PromptLinkRepository,
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import {
+  type LinkedPrompt,
+  type PromptLinkPullRequest,
+  type PromptLinkRepository,
+  promptLinkRepositoryName,
 } from "@drgloo/shared/promptLinks";
-import { parseNewThreadLink } from "@drgloo/client-runtime/prompt-links";
-import { Atom, type AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react-native";
-
 import { findLinkedRoute, findStackRoute, updateLinkedRoute } from "../../lib/appLinking";
 import { rootNavigationRef } from "../../lib/rootNavigation";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { readNewThreadProject } from "../../state/new-thread-project";
 import { environmentProjects, projectEnvironment } from "../../state/projects";
 import { composerPullRequests } from "../../state/pull-requests";
 import { environmentServerConfigsAtom } from "../../state/server";
@@ -49,7 +51,6 @@ import { applyLinkedPromptToThreadDraft, showPromptLinkNotice } from "./prompt-l
 import {
   latestThreadEnvironmentIds,
   promptLinkNotice,
-  promptLinkRepositoryName,
   promptLinkScratchEnvironmentId,
   promptLinkSearchFromParams,
   stepPendingPromptLink,
@@ -420,7 +421,7 @@ async function resolveLink(linkSearch: string) {
     ),
     repository,
   );
-  const project = projects[0];
+  const project = projects[0] && readNewThreadProject(projects[0]);
   if (project) {
     const { pullRequest } = request;
     void (async () => {

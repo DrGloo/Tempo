@@ -1,17 +1,15 @@
-import { SourceControlProviderKind } from "@drgloo/contracts";
+import { GitRefName, PositiveInt, TrimmedNonEmptyString } from "@drgloo/contracts/baseSchemas";
+import {
+  SourceControlProviderKind,
+  SourceControlProviderError,
+  type ChangeRequest,
+} from "@drgloo/contracts/sourceControl";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Schedule from "effect/Schedule";
-import {
-  GitRefName,
-  PositiveInt,
-  SourceControlProviderError,
-  TrimmedNonEmptyString,
-  type ChangeRequest,
-} from "@drgloo/contracts";
 import {
   probeSourceControlProvider,
   providerAuth,

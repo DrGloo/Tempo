@@ -3,20 +3,18 @@ import { m } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthEnvironmentMaintainScope,
-  type AuthSessionState,
   sessionGrantsScope,
-} from "@drgloo/contracts";
+  type AuthSessionState,
+} from "@drgloo/contracts/auth";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ServerInstallation, ServerSelfUpdateCapability } from "@drgloo/contracts/environment";
+import type { DesktopUpdateChannel } from "@drgloo/contracts/ipc";
 import { managedUpdatesDenial } from "@drgloo/client-runtime/contract-labels";
-import type { AsyncResult } from "effect/reactivity";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import { environmentSession } from "~/state/session";
-import type {
-  DesktopUpdateChannel,
-  EnvironmentId,
-  ServerInstallation,
-  ServerSelfUpdateCapability,
-} from "@drgloo/contracts";
 import {
   serverUpdateFailureText,
+  splitMoreInfoLink,
   type ServerUpdateStage,
   type ServerUpdateState,
 } from "@drgloo/client-runtime/state/server";
@@ -29,6 +27,7 @@ import { CircleArrowUpIcon } from "lucide-react";
 import { type ComponentProps, useRef, useState } from "react";
 import { msg, T, useGT } from "gt-react";
 import { type MessageResolver, useMessages } from "../i18n/messages";
+import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
@@ -96,6 +95,39 @@ function CrossTrackNote() {
 
 function updateFailureMessage(error: unknown, m: MessageResolver): string {
   return thrownErrorMessage(error, m) ?? m(msg("Server update failed."));
+}
+
+/** Renders a server update error, turning a trailing `More info: https://...` into a link. */
+export function ServerUpdateErrorText({ message }: { readonly message: string }) {
+  const { text, moreInfoUrl } = splitMoreInfoLink(message);
+  return (
+    <>
+      {text}
+      {moreInfoUrl ? (
+        <>
+          {" "}
+          <a
+            href={moreInfoUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-2 hover:text-foreground"
+          >
+            <T>More info</T>
+          </a>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+function serverUpdateErrorToast(title: string, message: string) {
+  const { moreInfoUrl } = splitMoreInfoLink(message);
+  return {
+    type: "error" as const,
+    title,
+    description: moreInfoUrl ? <ServerUpdateErrorText message={message} /> : message,
+    ...(moreInfoUrl ? { data: { copyText: message } } : {}),
+  };
 }
 
 export interface ServerUpdateTarget {
@@ -177,11 +209,9 @@ export function useServerUpdate() {
       if (isAtomCommandInterrupted(result)) return { status: "skipped" };
       const message = updateFailureMessage(squashAtomCommandFailure(result), m);
       if (!quiet) {
-        toastManager.add({
-          type: "error",
-          title: m(msg("{serverLabel} update failed", { serverLabel })),
-          description: message,
-        });
+        toastManager.add(
+          serverUpdateErrorToast(m(msg("{serverLabel} update failed", { serverLabel })), message),
+        );
       }
       return { status: "failed", message, retryable: true };
     }
@@ -278,17 +308,24 @@ export function ServerUpdateProgress({
 }) {
   const messages = useMessages();
   if (state.status === "failed") {
+    const { text, moreInfoUrl } = splitMoreInfoLink(serverUpdateFailureText(state, messages));
     return (
       <div className="mt-1 flex min-w-0 items-center gap-2 text-xs text-destructive" role="alert">
         <span className="size-1.5 shrink-0 rounded-full bg-destructive" aria-hidden="true" />
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <span className="min-w-0 truncate">{serverUpdateFailureText(state, messages)}</span>
-            }
-          />
-          <TooltipPopup side="top">{serverUpdateFailureText(state, messages)}</TooltipPopup>
-        </Tooltip>
+        <SharedTooltipTrigger
+          render={<span className="min-w-0 truncate">{text}</span>}
+          label={text}
+        />
+        {moreInfoUrl ? (
+          <a
+            href={moreInfoUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="shrink-0 underline underline-offset-2"
+          >
+            <T>More info</T>
+          </a>
+        ) : null}
       </div>
     );
   }
@@ -511,11 +548,12 @@ export function OutdatedServerUpdateAction({
     pendingUpdateEnvironmentIds.delete(environmentId);
     if (result._tag === "Failure") {
       if (isAtomCommandInterrupted(result)) return;
-      toastManager.add({
-        type: "error",
-        title: m(msg("{serverLabel} update failed", { serverLabel })),
-        description: updateFailureMessage(squashAtomCommandFailure(result), m),
-      });
+      toastManager.add(
+        serverUpdateErrorToast(
+          m(msg("{serverLabel} update failed", { serverLabel })),
+          updateFailureMessage(squashAtomCommandFailure(result), m),
+        ),
+      );
       return;
     }
     toastManager.add({

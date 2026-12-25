@@ -4,8 +4,8 @@ import {
   MAX_AUTO_MODE_MAX_CONCURRENT_AGENTS,
   MIN_AUTO_MODE_MAX_CONCURRENT_AGENTS,
   type ModelTier,
-  type ProviderInstanceId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/autoRouting";
+import { type ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import { AUTO_MODE_POLICY_COPY } from "@drgloo/shared/autoRoutingCopy";
 import { msg, useGT } from "gt-react";
 import { useMessages } from "../../i18n/messages";

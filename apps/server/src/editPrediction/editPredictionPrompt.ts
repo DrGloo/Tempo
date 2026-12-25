@@ -1,4 +1,4 @@
-import type { EditPredictionInput } from "@drgloo/contracts";
+import { type EditPredictionInput } from "@drgloo/contracts/editPrediction";
 
 export const EDIT_PREDICTION_TAGS = {
   cursor: "<|cursor|>",

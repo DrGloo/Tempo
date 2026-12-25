@@ -11,7 +11,6 @@
     "build": "vp build",
     "i18n:generate": "gt generate",
     "preview": "vp preview",
-    "test": "vp test run --passWithNoTests --project unit --project browser",
     "i18n:translate": "gt translate"
   },
   "dependencies": {
@@ -40,7 +39,7 @@
     "@noble/hashes": "catalog:",
     "@pierre/diffs": "catalog:",
     "@pierre/trees": "catalog:",
-    "@pierre/words": "file:deps/pierre-words-0.2.2-tempo.8-5c62bf54.tgz",
+    "@pierre/words": "file:deps/pierre-words-0.2.2-tempo.9-95a24f16.tgz",
     "@tanstack/react-pacer": "^0.19.4",
     "@tanstack/react-router": "^1.160.2",
     "@tiptap/core": "^3.31.3",

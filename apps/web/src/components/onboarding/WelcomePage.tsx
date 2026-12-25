@@ -1,13 +1,27 @@
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  AgentSessionProjectCandidate,
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  ScopedProjectRef,
-  ServerConfig,
-  ServerProvider,
-} from "@drgloo/contracts";
+import {
+  type AgentSessionProjectCandidate,
+  AgentSessionSource,
+} from "@drgloo/contracts/agentSessions";
+import {
+  AuthProvidersManageScope,
+  AuthTerminalOperateScope,
+  AuthOrchestrationOperateScope,
+} from "@drgloo/contracts/auth";
+import {
+  type EnvironmentId,
+  type ProjectId,
+  CommandId,
+  ThreadId,
+} from "@drgloo/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@drgloo/contracts/environment";
+import { isManagedDriverAllowed } from "@drgloo/contracts/managedPolicy";
+import {
+  type ProviderInstanceId,
+  ProviderDriverKind,
+  withProviderUsageAccess,
+} from "@drgloo/contracts/providerInstance";
+import type { ServerConfig, ServerProvider } from "@drgloo/contracts/server";
 import { vendorCliInstallCommand } from "@drgloo/shared/vendorCliInstall";
 import { scopeProjectRef, scopeThreadRef } from "@drgloo/client-runtime/environment";
 import { resolveProviderInstanceDisplayName as agentName } from "@drgloo/client-runtime/state/provider-instance-display";
@@ -15,21 +29,10 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
-import {
-  AgentSessionSource,
-  AuthProvidersManageScope,
-  AuthTerminalOperateScope,
-  CommandId,
-  AuthOrchestrationOperateScope,
-  isManagedDriverAllowed,
-  ProviderDriverKind,
-  ThreadId,
-  withProviderUsageAccess,
-} from "@drgloo/contracts";
 import { Link, useBlocker } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -39,7 +42,7 @@ import {
 } from "lucide-react";
 import { msg, T, useGT, useLocale, Var } from "gt-react";
 import { useMessages } from "~/i18n/messages";
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { isElectron } from "../../env";
@@ -62,7 +65,7 @@ import {
   groupWelcomeAgents,
   isBrokenVersion,
   isFirstClassAgentDriver,
-  turnedOnInstance,
+  welcomeGuidesSignIn,
   welcomeAgentState,
 } from "../../onboarding/welcomePage.logic";
 import {
@@ -79,7 +82,7 @@ import { newProjectId, randomUUID } from "../../lib/utils";
 import { agentSessionImport } from "../../state/agentSessions";
 import { readProjects, useProjects, waitForProject } from "../../state/entities";
 import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "../../state/environments";
-import { managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
+import { useManagedPolicy } from "../../state/managedPolicy";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useProjectScans } from "../../onboarding/useProjectScans";
 import { projectEnvironment } from "../../state/projects";
@@ -92,7 +95,11 @@ import {
 import { terminalEnvironment } from "../../state/terminal";
 import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { getProviderSummary } from "../settings/providerStatus";
+import {
+  managedInstanceLocks,
+  withProviderEnabled,
+} from "@drgloo/client-runtime/provider-instance-settings";
+import { getProviderSummary } from "@drgloo/client-runtime/provider-status";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
 import { TerminalViewport } from "../ThreadTerminalDrawer";
@@ -113,7 +120,7 @@ import { SidebarInset } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { cn } from "../../lib/utils";
-import { formatRelativeTime } from "../../timestampFormat";
+import { formatCompactRelativeTime } from "@drgloo/client-runtime/relative-time";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const AGENT_ONBOARDING_THREAD_ID = ThreadId.make("onboarding-agent-setup");
@@ -488,7 +495,7 @@ const isImportSource = Schema.is(AgentSessionSource);
 
 const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 
-/** The headline, with Set up all, and the agents: one first-class agent open at a time. */
+/** The headline, with Set up all, and the agents: one guided agent open at a time. */
 function AgentsSection({
   environmentId,
   label,
@@ -505,6 +512,8 @@ function AgentsSection({
 }) {
   const { serverConfig, checking, readyCount, firstClass, found, available } =
     useWelcomeAgents(environmentId);
+  const guided = [...firstClass, ...found.filter(welcomeGuidesSignIn)];
+  const unguided = found.filter((provider) => !welcomeGuidesSignIn(provider));
   const gt = useGT();
   const m = useMessages();
   const managedPolicy = useManagedPolicy(environmentId);
@@ -543,7 +552,7 @@ function AgentsSection({
       ? "done"
       : step;
   };
-  // Other rows keep their instance's mode; only a first-class row's Set up changes it.
+  // Other rows keep their instance's mode; only a guided row's Set up changes it.
   const terminalStepOf = (provider: ServerProvider) => {
     const step = welcomeSetupStep(provider, settings, true);
     return (step === "terminalInstall" || step === "terminalSignIn") &&
@@ -586,7 +595,7 @@ function AgentsSection({
       instanceId: provider.instanceId,
       instance: setUp
         ? setUpInstance(instance, setupModeLocked(provider))
-        : turnedOnInstance(instance),
+        : withProviderEnabled(instance, true),
     });
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
@@ -616,20 +625,20 @@ function AgentsSection({
     setupModeLocked,
     turnOn: (provider) => turnOn(provider, true),
     finished: (instanceId) =>
-      firstClass.some(
+      guided.some(
         (provider) => provider.instanceId === instanceId && stepOf(provider) === "done",
-      ),
+      ) || unguided.some((provider) => provider.instanceId === instanceId),
     onCancel: closeTerminalFor,
   });
   const canSetUp = canManageProviders && serverConfig !== null;
-  const toSetUp = firstClass.filter((provider) => stepOf(provider) !== "done");
+  const toSetUp = guided.filter((provider) => stepOf(provider) !== "done");
   const needsWork = (instanceId: ProviderInstanceId) =>
     toSetUp.some((provider) => provider.instanceId === instanceId);
   const openId = openSetupAgent(setup.queue, needsWork);
 
   // A chat banner's Set up opens this page to set up its agent; that waits for the agent's status.
   const bannerSetupStartedRef = useRef(false);
-  const bannerAgentListed = firstClass.some((provider) => provider.instanceId === setupInstanceId);
+  const bannerAgentListed = guided.some((provider) => provider.instanceId === setupInstanceId);
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- starts the Set up a chat banner asked for once the agent's status has loaded
   useEffect(() => {
     if (bannerSetupStartedRef.current || setupInstanceId === undefined) return;
@@ -732,10 +741,11 @@ function AgentsSection({
       />
       <div className="mt-10 border-t border-border/60">
         <WelcomeSection title={gt("Agents")}>
-          {firstClass.map((provider) => (
+          {guided.map((provider) => (
             <SetupAgentRow
               key={provider.instanceId}
               environmentId={environmentId}
+              environmentLabel={label}
               provider={provider}
               settings={settings}
               phase={stepOf(provider)}
@@ -756,7 +766,7 @@ function AgentsSection({
               settingsLink={(actionLabel) => settingsAction(provider, actionLabel)}
             />
           ))}
-          {found.map((provider) => (
+          {unguided.map((provider) => (
             <AgentRow
               key={provider.instanceId}
               provider={provider}
@@ -1115,7 +1125,7 @@ function ProjectsSection({
               </Button>
             </div>
           </div>
-          <ScrollArea scrollFade className="mt-1 h-auto max-h-80">
+          <ScrollArea scrollFade chainVerticalScroll className="mt-1 h-auto max-h-80">
             <div className="space-y-0.5 pr-3">
               <ImportCandidateList
                 candidates={candidates}
@@ -1687,6 +1697,7 @@ function ImportCandidateList({
   readonly selectedKeys: ReadonlySet<string>;
   readonly onSelectionChange: (next: ReadonlySet<string>) => void;
 }) {
+  const otherLabelId = useId();
   const { repositories, other } = groupOnboardingProjects(candidates);
   const setKeys = (keys: ReadonlyArray<string>, checked: boolean) => {
     const next = new Set(selectedKeys);
@@ -1713,6 +1724,7 @@ function ImportCandidateList({
         <Collapsible>
           <div className="flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-muted/40">
             <Checkbox
+              aria-labelledby={otherLabelId}
               checked={otherSelected === other.length}
               indeterminate={otherSelected > 0 && otherSelected < other.length}
               onCheckedChange={(checked) =>
@@ -1724,7 +1736,7 @@ function ImportCandidateList({
             />
             <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-1.5 text-left">
               <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-90" />
-              <span className="truncate text-sm text-muted-foreground">
+              <span id={otherLabelId} className="truncate text-sm text-muted-foreground">
                 <T>Other folders</T>
               </span>
               <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
@@ -1780,6 +1792,7 @@ function ImportRepositoryGroup({
     <Collapsible defaultOpen>
       <div className="flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-muted/40">
         <Checkbox
+          aria-label={group.label}
           checked={selectedCount === keys.length}
           indeterminate={selectedCount > 0 && selectedCount < keys.length}
           onCheckedChange={(checked) => onToggle(keys, checked === true)}
@@ -1899,16 +1912,8 @@ function ImportRowMeta({
   readonly threadCount: number;
   readonly lastActiveAt: string | null;
 }) {
-  const gt = useGT();
   const messages = useMessages();
-  const relative =
-    lastActiveAt === null ? null : formatRelativeTime(lastActiveAt, undefined, messages);
-  const age =
-    relative === null
-      ? ""
-      : relative.suffix === null
-        ? gt("now", { $context: "relative time" })
-        : relative.value;
+  const age = lastActiveAt === null ? "" : formatCompactRelativeTime(lastActiveAt, messages);
   return (
     <span className="ml-auto grid shrink-0 grid-cols-[1rem_1rem_1rem_2.5rem_2.25rem] items-center gap-x-1 text-xs text-muted-foreground tabular-nums">
       {AgentSessionSource.literals.map((source) => (

@@ -1,6 +1,8 @@
 import { scopeProjectRef } from "@drgloo/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
-import type { EnvironmentId, ModelSelection, ProjectId, ScopedProjectRef } from "@drgloo/contracts";
+import type { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@drgloo/contracts/environment";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
 import type { ComposerThreadDraftState, DraftThreadEnvMode } from "../composerDraftStore";
 
 type ComposerModelSelectionState = Pick<

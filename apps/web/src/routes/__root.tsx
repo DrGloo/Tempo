@@ -1,6 +1,6 @@
 import { useBroadcastMode } from "~/hooks/useBroadcastMode";
+import type { ServerLifecycleWelcomePayload } from "@drgloo/contracts/server";
 import { useMessages, type MessageResolver } from "~/i18n/messages";
-import { type ServerLifecycleWelcomePayload } from "@drgloo/contracts";
 import { scopedProjectKey, scopeProjectRef } from "@drgloo/client-runtime/environment";
 import {
   Outlet,

@@ -1,12 +1,14 @@
 import * as NodeCrypto from "node:crypto";
 
-import type {
-  AutoReviewSlot,
-  AutoReviewSlotId,
-  AutoReviewVerdict,
-  OrchestratorMcpAutoReviewInput,
-  OrchestratorMcpAutoReviewResult,
-} from "@drgloo/contracts";
+import {
+  type AutoReviewSlot,
+  type AutoReviewSlotId,
+  type AutoReviewVerdict,
+} from "@drgloo/contracts/autoRouting";
+import {
+  type OrchestratorMcpAutoReviewInput,
+  type OrchestratorMcpAutoReviewResult,
+} from "@drgloo/contracts/orchestratorMcp";
 import {
   AUTO_REVIEW_RESULT_MAX_BYTES,
   type AutoReviewOutcome,

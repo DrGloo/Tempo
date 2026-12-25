@@ -1,4 +1,5 @@
-import { EnvironmentId, type HostResourcesSnapshot } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { type HostResourcesSnapshot } from "@drgloo/contracts/resourceTelemetry";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";

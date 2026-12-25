@@ -9,6 +9,11 @@ import {
   type ChatPetPreferences,
 } from "@drgloo/contracts/settings";
 import { ThreadSwipePreferences } from "@drgloo/client-runtime/state/thread-list";
+import { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import { IssueInvolvement, IssueListSort, IssueListState } from "@drgloo/contracts/issue";
+import type { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { PullRequestMergeMethod } from "@drgloo/contracts/pullRequest";
+import { type SidebarProjectGroupingMode, ToolCallVisibility } from "@drgloo/contracts/settings";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -19,19 +24,10 @@ import * as Semaphore from "effect/Semaphore";
 import { SavedViewIdentity } from "@drgloo/client-runtime/saved-views";
 import { readSearchQueryHistory } from "@drgloo/client-runtime/search-query-history";
 import {
-  EnvironmentId,
-  IssueInvolvement,
-  IssueListSort,
-  IssueListState,
-  ProjectId,
-  PullRequestInvolvement,
-  PullRequestListFilters,
-  PullRequestListState,
-  type ProviderInstanceId,
-  PullRequestMergeMethod,
-  type SidebarProjectGroupingMode,
-} from "@drgloo/contracts";
-import { ToolCallVisibility } from "@drgloo/contracts/settings";
+  PullRequestListControls,
+  PullRequestSavedView,
+} from "@drgloo/client-runtime/pull-request-list";
+import { ReviewPromptHistory } from "@drgloo/client-runtime/app-store";
 import type { AndroidNavigationStyle } from "../lib/androidNavigationStyle";
 import type { MobileFontId, MobileMonoFontId } from "../lib/fontFamilies";
 import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
@@ -59,23 +55,7 @@ const PREFERENCES_KEY = "tempo.preferences";
 const PREFERENCES_FALLBACK_KEY = "tempo.preferences.fallback";
 const encodeJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
-export const PullRequestListControls = Schema.Struct({
-  state: PullRequestListState,
-  involvement: PullRequestInvolvement,
-  filters: PullRequestListFilters,
-  projectId: Schema.optional(Schema.String),
-  projectEnvironmentId: Schema.optional(Schema.String),
-  sort: Schema.Literals(["updated", "created", "oldest"]),
-});
-export type PullRequestListControls = typeof PullRequestListControls.Type;
-
-export const PullRequestSavedView = Schema.Struct({
-  ...SavedViewIdentity.fields,
-  environmentId: Schema.NullOr(Schema.String),
-  controls: PullRequestListControls,
-  query: Schema.String,
-});
-export type PullRequestSavedView = typeof PullRequestSavedView.Type;
+export { PullRequestListControls, PullRequestSavedView };
 const isScoutColor = Schema.is(ScoutColor);
 const isScoutExpression = Schema.is(ScoutExpression);
 const isThreadSwipePreferences = Schema.is(ThreadSwipePreferences);
@@ -96,6 +76,8 @@ export const IssueSavedView = Schema.Struct({
 });
 export type IssueSavedView = typeof IssueSavedView.Type;
 const isIssueSavedView = Schema.is(IssueSavedView);
+const isHostPressureDismissal = Schema.is(HostPressureDismissal);
+const isReviewPromptHistory = Schema.is(ReviewPromptHistory);
 
 const ThreadListFilters = Schema.Struct({
   environmentId: Schema.NullOr(EnvironmentId),
@@ -229,6 +211,7 @@ export interface Preferences {
   readonly pullRequestHideViewedFiles?: boolean;
   /** Which hidden-by-default PR activity is shown: bot comments and resolved or dismissed ones. */
   readonly pullRequestActivityVisibility?: PullRequestActivityVisibility;
+  readonly pullRequestNewestFirst?: boolean;
   readonly pullRequestMergeMethod?: PullRequestMergeMethod;
   readonly liveActivitiesEnabled?: boolean;
   /** Push only approvals, questions and failures; finished turns stay quiet. */
@@ -259,8 +242,11 @@ export interface Preferences {
   readonly dismissedDatabaseStorageNotices?: readonly string[];
   /** Per host, when the newest linked remote device this phone has announced first signed in. */
   readonly connectDevicesSeenThrough?: Readonly<Record<string, number>>;
-  /** Hardware-keyboard Return behavior in the composer. */
+  /** The store release whose update notice was swiped away. */
+  readonly dismissedStoreUpdate?: string;
+  readonly reviewPrompt?: ReviewPromptHistory;
   readonly hostPressureDismissals?: HostPressureDismissals;
+  /** Hardware-keyboard Return behavior in the composer. */
   readonly composerEnterBehavior?: ComposerEnterBehavior;
   readonly followUpBehavior?: FollowUpBehavior;
   readonly reviewDefaultSection?: ReviewDefaultSection;
@@ -286,7 +272,7 @@ export interface Preferences {
   readonly sidebarThreadGroupTint?: boolean;
   readonly workingShelfEnabled?: boolean;
   readonly boringSidebarEnabled?: boolean;
-  /** Set once the Labs page's unstable-features warning is accepted. */
+  /** Set once the Labs page's experimental-features notice is dismissed. */
   readonly labsWarningAccepted?: boolean;
   /** The kind of question the Workflows tab's Needs you list was last narrowed to. */
   readonly workflowQuestionKind?: string;
@@ -371,6 +357,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     pullRequestHideTestFiles?: boolean;
     pullRequestHideViewedFiles?: boolean;
     pullRequestActivityVisibility?: PullRequestActivityVisibility;
+    pullRequestNewestFirst?: boolean;
     pullRequestMergeMethod?: PullRequestMergeMethod;
     liveActivitiesEnabled?: boolean;
     notificationsOnlyWhenNeeded?: boolean;
@@ -397,9 +384,10 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     mathRenderingEnabled?: boolean;
     connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
     collapsedProjectGroups?: readonly string[];
-    dismissedDatabaseStorageNotices?: readonly string[];
     connectDevicesSeenThrough?: Readonly<Record<string, number>>;
     hostPressureDismissals?: HostPressureDismissals;
+    dismissedStoreUpdate?: string;
+    reviewPrompt?: ReviewPromptHistory;
     composerEnterBehavior?: ComposerEnterBehavior;
     followUpBehavior?: FollowUpBehavior;
     reviewDefaultSection?: ReviewDefaultSection;
@@ -463,6 +451,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
 
   if (isPullRequestActivityVisibility(parsed.pullRequestActivityVisibility)) {
     preferences.pullRequestActivityVisibility = parsed.pullRequestActivityVisibility;
+  }
+  if (typeof parsed.pullRequestNewestFirst === "boolean") {
+    preferences.pullRequestNewestFirst = parsed.pullRequestNewestFirst;
   }
 
   if (isPullRequestMergeMethod(parsed.pullRequestMergeMethod)) {
@@ -550,11 +541,6 @@ function sanitizePreferences(parsed: Preferences): Preferences {
       (key): key is string => typeof key === "string",
     );
   }
-  if (Array.isArray(parsed.dismissedDatabaseStorageNotices)) {
-    preferences.dismissedDatabaseStorageNotices = parsed.dismissedDatabaseStorageNotices.filter(
-      (value): value is string => typeof value === "string",
-    );
-  }
   if (
     typeof parsed.connectDevicesSeenThrough === "object" &&
     parsed.connectDevicesSeenThrough !== null
@@ -565,10 +551,16 @@ function sanitizePreferences(parsed: Preferences): Preferences {
       ),
     );
   }
-  if (Array.isArray(parsed.hostPressureDismissals))
-    preferences.hostPressureDismissals = parsed.hostPressureDismissals.filter(
-      Schema.is(HostPressureDismissal),
-    );
+  if (Array.isArray(parsed.hostPressureDismissals)) {
+    preferences.hostPressureDismissals =
+      parsed.hostPressureDismissals.filter(isHostPressureDismissal);
+  }
+  if (typeof parsed.dismissedStoreUpdate === "string") {
+    preferences.dismissedStoreUpdate = parsed.dismissedStoreUpdate;
+  }
+  if (isReviewPromptHistory(parsed.reviewPrompt)) {
+    preferences.reviewPrompt = parsed.reviewPrompt;
+  }
   if (parsed.composerEnterBehavior === "send" || parsed.composerEnterBehavior === "newline") {
     preferences.composerEnterBehavior = parsed.composerEnterBehavior;
   }
@@ -819,11 +811,15 @@ export const make = Effect.fn("MobilePreferencesStore.make")(function* () {
   // Only populated after an authoritative SQLite read or save; degraded fallback reads stay
   // uncached so a later savePatch re-queries SQLite instead of clobbering saved preferences.
   const cached = yield* Ref.make(Option.none<Preferences>());
+  let fallbackKnownAbsent = false;
+  let checkFallbackOnRead = false;
   let instanceCacheEpoch = cacheResetEpoch;
 
   const syncCacheReset = Effect.gen(function* () {
     if (instanceCacheEpoch === cacheResetEpoch) return;
     instanceCacheEpoch = cacheResetEpoch;
+    fallbackKnownAbsent = false;
+    checkFallbackOnRead = false;
     yield* Ref.set(cached, Option.none());
     yield* Ref.set(lastUpdatedAt, 0);
   });
@@ -890,6 +886,7 @@ export const make = Effect.fn("MobilePreferencesStore.make")(function* () {
   const saveJson = Effect.fn("MobilePreferencesStore.saveJson")(function* (
     payload: string,
     updatedAt?: number,
+    fallbackAbsent = false,
   ) {
     const timestamp = updatedAt ?? (yield* nextUpdatedAt);
     yield* Ref.update(lastUpdatedAt, (last) => Math.max(last, timestamp));
@@ -900,21 +897,24 @@ export const make = Effect.fn("MobilePreferencesStore.make")(function* () {
       );
       const fallback = yield* encode(PREFERENCES_FALLBACK_KEY, { payload, updatedAt: timestamp });
       yield* secureStorage.setItem(PREFERENCES_FALLBACK_KEY, fallback);
+      fallbackKnownAbsent = false;
+      checkFallbackOnRead = true;
       return false;
     }
-    yield* secureStorage
-      .removeItem(PREFERENCES_FALLBACK_KEY)
-      .pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("Could not remove the mobile preferences fallback.").pipe(
-            Effect.annotateLogs({ error }),
-          ),
-        ),
+    if (fallbackAbsent) return true;
+    const removed = yield* Effect.result(secureStorage.removeItem(PREFERENCES_FALLBACK_KEY));
+    if (removed._tag === "Failure") {
+      yield* Effect.logWarning("Could not remove the mobile preferences fallback.").pipe(
+        Effect.annotateLogs({ error: removed.failure }),
       );
+    } else {
+      fallbackKnownAbsent = true;
+      checkFallbackOnRead = false;
+    }
     return true;
   });
 
-  const loadUnlocked = Effect.gen(function* () {
+  const readUnlocked = Effect.gen(function* () {
     const databaseResult = yield* Effect.result(database.loadPreferencesJson);
     const databaseAvailable = databaseResult._tag === "Success";
     const storedJson = databaseAvailable
@@ -932,7 +932,12 @@ export const make = Effect.fn("MobilePreferencesStore.make")(function* () {
 
     // Happy path: SQLite returned valid preferences, so skip the synchronous Keychain fallback
     // lookup to avoid paying a Keychain IPC round-trip on every cold launch.
-    if (databaseAvailable && storedPreferences !== null && Option.isSome(storedJson)) {
+    if (
+      !checkFallbackOnRead &&
+      databaseAvailable &&
+      storedPreferences !== null &&
+      Option.isSome(storedJson)
+    ) {
       yield* Ref.update(lastUpdatedAt, (last) => Math.max(last, storedJson.value.updatedAt));
       const sanitized = sanitizePreferences(storedPreferences);
       return { preferences: sanitized, authoritative: true } as const;
@@ -977,8 +982,10 @@ export const make = Effect.fn("MobilePreferencesStore.make")(function* () {
       }
     }
 
+    let legacyAbsent = false;
     if (parsed === null) {
       const legacyJson = yield* secureStorage.getItem(PREFERENCES_KEY);
+      legacyAbsent = legacyJson === null;
       const legacyPreferences = parsePayload(legacyJson);
       parsed = legacyPreferences;
       if (legacyJson !== null && legacyPreferences !== null && databaseAvailable) {
@@ -995,10 +1002,16 @@ export const make = Effect.fn("MobilePreferencesStore.make")(function* () {
       }
     }
 
-    return {
-      preferences: parsed === null ? {} : sanitizePreferences(parsed),
-      authoritative: databaseAvailable,
-    } as const;
+    const preferences = parsed === null ? {} : sanitizePreferences(parsed);
+    const fallbackAbsent = fallbackResult._tag === "Success" && fallbackJson === null;
+    if (fallbackAbsent) {
+      fallbackKnownAbsent = true;
+      checkFallbackOnRead = false;
+    }
+    const freshInstall = databaseAvailable && Option.isNone(storedJson) && legacyAbsent;
+    const authoritative =
+      databaseAvailable && (freshInstall || (parsed !== null && !checkFallbackOnRead));
+    return { preferences, authoritative } as const;
   });
 
   const loadCached = Effect.gen(function* () {
@@ -1007,7 +1020,7 @@ export const make = Effect.fn("MobilePreferencesStore.make")(function* () {
     if (Option.isSome(current)) {
       return { preferences: current.value, authoritative: true } as const;
     }
-    const loaded = yield* loadUnlocked;
+    const loaded = yield* readUnlocked;
     if (loaded.authoritative) {
       yield* Ref.set(cached, Option.some(loaded.preferences));
       updateBootSnapshot({ preferences: extractBootSnapshotPreferences(loaded.preferences) });
@@ -1090,10 +1103,13 @@ export const make = Effect.fn("MobilePreferencesStore.make")(function* () {
             });
             const next: Preferences = { ...loaded.preferences, ...patch };
             const payload = yield* encode(PREFERENCES_KEY, next);
-            const savedToDatabase = yield* saveJson(payload);
+            yield* Ref.set(cached, Option.none());
+            const savedToDatabase = yield* saveJson(payload, undefined, fallbackKnownAbsent);
             if (savedToDatabase && loaded.authoritative) {
-              yield* Ref.set(cached, Option.some(next));
-              updateBootSnapshot({ preferences: extractBootSnapshotPreferences(next) });
+              const stored = parsePayload(payload);
+              const sanitized = stored === null ? next : sanitizePreferences(stored);
+              yield* Ref.set(cached, Option.some(sanitized));
+              updateBootSnapshot({ preferences: extractBootSnapshotPreferences(sanitized) });
             }
             return next;
           }),

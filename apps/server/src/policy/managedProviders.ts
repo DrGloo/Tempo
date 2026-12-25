@@ -1,21 +1,26 @@
+import type {
+  ManagedProviderInstance,
+  ManagedProviderLimits,
+  ManagedPolicySummary,
+} from "@drgloo/contracts/managedPolicy";
 import {
-  AntigravitySettings,
-  ClaudeSettings,
-  CodexSettings,
   defaultInstanceIdForDriver,
-  disallowedProviderMessage,
-  type ManagedProviderInstance,
-  type ManagedProviderLimits,
-  type ManagedPolicySummary,
   ProviderDriverKind,
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
   type ProviderInstanceId,
+} from "@drgloo/contracts/providerInstance";
+import type { RuntimeMode } from "@drgloo/contracts/providerPolicy";
+import {
+  AntigravitySettings,
+  ClaudeSettings,
+  CodexSettings,
+  disallowedProviderMessage,
   resolveProviderInstanceEnabled,
-  type RuntimeMode,
   type ServerSettings,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/settings";
 import { acpRegistryClient } from "@drgloo/provider-acp-registry/client";
+import { copilotClient } from "@drgloo/provider-copilot/client";
 import { cursorClient } from "@drgloo/provider-cursor/client";
 import { fxClient } from "@drgloo/provider-fx/client";
 import { grokClient } from "@drgloo/provider-grok/client";
@@ -43,6 +48,7 @@ const known = (
   ] as const;
 
 const PACKAGED_CLIENTS: ReadonlyArray<ProviderClientDefinition> = [
+  copilotClient,
   cursorClient,
   grokClient,
   fxClient,
@@ -419,6 +425,12 @@ export function makeManagedProviders(
         : null,
       reviewGuideModelSelection: allowedSelection(settings, settings.reviewGuideModelSelection)
         ? settings.reviewGuideModelSelection
+        : null,
+      speechPostProcessingModelSelection: allowedSelection(
+        settings,
+        settings.speechPostProcessingModelSelection,
+      )
+        ? settings.speechPostProcessingModelSelection
         : null,
     };
     cache.set(settings, result);

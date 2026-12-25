@@ -1,10 +1,7 @@
-import {
-  AuthFilesystemReadScope,
-  EnvironmentId,
-  ThreadId,
-  type AuthSessionState,
-} from "@drgloo/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { AuthSessionState } from "@drgloo/contracts/auth";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { AuthFilesystemReadScope } from "@drgloo/contracts/auth";
 import { createElement, isValidElement, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 

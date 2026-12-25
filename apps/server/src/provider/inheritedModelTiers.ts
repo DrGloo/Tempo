@@ -1,9 +1,6 @@
-import {
-  ProviderDriverKind,
-  type ModelTier,
-  type ServerProvider,
-  type ServerProviderModel,
-} from "@drgloo/contracts";
+import { type ModelTier } from "@drgloo/contracts/autoRouting";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
+import { type ServerProvider, type ServerProviderModel } from "@drgloo/contracts/server";
 
 import type { ModelManifestData } from "./ModelManifest.ts";
 

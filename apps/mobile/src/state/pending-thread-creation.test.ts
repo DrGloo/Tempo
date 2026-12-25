@@ -3,10 +3,10 @@ import {
   EnvironmentId,
   MessageId,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   ThreadId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/baseSchemas";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import { isThreadWorking } from "@drgloo/client-runtime/state/thread-inbox";
 import { describe, expect, it } from "vite-plus/test";
 

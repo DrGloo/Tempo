@@ -1,4 +1,5 @@
-import { ProviderDriverKind, type ProviderInstallState } from "@drgloo/contracts";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
+import type { ProviderInstallState } from "@drgloo/contracts/providerSetup";
 import { collectUint8StreamText } from "@drgloo/provider-core/server/collectStreamText";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import {

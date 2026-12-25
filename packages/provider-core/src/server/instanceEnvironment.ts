@@ -1,4 +1,4 @@
-import type { ProviderInstanceEnvironment } from "@drgloo/contracts";
+import type { ProviderInstanceEnvironment } from "@drgloo/contracts/providerInstance";
 import { stripAppImageRuntimeEnv } from "@drgloo/shared/appImageRuntimeEnv";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import { vendorCliInstallDirectories } from "@drgloo/shared/vendorCliInstall";

@@ -1,14 +1,12 @@
 import {
   type AutoRouteInput,
   type AutoRouteResult,
-  DEFAULT_SERVER_SETTINGS,
   type ModelTier,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderModel,
-  type ServerProviderUsageWindow,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/autoRouting";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { type ServerProviderUsageWindow } from "@drgloo/contracts/providerUsageLimits";
+import { type ServerProvider, type ServerProviderModel } from "@drgloo/contracts/server";
+import { DEFAULT_SERVER_SETTINGS } from "@drgloo/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import { autoLeadDemandForPolicy, routeAuto } from "./autoRouting.ts";

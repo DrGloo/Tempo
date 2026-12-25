@@ -1,6 +1,6 @@
-import type { EnvironmentId } from "@drgloo/contracts";
-import { m } from "~/i18n/messages";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 
 import type {
   SidebarProjectGroupMember,

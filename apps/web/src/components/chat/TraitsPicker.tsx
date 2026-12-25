@@ -6,15 +6,11 @@ import {
   selectableProviderOptionChoices,
   isReasoningSelect,
 } from "@drgloo/client-runtime/model-traits";
-import {
-  type ModelSelection,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  type ProviderOptionDescriptor,
-  type ProviderOptionSelection,
-  type ScopedThreadRef,
-  type ServerProviderModel,
-} from "@drgloo/contracts";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
+import type { ProviderOptionDescriptor, ProviderOptionSelection } from "@drgloo/contracts/model";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
+import type { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { ServerProviderModel } from "@drgloo/contracts/server";
 import {
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentLabel,

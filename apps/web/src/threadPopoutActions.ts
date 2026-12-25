@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@drgloo/contracts";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
 import { type MessageResolver } from "~/i18n/messages";
 import { useNavigate } from "@tanstack/react-router";
 import { msg } from "gt-react";

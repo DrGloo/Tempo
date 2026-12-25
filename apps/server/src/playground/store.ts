@@ -1,4 +1,4 @@
-import { PlaygroundError, type PlaygroundEntry } from "@drgloo/contracts";
+import { PlaygroundError, type PlaygroundEntry } from "@drgloo/contracts/playground";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

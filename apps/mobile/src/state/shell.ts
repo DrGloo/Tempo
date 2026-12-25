@@ -8,9 +8,9 @@ import {
   type EnvironmentShellState,
 } from "@drgloo/client-runtime/state/shell";
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@drgloo/contracts";
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -29,6 +29,8 @@ const shellStatus = (state: EnvironmentShellState) => state.status;
 const shellHasError = (state: EnvironmentShellState) => Option.isSome(state.error);
 // The empty placeholder stands until the environment has finished reading its cached shell.
 const shellCacheRead = (state: EnvironmentShellState) => state !== EMPTY_SHELL_STATE;
+// Only a live shell has current rows: cached rows, and rows kept through a disconnect, can predate a removal.
+const shellSynced = (state: EnvironmentShellState) => state.status === "live";
 
 const shellCacheReadAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get) => shellCacheRead(get(environmentShell.stateValueAtom(environmentId)))),
@@ -68,6 +70,19 @@ export const launchShellSyncSettledAtom = Atom.make((get) => {
   return !hasEnabled || allErrored;
 }).pipe(Atom.withLabel("mobile-launch-shell-sync-settled"));
 
+/** Whether the shell applied this thread's removal (archived or deleted) in this session. */
+export function useShellRemovedThread(
+  environmentId: EnvironmentId | null,
+  threadId: ThreadId | null,
+) {
+  return useAtomValue(
+    environmentId === null
+      ? EMPTY_ENVIRONMENT_SHELL_STATE_ATOM
+      : environmentShell.stateValueAtom(environmentId),
+    (state) => threadId !== null && state.removedAt.has(threadId),
+  );
+}
+
 export function useEnvironmentShellReadiness(environmentId: EnvironmentId | null) {
   const atom =
     environmentId === null
@@ -77,5 +92,6 @@ export function useEnvironmentShellReadiness(environmentId: EnvironmentId | null
     status: useAtomValue(atom, shellStatus),
     hasError: useAtomValue(atom, shellHasError),
     cacheRead: useAtomValue(atom, shellCacheRead),
+    synced: useAtomValue(atom, shellSynced),
   };
 }

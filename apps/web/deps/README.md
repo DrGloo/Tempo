@@ -10,6 +10,6 @@ The Words tarball comes from the `fork/tempo-words` branch of a Tempo fork of [p
 - `texDelimiters`: with `math`, `\(…\)` and `\[…\]` are math, as Tempo's llm-math reads them.
 - `autolinkBoundaries`: end ASCII bare URLs before CJK/Arabic punctuation and keep trailing `_`/`~` when not closing emphasis.
 
-To replace it, bump `packages/words/package.json` to the next `0.2.2-tempo.N` and commit it with the parser change on `fork/tempo-words`. From a clean checkout, run `moon run words:build` and then `npm pack` in `packages/words`. The prepack script writes the current commit SHA to `tempo-fork.json`. Name the archive with the first eight characters of that SHA, such as `pierre-words-0.2.2-tempo.8-5c62bf54.tgz`, update the path in `apps/web/package.json`, and run `vp i`.
+To replace it, bump `packages/words/package.json` to the next `0.2.2-tempo.N` and commit it with the parser change on `fork/tempo-words`. From a clean checkout, run `moon run words:build` and then `npm pack` in `packages/words`. The prepack script writes the current commit SHA to `tempo-fork.json`. Name the archive with the first eight characters of that SHA, such as `pierre-words-0.2.2-tempo.9-95a24f16.tgz`, update the path in `apps/web/package.json`, and run `vp i`.
 
 Change it through the fork, never with a pnpm patch: the next tarball would drop the patch without a trace.

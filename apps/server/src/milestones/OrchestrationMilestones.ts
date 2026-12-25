@@ -1,15 +1,15 @@
+import type { GuestMessageId, GuestShareId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import {
-  type GuestMessageId,
-  type GuestShareId,
   type MilestoneActor,
   type MilestoneEvent,
-  MilestoneId,
   type MilestoneInputKind,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2RuntimeRequest,
-  type ThreadId,
-} from "@drgloo/contracts";
+  MilestoneId,
+} from "@drgloo/contracts/milestones";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2RuntimeRequest,
+} from "@drgloo/contracts/orchestrationV2";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

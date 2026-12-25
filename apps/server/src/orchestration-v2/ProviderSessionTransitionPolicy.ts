@@ -1,9 +1,6 @@
-import type {
-  ModelSelection,
-  ProviderDriverKind,
-  ProviderInteractionMode,
-  RuntimeMode,
-} from "@drgloo/contracts";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
+import type { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
+import type { ProviderInteractionMode, RuntimeMode } from "@drgloo/contracts/providerPolicy";
 import { modelSelectionsEqual } from "@drgloo/shared/model";
 
 import type { ProviderContinuationIdentity } from "@drgloo/provider-core/server/driver";

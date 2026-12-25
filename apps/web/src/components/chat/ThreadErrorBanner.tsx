@@ -1,4 +1,4 @@
-import type { OrchestrationV2ProviderFailureClass } from "@drgloo/contracts";
+import type { OrchestrationV2ProviderFailureClass } from "@drgloo/contracts/orchestrationV2";
 import { m } from "~/i18n/messages";
 import {
   CHATGPT_USAGE_LIMIT_CODE,

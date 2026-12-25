@@ -1,6 +1,6 @@
-import type { ScopedThreadRef, SourceControlProviderKind } from "@drgloo/contracts";
-import { T, Var } from "gt-react";
-import { useMessages } from "~/i18n/messages";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
+import type { SourceControlProviderKind } from "@drgloo/contracts/sourceControl";
+import { T, useMessages, Var } from "gt-react";
 import { ExternalLinkIcon, TriangleAlertIcon } from "lucide-react";
 
 import { useOpenLink } from "~/browser/useOpenLink";

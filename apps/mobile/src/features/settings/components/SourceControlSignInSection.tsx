@@ -1,18 +1,17 @@
+import * as Cause from "effect/Cause";
+import * as Clipboard from "expo-clipboard";
+import * as Dialog from "../../../components/ui/Dialog";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
-import { type MessageResolver } from "../../../i18n/messages";
 import { useGT, useMessages } from "gt-react-native";
-import type { SourceControlSignInPrompt } from "@drgloo/contracts";
+import type { MessageResolver } from "../../../i18n/messages";
+import type { SourceControlSignInPrompt } from "@drgloo/contracts/sourceControl";
 import {
   readHostCredentialSettings,
   type SourceControlAppSignIn,
   type SourceControlDefinition,
 } from "@drgloo/client-runtime/source-control-clients";
-import * as Cause from "effect/Cause";
-import * as Clipboard from "expo-clipboard";
 import { useRef, useState } from "react";
 import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
-
-import * as Dialog from "../../../components/ui/Dialog";
 import { serverEnvironment } from "../../../state/server";
 import { sourceControlEnvironment } from "../../../state/sourceControl";
 import { useAtomCommand } from "../../../state/use-atom-command";

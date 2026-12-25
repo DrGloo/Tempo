@@ -1,14 +1,9 @@
-import {
-  type ApplicationProjectEvent,
-  IsoDateTime,
-  ModelSelection,
-  type OrchestrationProjectShell,
-  StoredProjectIcon,
-  ProjectId,
-  ProjectScript,
-  ProjectTrackedFolders,
-  ThreadEnvMode,
-} from "@drgloo/contracts";
+import type { ApplicationProjectEvent } from "@drgloo/contracts/applicationEvent";
+import { IsoDateTime, ProjectId } from "@drgloo/contracts/baseSchemas";
+import { ThreadEnvMode } from "@drgloo/contracts/environment";
+import { ModelSelection } from "@drgloo/contracts/modelSelection";
+import type { OrchestrationProjectShell } from "@drgloo/contracts/orchestrationProject";
+import { StoredProjectIcon, ProjectScript, ProjectTrackedFolders } from "@drgloo/contracts/project";
 import * as Context from "effect/Context";
 import * as NodeSqliteClient from "@drgloo/shared/nodeSqliteClient";
 import { isWindowsAbsolutePath, normalizeProjectPathForComparison } from "@drgloo/shared/path";

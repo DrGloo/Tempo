@@ -1,12 +1,8 @@
 import { scopeThreadRef } from "@drgloo/client-runtime/environment";
-import {
-  DEFAULT_CLIENT_SETTINGS,
-  EnvironmentId,
-  ThreadId,
-  type ClientSettings,
-  type DesktopPreviewBridge,
-  type PreviewSessionSnapshot,
-} from "@drgloo/contracts";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { DesktopPreviewBridge } from "@drgloo/contracts/ipc";
+import type { PreviewSessionSnapshot } from "@drgloo/contracts/preview";
+import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@drgloo/contracts/settings";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, fakeTimers, render } from "../../test/render";

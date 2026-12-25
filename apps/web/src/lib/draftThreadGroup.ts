@@ -1,4 +1,5 @@
-import type { EnvironmentId, ThreadGroup } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ThreadGroup } from "@drgloo/contracts/orchestrationV2";
 
 import { readEnvironmentThreadGroupsEnabled, readThreadShells } from "../state/entities";
 

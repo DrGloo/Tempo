@@ -1,4 +1,5 @@
-import { CommandId, MessageId, type OrchestrationV2Command } from "@drgloo/contracts";
+import { CommandId, MessageId } from "@drgloo/contracts/baseSchemas";
+import type { OrchestrationV2Command } from "@drgloo/contracts/orchestrationV2";
 import { usageLimitRetryExhausted } from "@drgloo/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -24,8 +25,11 @@ export function limitRecoveryCommand(
   const resetMs = Date.parse(thread.usageLimitResetAt);
   if (!Number.isFinite(resetMs)) return null;
   // An already-expired window reported with a fresh failure retries only on a bounded backoff.
+  const endedMs = DateTime.toEpochMillis(
+    thread.latestRunCompletedAt ?? thread.latestRunRequestedAt ?? thread.updatedAt,
+  );
   const retry =
-    resetMs <= DateTime.toEpochMillis(thread.latestRunCompletedAt ?? thread.updatedAt)
+    resetMs <= endedMs
       ? ProjectionStore.usageLimitRetry(
           thread.limitRecovery,
           {
@@ -56,7 +60,11 @@ export function limitRecoveryCommand(
       };
     }
     if (nowMs - resetMs > MAX_OVERDUE_ARM_MS) return null;
-    if (!autoResume && (!snooze || resetMs <= nowMs)) return null;
+    // A per-thread resume of the run a refused continuation retries still applies.
+    const resumes =
+      autoResume ||
+      (recovery?.autoResume === true && recovery.runId === thread.refusedContinuationOfRunId);
+    if (!resumes && (!snooze || resetMs <= nowMs)) return null;
     return {
       type: "thread.metadata.update",
       commandId: CommandId.make(`limit-arm:${identity}`),
@@ -64,16 +72,18 @@ export function limitRecoveryCommand(
       limitRecovery: {
         runId: thread.latestRunId,
         resetAt: thread.usageLimitResetAt,
-        autoResume,
+        autoResume: resumes,
         snooze: snooze && resetMs > nowMs,
       },
     };
   }
   if (
     !recovery.autoResume ||
-    (recovery.retry === undefined
-      ? resetMs + ProjectionStore.USAGE_LIMIT_RESUME_MARGIN_MS
-      : Date.parse(recovery.retry.at)) > nowMs ||
+    (recovery.retry !== undefined
+      ? Date.parse(recovery.retry.at)
+      : thread.refusedContinuationOfRunId !== undefined
+        ? resetMs
+        : resetMs + ProjectionStore.USAGE_LIMIT_RESUME_MARGIN_MS) > nowMs ||
     (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs)
   )
     return null;

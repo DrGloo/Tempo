@@ -3,7 +3,7 @@ import type { DeviceHubAccess } from "@drgloo/client-runtime/device/hub-access";
 function isMarked(value: unknown): value is readonly string[] {
   return Array.isArray(value) && value.every((part) => typeof part === "string");
 }
-import type { DevicePlatform } from "@drgloo/contracts";
+import type { DevicePlatform } from "@drgloo/contracts/device";
 import type { PlatformOSType } from "react-native";
 
 export interface DeviceStreamConfiguration {

@@ -17,7 +17,7 @@ import {
   type IssueInvolvement,
   type IssueLinkedPullRequest,
   type IssueViewerPermissions,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/issue";
 import {
   IssueTrackerError,
   type IssueTrackerApi,

@@ -1533,6 +1533,25 @@ describe("extractMcpToolCallIdentity", () => {
     });
   });
 
+  // regression: omp runs the deferred tool_call proxy as a bash command.
+  it("unwraps the tool_call proxy when omp runs it as a shell command", () => {
+    const command = `mcp__tempo_tool_call html_render --arguments '{"title":"GenUI test card","height":97,"html":"<div>hi</div>"}'`;
+    const toolCall = toolCallFromUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "toolu_omp_proxy",
+      kind: "execute",
+      title: "Terminal",
+      status: "pending",
+      rawInput: { command },
+    });
+
+    expect(extractMcpToolCallIdentity(toolCall)).toEqual({
+      server: "tempo",
+      tool: "html_render",
+      input: { title: "GenUI test card", height: 97, html: "<div>hi</div>" },
+    });
+  });
+
   it("unwraps fx tool_call proxy calls to the Tempo tool they run", () => {
     // Captured from fx 0.0.20 when it loads Tempo's tools lazily through tool_search.
     const toolCall = toolCallFromUpdate({

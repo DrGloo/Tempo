@@ -1,5 +1,5 @@
 import { pullRequestChecksRefreshIntervalMs } from "@drgloo/client-runtime/pull-request-checks";
-import type { PullRequestCheck } from "@drgloo/contracts";
+import type { PullRequestCheck } from "@drgloo/contracts/pullRequest";
 
 import { useLiveRefresh } from "./useLiveRefresh";
 

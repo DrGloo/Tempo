@@ -2,7 +2,7 @@ import { orderDiffFilesForReview } from "@drgloo/client-runtime/diff-file-order"
 import { m } from "../../i18n/messages";
 import type { ChangeRequestTerminology } from "@drgloo/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
-import type { PullRequestDiffResult } from "@drgloo/contracts";
+import type { PullRequestDiffResult } from "@drgloo/contracts/pullRequest";
 import { msg } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";

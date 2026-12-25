@@ -1,13 +1,12 @@
+import type { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import { isManagedSettingPath } from "@drgloo/contracts/managedPolicy";
 import {
-  isManagedSettingPath,
   isNullableProjectSettingsOverride,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
-  type EnvironmentId,
-  type ProjectId,
   type ProjectScopedServerSettingKey,
   type ServerSettings,
   type ServerSettingsPatch,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/settings";
 import {
   clearProjectSettingsOverrides,
   resolveProjectSettings,

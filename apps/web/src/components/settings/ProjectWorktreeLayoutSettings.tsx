@@ -1,12 +1,11 @@
 import { managedCapabilityDenial } from "@drgloo/client-runtime/contract-labels";
 import { squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
-import {
-  AuthTerminalOperateScope,
-  type WorktreeLayoutCommand,
-  type WorktreeLayoutCommandKind,
-} from "@drgloo/contracts";
-import { msg, T, useGT } from "gt-react";
-import { useMessages } from "../../i18n/messages";
+import { AuthTerminalOperateScope } from "@drgloo/contracts/auth";
+import type {
+  WorktreeLayoutCommand,
+  WorktreeLayoutCommandKind,
+} from "@drgloo/contracts/workspaceFolders";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import type { SidebarProjectGroupMember } from "../../sidebarProjectGrouping";
@@ -126,7 +125,7 @@ function CheckoutWorktreeLayout({
           </T>
         )}
         {showCheckout ? (
-          <span className="mt-1 block truncate">
+          <span dir="ltr" className="mt-1 block truncate">
             {member.environmentLabel ?? gt("Environment")} · {member.workspaceRoot}
           </span>
         ) : null}

@@ -2,7 +2,7 @@ import {
   THEME_BACKGROUND_MAX_BYTES,
   THEME_BACKGROUND_MIME_TYPES,
   THEME_BACKGROUND_VIDEO_MAX_BYTES,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/assets";
 import { ImageIcon, ImagesIcon, Trash2Icon } from "lucide-react";
 import { useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
 import { T, useGT } from "gt-react";

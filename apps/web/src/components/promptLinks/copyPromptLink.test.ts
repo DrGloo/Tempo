@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@drgloo/client-runtime/environment";
-import { EnvironmentId, ThreadId, type ComposerContextId } from "@drgloo/contracts";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { ComposerContextId } from "@drgloo/contracts/composerContext";
 import { formatComposerContextReference } from "@drgloo/shared/composerContextReferences";
 import { parseNewThreadLink } from "@drgloo/client-runtime/prompt-links";
 import { describe, expect, it } from "vite-plus/test";

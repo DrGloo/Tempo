@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, ProjectId, SourceControlProviderKind, ThreadId } from "@drgloo/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { SourceControlProviderKind } from "@drgloo/contracts/sourceControl";
 import { planProjectRemoval } from "@drgloo/client-runtime/state/projects";
 
 import { buildSidebarProjectSnapshots } from "../../sidebarProjectGrouping";

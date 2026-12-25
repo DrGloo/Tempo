@@ -1,4 +1,5 @@
-import type { OrchestrationV2AppThread, SideThreadOpenTarget } from "@drgloo/contracts";
+import type { OrchestrationV2AppThread } from "@drgloo/contracts/orchestrationV2";
+import type { SideThreadOpenTarget } from "@drgloo/contracts/settings";
 
 /**
  * A thread that opens beside the one you are in. `linked` lives on a linked environment this client

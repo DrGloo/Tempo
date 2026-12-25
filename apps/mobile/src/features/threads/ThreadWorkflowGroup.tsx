@@ -1,4 +1,5 @@
 import { scopeThreadRef } from "@drgloo/client-runtime/environment";
+import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { resolveProviderInstanceDisplayName } from "@drgloo/client-runtime/state/provider-instance-display";
 import {
   isActiveSubagentStatus,
@@ -7,7 +8,8 @@ import {
   type SubagentWorkflowGroup,
 } from "@drgloo/client-runtime/state/subagentRuntime";
 import type { ThreadSubagentOverviewRow } from "@drgloo/client-runtime/state/thread-subagents";
-import { ThreadId, type EnvironmentId, type OrchestrationV2Subagent } from "@drgloo/contracts";
+import { ThreadId, type EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { OrchestrationV2Subagent } from "@drgloo/contracts/orchestrationV2";
 import { deriveSubagentElapsedMs } from "@drgloo/shared/orchestrationTiming";
 import { formatDuration, formatLiveDuration } from "@drgloo/shared/orchestrationTimingCopy";
 import { T, useGT, useMessages } from "gt-react-native";
@@ -333,7 +335,10 @@ function useElapsedLabel(timing: ElapsedTiming): string | null {
     running && timing.startedAt ? Date.parse(timing.startedAt) : null,
   );
   const messages = useMessages();
+  const locale = useFormattingLocale();
   const elapsedMs = deriveSubagentElapsedMs(timing, nowMs);
   if (elapsedMs === null || (!running && elapsedMs === 0)) return null;
-  return running ? formatLiveDuration(elapsedMs, messages) : formatDuration(elapsedMs, messages);
+  return running
+    ? formatLiveDuration(elapsedMs, messages, locale)
+    : formatDuration(elapsedMs, messages);
 }

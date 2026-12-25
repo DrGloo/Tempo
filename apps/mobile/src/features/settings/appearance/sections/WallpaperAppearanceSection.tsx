@@ -1,4 +1,4 @@
-import { THEME_BACKGROUND_VIDEO_MAX_BYTES } from "@drgloo/contracts";
+import { THEME_BACKGROUND_VIDEO_MAX_BYTES } from "@drgloo/contracts/assets";
 import { THEME_BACKGROUND_LOOPS } from "../../../../lib/wallpaperGalleryAssets";
 import { Image } from "expo-image";
 import * as Schema from "effect/Schema";

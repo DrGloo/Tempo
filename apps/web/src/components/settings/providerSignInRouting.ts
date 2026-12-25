@@ -1,14 +1,17 @@
 import type { PreparedConnection } from "@drgloo/client-runtime/connection";
-import type { EnvironmentId } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { isLoopbackHost } from "@drgloo/shared/preview";
 
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { environmentPresentations } from "../../state/presentation";
+import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { readPreparedConnection } from "../../state/session";
 
 /**
  * Whether the server runs on this client's machine. An SSH tunnel also gives a loopback URL, but
  * only for the forwarded API port, so the provider's callback port on the remote stays unreachable.
  */
-const isLocalConnection = (connection: PreparedConnection | null) =>
+export const isLocalConnection = (connection: PreparedConnection | null) =>
   connection !== null &&
   connection.target._tag !== "SshConnectionTarget" &&
   isLoopbackHost(new URL(connection.httpBaseUrl).hostname);
@@ -24,4 +27,32 @@ const isLocalEnvironment = (environmentId: EnvironmentId) =>
  */
 export function readProviderAuthCallbackMode(environmentId: EnvironmentId): "server" | "client" {
   return isLocalEnvironment(environmentId) ? "server" : "client";
+}
+
+/** A local server can receive the callback itself, unless the desktop shell offers to catch it. */
+export const prefersClientCallback = (local: boolean) =>
+  !local || window.desktopBridge !== undefined;
+
+/**
+ * How a ChatGPT sign-in started now reaches the provider. Read at use time, because the primary
+ * environment may have connected since the click that asked for it.
+ */
+export function readChatGptSignInRouting(environmentId: EnvironmentId) {
+  const local = isLocalEnvironment(environmentId);
+  const clientCallback = prefersClientCallback(local);
+  const primaryEnvironmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
+  const primaryAuthEnvironmentId =
+    !local &&
+    primaryEnvironmentId !== null &&
+    appAtomRegistry.get(environmentPresentations.presentationAtom(primaryEnvironmentId))?.connection
+      .phase === "connected" &&
+    isLocalEnvironment(primaryEnvironmentId) &&
+    (window.desktopBridge !== undefined || isLoopbackHost(window.location.hostname))
+      ? primaryEnvironmentId
+      : null;
+  return {
+    clientCallback,
+    remoteWeb: clientCallback && !window.desktopBridge,
+    primaryAuthEnvironmentId,
+  };
 }

@@ -1,6 +1,7 @@
 import { lastEntrySeq, mergeRoom } from "@drgloo/client-runtime/state/playground";
 import { runAtomCommand, squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
-import type { EnvironmentId, PlaygroundRoom, PlaygroundCommand } from "@drgloo/contracts";
+import { type EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { type PlaygroundRoom, type PlaygroundCommand } from "@drgloo/contracts/playground";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   StackActions,

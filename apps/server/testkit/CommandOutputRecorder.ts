@@ -1,4 +1,4 @@
-import type { TurnItemId } from "@drgloo/contracts";
+import type { TurnItemId } from "@drgloo/contracts/baseSchemas";
 import {
   appendTerminalOutput,
   EMPTY_TERMINAL_OUTPUT,

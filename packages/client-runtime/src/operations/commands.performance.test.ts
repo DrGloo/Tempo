@@ -1,15 +1,12 @@
+import { CommandId, EnvironmentId, MessageId, TurnItemId } from "@drgloo/contracts/baseSchemas";
 import {
-  CommandId,
-  EnvironmentId,
-  MessageId,
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2RpcSchemas,
-  TurnItemId,
   type OrchestrationV2Command,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/orchestrationV2";
 import { describe, expect, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

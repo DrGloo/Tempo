@@ -1,4 +1,4 @@
-import type { ScopedProjectRef } from "@drgloo/contracts";
+import type { ScopedProjectRef } from "@drgloo/contracts/environment";
 import { resolveNewThreadDefaults } from "@drgloo/shared/projectSettings";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";

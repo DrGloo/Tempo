@@ -1,13 +1,15 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import {
-  type DesktopBridge,
-  type DesktopPendingSnapShot,
-  type DesktopSnapShotEvent,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-  type ScopedThreadRef,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/chatAttachment";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
+import type {
+  DesktopBridge,
+  DesktopPendingSnapShot,
+  DesktopSnapShotEvent,
+} from "@drgloo/contracts/ipc";
 import { useMessages, msg } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -24,6 +26,11 @@ import {
   useHandleNewThread,
 } from "../../hooks/useHandleNewThread";
 import { scopedProjectKey } from "@drgloo/client-runtime/environment";
+import {
+  type AttachmentAddition,
+  beginAttachmentAddition,
+  endAttachmentAddition,
+} from "@drgloo/client-runtime/state/attachments";
 import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import { useThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
 import type { ThreadRouteTarget } from "../../threadRoutes";
@@ -32,6 +39,7 @@ import { readResizeImageAttachments } from "../../hooks/useResizeImageAttachment
 import { getClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { readThreadShell, useThreadWorkspace } from "../../state/entities";
 import { resolveThreadActionProjectRef } from "../../lib/chatThreadActions";
+import { readNewThreadProjectRef } from "../../lib/newThreadProject";
 import {
   beginSnapShotAnimation,
   dismissAllSnapShotAnimations,
@@ -170,6 +178,21 @@ export async function deliverSnapShot(
   item: DesktopPendingSnapShot,
   resolveTarget: () => CaptureTarget,
 ): Promise<void> {
+  // The window is captured: what joins the draft while it is read and compressed goes behind it.
+  const addition = beginAttachmentAddition();
+  try {
+    await deliverSnapShotAddition(bridge, item, resolveTarget, addition);
+  } finally {
+    endAttachmentAddition(addition);
+  }
+}
+
+async function deliverSnapShotAddition(
+  bridge: DesktopBridge,
+  item: DesktopPendingSnapShot,
+  resolveTarget: () => CaptureTarget,
+  addition: AttachmentAddition,
+): Promise<void> {
   const store = useComposerDraftStore.getState();
   updateSnapShotAnimationSource(item.id, item.source);
   const capture = await bridge.readSnapShot(item.id);
@@ -209,9 +232,9 @@ export async function deliverSnapShot(
     // Only question drafts may bypass addImage's thread-session gate.
     const added =
       questionAttachmentCount === null
-        ? store.addImage(target, image)
+        ? store.addImage(target, image, addition)
         : questionAttachmentCount < PROVIDER_SEND_TURN_MAX_ATTACHMENTS &&
-          store.addImages(target, [image]).includes(capture.id);
+          store.addImages(target, [image], { addition }).includes(capture.id);
     if (!added) throw new Error(m(msg("Remove an attachment, then try this capture again.")));
   }
   const persisted: PersistedComposerImageAttachment = {
@@ -330,7 +353,7 @@ function Active({
       handleNewThread,
     });
     if (!projectRef) return null;
-    const created = await handleNewThread(projectRef);
+    const created = await handleNewThread(readNewThreadProjectRef(projectRef));
     if (!created) return null;
     settleTarget(routeTarget, created.draftId);
     return created.draftId;

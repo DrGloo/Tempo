@@ -1,4 +1,4 @@
-import type { ProviderDriverKind } from "@drgloo/contracts";
+import type { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
 
 import type { ModelEsque } from "./providerIconUtils";
 

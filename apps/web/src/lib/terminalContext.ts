@@ -1,4 +1,4 @@
-import type { ThreadId } from "@drgloo/contracts";
+import type { ThreadId } from "@drgloo/contracts/baseSchemas";
 import { msg } from "gt-react";
 import {
   formatComposerContextReference,

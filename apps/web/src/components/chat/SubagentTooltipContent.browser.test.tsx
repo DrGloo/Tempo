@@ -1,4 +1,4 @@
-import { ProviderInstanceId } from "@drgloo/contracts";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import { expect, it } from "vite-plus/test";
 
 import "~/index.css";

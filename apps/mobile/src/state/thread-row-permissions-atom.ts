@@ -1,6 +1,6 @@
 import { enabledEnvironmentIds } from "@drgloo/client-runtime/state/connections";
-import type { EnvironmentId } from "@drgloo/contracts";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import { type EnvironmentId } from "@drgloo/contracts/baseSchemas";
 
 import { environmentCatalog } from "../connection/catalog";
 import { environmentServerConfigsAtom, serverEnvironment } from "./server";

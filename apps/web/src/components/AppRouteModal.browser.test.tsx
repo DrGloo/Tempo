@@ -33,7 +33,7 @@ describe("AppRouteModal", () => {
     expect(onCommit).toHaveBeenCalledWith("Keep titles short");
   });
 
-  // regression: #42075. Navigation: Back (mod+[) leaves the Settings route without closing the dialog.
+  // Navigation: Back (mod+[) leaves the Settings route without closing the dialog.
   it("commits a focused field when the route goes back", async () => {
     const onCommit = vi.fn();
     function SettingsRoute() {
@@ -173,7 +173,7 @@ describe("AppRouteModal", () => {
     await expect.element(usage).not.toBeInTheDocument();
   });
 
-  // regression: #45028. A press that starts on the backdrop and is released inside the window
+  // A press that starts on the backdrop and is released inside the window
   // gets its click dispatched on the viewport, their nearest common ancestor.
   it("stays open when a press on the backdrop is released inside the window", async () => {
     await page.viewport(1280, 800);
@@ -206,5 +206,33 @@ describe("AppRouteModal", () => {
     await mouse("mouseReleased", field.left + 4, field.top + field.height / 2);
 
     await expect.element(settings).toHaveAttribute("data-open");
+  });
+
+  // The lg inset (40px) is shorter than the Linux and macOS titlebar (52px).
+  it("clears a 52px native titlebar at lg width", async () => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await page.viewport(1200, 900);
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    Object.defineProperty(navigator, "windowControlsOverlay", {
+      configurable: true,
+      value: {
+        visible: true,
+        getTitlebarAreaRect: () => new DOMRect(0, 0, 1087, 52),
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      },
+    });
+    using _overlay = {
+      [Symbol.dispose]: () => Reflect.deleteProperty(navigator, "windowControlsOverlay"),
+    };
+    await using _screen = await render(<AppRouteModal label="Settings">Settings</AppRouteModal>, {
+      router: "/settings/general",
+    });
+
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await expect.element(dialog).toBeVisible();
+    expect(dialog.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(52);
   });
 });

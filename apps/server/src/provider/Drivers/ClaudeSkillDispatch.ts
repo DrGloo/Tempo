@@ -1,4 +1,4 @@
-import type { ServerProviderSkill } from "@drgloo/contracts";
+import type { ServerProviderSkill } from "@drgloo/contracts/server";
 import { composerContextProviderGeneratedSpans } from "@drgloo/shared/composerContextReferences";
 import { SKILL_MENTION_PATTERN } from "@drgloo/shared/composerInlineTokens";
 

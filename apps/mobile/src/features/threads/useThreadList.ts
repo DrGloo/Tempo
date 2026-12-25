@@ -1,4 +1,4 @@
-import { resolveOlderSettledScopes } from "@drgloo/client-runtime/state/thread-list";
+import { foldSearchText } from "@drgloo/shared/path";
 import {
   buildBoringProjectFolderScopes,
   resolveProjectFolderNewThreadProject,
@@ -9,42 +9,34 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@drgloo/client-runtime/state/shell";
-import { type ThreadListProjectFolders } from "@drgloo/client-runtime/state/thread-list";
-import type { OlderSettledScope } from "@drgloo/client-runtime/state/threads";
-import { EnvironmentId, type ProjectId } from "@drgloo/contracts";
+import {
+  buildThreadListItems,
+  buildThreadListRowItems,
+  getThreadListOrderedSection,
+  resolveOlderSettledScopes,
+  threadListInboxReturns,
+  threadListLayoutTime,
+  threadListMinute,
+  type ThreadListItem,
+  type ThreadListMessageMatches,
+  type ThreadListProjectFolders,
+} from "@drgloo/client-runtime/state/thread-list";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import type { SnoozePresetSetting } from "@drgloo/contracts/settings";
 import { useLocale, useMessages } from "gt-react-native";
-import { useState, useMemo, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
-import {
-  buildThreadListItems,
-  buildThreadListRowItems,
-  getThreadListOrderedSections,
-  resolveThreadListSnoozePresetsByEnvironment,
-  threadListInboxReturns,
-  threadListLayoutTime,
-} from "./threadList";
-import { computeThreadMoveAvailability, type ThreadMoveAvailability } from "./threadOrder";
-
-const EMPTY_MOVE_AVAILABILITY: ReadonlyMap<string, ThreadMoveAvailability> = new Map();
-const EMPTY_MATCHED_THREAD_KEYS: ReadonlySet<string> = new Set();
+import { resolveThreadListSnoozePresetsByEnvironment } from "./threadList";
+import { computeThreadMoveAvailability } from "./threadOrder";
 
 /**
  * Screens' select handlers read the content-only key set; a fresh one per list rebuild gave
  * every row a new handler whenever any thread shell changed. Keyed by a string, the set keeps
  * its identity until its keys change.
  */
-// Ids are JSON-encoded because an environment id may contain any character, newlines included.
-function useEnvironmentIdSet(jsonIds: string): ReadonlySet<EnvironmentId> {
-  return useMemo(
-    () => new Set((JSON.parse(jsonIds) as string[]).map((id) => EnvironmentId.make(id))),
-    [jsonIds],
-  );
-}
-
 function useKeySet(newlineSeparatedKeys: string): ReadonlySet<string> {
   return useMemo(
     () => new Set(newlineSeparatedKeys.length === 0 ? [] : newlineSeparatedKeys.split("\n")),
@@ -63,14 +55,98 @@ export function useThreadListSnoozePresets(
     () => resolveThreadListSnoozePresetsByEnvironment(settings, minute, resolve, locale),
     [settings, minute, resolve, locale],
   );
-  return { locale, presetsByEnvironment };
-}
-
-function threadListMinute(now: string) {
-  return `${now.slice(0, 16)}:00.000Z`;
+  return { locale, minute, presetsByEnvironment };
 }
 
 type LayoutInput = Parameters<typeof buildThreadListItems>[0];
+
+const EMPTY_ENVIRONMENT_IDS: ReadonlySet<EnvironmentId> = new Set();
+/** Enough rows to fill the tallest screen. */
+const FIRST_PAINT_ROW_COUNT = 20;
+
+function reorderableSectionMask(
+  ordered: ReadonlyArray<LayoutInput["threads"][number]>,
+  reorderableEnvironmentIds: ReadonlySet<EnvironmentId>,
+): string {
+  if (ordered.length < 2) return "";
+  let mask = "";
+  let hasReorderable = false;
+  for (const thread of ordered) {
+    if (reorderableEnvironmentIds.has(thread.environmentId)) {
+      mask += "1";
+      hasReorderable = true;
+    } else {
+      mask += "0";
+    }
+  }
+  return hasReorderable ? mask : "";
+}
+
+function reorderableEnvironmentIdsForMask(
+  ordered: ReadonlyArray<LayoutInput["threads"][number]>,
+  mask: string,
+): ReadonlySet<EnvironmentId> {
+  if (mask.length === 0) return EMPTY_ENVIRONMENT_IDS;
+  const ids = new Set<EnvironmentId>();
+  for (let index = 0; index < ordered.length; index += 1) {
+    const thread = ordered[index];
+    if (thread !== undefined && mask[index] === "1") {
+      ids.add(thread.environmentId);
+    }
+  }
+  return ids;
+}
+
+function visibleReorderSupportMask(
+  items: ReadonlyArray<ThreadListItem>,
+  pinReorderEnvironmentIds: ReadonlySet<EnvironmentId>,
+  activeReorderEnvironmentIds: ReadonlySet<EnvironmentId>,
+  workingShelfEnabled: boolean,
+): string {
+  let mask = "";
+  let hasReorderable = false;
+  for (const item of items) {
+    const supported =
+      !item.snoozed &&
+      (item.pinned
+        ? pinReorderEnvironmentIds.has(item.thread.environmentId)
+        : !workingShelfEnabled && activeReorderEnvironmentIds.has(item.thread.environmentId));
+    if (supported) {
+      mask += "1";
+      hasReorderable = true;
+    } else {
+      mask += "0";
+    }
+  }
+  return hasReorderable ? mask : "";
+}
+
+function visibleReorderEnvironmentIdsForMask(
+  items: ReadonlyArray<ThreadListItem>,
+  mask: string,
+): {
+  readonly pinReorderEnvironmentIds: ReadonlySet<EnvironmentId>;
+  readonly activeReorderEnvironmentIds: ReadonlySet<EnvironmentId>;
+} {
+  if (mask.length === 0) {
+    return {
+      pinReorderEnvironmentIds: EMPTY_ENVIRONMENT_IDS,
+      activeReorderEnvironmentIds: EMPTY_ENVIRONMENT_IDS,
+    };
+  }
+  const pinReorderEnvironmentIds = new Set<EnvironmentId>();
+  const activeReorderEnvironmentIds = new Set<EnvironmentId>();
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index];
+    if (item === undefined || mask[index] !== "1") continue;
+    if (item.pinned) {
+      pinReorderEnvironmentIds.add(item.thread.environmentId);
+    } else {
+      activeReorderEnvironmentIds.add(item.thread.environmentId);
+    }
+  }
+  return { pinReorderEnvironmentIds, activeReorderEnvironmentIds };
+}
 
 /**
  * The React Compiler drops unread dependencies, so pass the expired-grace version through
@@ -94,13 +170,13 @@ export function useThreadList(input: {
   readonly projectRefs: LayoutInput["projectRefs"];
   readonly searchQuery: string;
   /** Threads that match the search by content, keyed like `threadSearchMatchKey`. */
-  readonly searchMatches: ReadonlyMap<string, unknown>;
+  readonly searchMatches: ThreadListMessageMatches;
+  readonly projectTitleByKey?: LayoutInput["projectTitleByKey"];
+  readonly environmentLabelById?: LayoutInput["environmentLabelById"];
   readonly settlementEnvironmentIds: ReadonlySet<EnvironmentId>;
-  readonly snoozeEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly pinReorderEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly activeReorderEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly queuedThreadKeys: ReadonlySet<string>;
-  readonly projectFolders?: ThreadListProjectFolders | null;
   readonly settledLimit: number;
   readonly now: string;
   readonly pendingOrder: LayoutInput["pendingOrder"];
@@ -108,26 +184,20 @@ export function useThreadList(input: {
   readonly toggledGroupKeys?: ReadonlySet<string>;
   readonly workingShelfEnabled: boolean;
   readonly workingShelfExpanded: boolean;
+  readonly projectFolders?: ThreadListProjectFolders | null;
   readonly snoozedShelfExpanded: boolean;
   readonly settledShelfExpanded: boolean;
   readonly selectedThreadKey: string | null;
+  /** Builds only the first screen's rows, without move actions, until the first paint. */
   readonly deferSecondaryWork?: boolean;
 }) {
   // Rows hold resolved text, so two builds of an unchanged row compare equal; a language switch rebuilds them.
   const messages = useMessages();
-  const { threads, workingShelfEnabled, deferSecondaryWork = false } = input;
-  const unarchivedThreads = useMemo(
-    () => threads.filter((thread) => thread.archivedAt === null),
-    [threads],
-  );
+  const { threads, workingShelfEnabled, projectFolders = null, deferSecondaryWork = false } = input;
+  const activeReorderDisabled = workingShelfEnabled || projectFolders !== null;
   const layoutTime = useMemo(
-    () =>
-      threadListLayoutTime({
-        threads: unarchivedThreads,
-        now: input.now,
-        searchQuery: input.searchQuery,
-      }),
-    [unarchivedThreads, input.now, input.searchQuery],
+    () => threadListLayoutTime({ threads, now: input.now, searchQuery: input.searchQuery }),
+    [threads, input.now, input.searchQuery],
   );
   // A thread can stop working when the threads change, or when its exit grace expires.
   const inboxVersion = useSyncExternalStore(
@@ -135,68 +205,89 @@ export function useThreadList(input: {
     threadListInboxReturns.getSnapshot,
   );
   const inbox = useMemo(
-    () => observeInbox(workingShelfEnabled ? threads : null, inboxVersion),
-    [threads, workingShelfEnabled, inboxVersion],
+    () =>
+      observeInbox(workingShelfEnabled && projectFolders === null ? threads : null, inboxVersion),
+    [threads, workingShelfEnabled, projectFolders, inboxVersion],
   );
-  // Compute move availability per section in one pass; skip completely when reordering is disabled or before first paint.
-  const moveAvailability = useMemo(() => {
-    if (deferSecondaryWork) return EMPTY_MOVE_AVAILABILITY;
-    const includePinned = input.pinReorderEnvironmentIds.size > 0;
-    const includeActive = !workingShelfEnabled && input.activeReorderEnvironmentIds.size > 0;
-    if (!includePinned && !includeActive) return EMPTY_MOVE_AVAILABILITY;
-    const sections = getThreadListOrderedSections({
-      threads: unarchivedThreads,
-      includePinned,
-      includeActive,
-      pendingOrder: input.pendingOrder,
-      now: layoutTime,
-      settlementEnvironmentIds: input.settlementEnvironmentIds,
-      snoozeEnvironmentIds: input.snoozeEnvironmentIds,
-      queuedThreadKeys: input.queuedThreadKeys,
-    });
-    const pinnedAvailability =
-      includePinned && sections.pinned.length > 0
-        ? computeThreadMoveAvailability({
-            allThreads: unarchivedThreads,
+  // Section order does not depend on reorder permissions, so host readiness updates skip re-sorting.
+  const orderedReorderSections = useMemo(
+    () => ({
+      pinned: deferSecondaryWork
+        ? []
+        : getThreadListOrderedSection({
+            threads,
             section: "pinned",
             pendingOrder: input.pendingOrder,
-            reorderableEnvironmentIds: input.pinReorderEnvironmentIds,
-            ordered: sections.pinned,
-          })
-        : null;
-    const activeAvailability =
-      includeActive && sections.active.length > 0
-        ? computeThreadMoveAvailability({
-            allThreads: unarchivedThreads,
-            section: "active",
+            now: layoutTime,
+            queuedThreadKeys: input.queuedThreadKeys,
+          }),
+      active:
+        deferSecondaryWork || activeReorderDisabled
+          ? []
+          : getThreadListOrderedSection({
+              threads,
+              section: "active",
+              pendingOrder: input.pendingOrder,
+              now: layoutTime,
+              queuedThreadKeys: input.queuedThreadKeys,
+            }),
+    }),
+    [
+      threads,
+      input.pendingOrder,
+      layoutTime,
+      input.queuedThreadKeys,
+      activeReorderDisabled,
+      deferSecondaryWork,
+    ],
+  );
+  const pinnedReorderMask =
+    input.pendingOrder != null
+      ? ""
+      : reorderableSectionMask(orderedReorderSections.pinned, input.pinReorderEnvironmentIds);
+  const activeReorderMask =
+    input.pendingOrder != null || activeReorderDisabled
+      ? ""
+      : reorderableSectionMask(orderedReorderSections.active, input.activeReorderEnvironmentIds);
+  // Compute move availability per section; per-row planning is quadratic.
+  const moveAvailability = useMemo(() => {
+    const sectionAvailability = (
+      section: "pinned" | "active",
+      ordered: ReadonlyArray<LayoutInput["threads"][number]>,
+      reorderMask: string,
+    ) =>
+      ordered.length === 0
+        ? []
+        : computeThreadMoveAvailability({
+            allThreads: threads,
+            section,
             pendingOrder: input.pendingOrder,
-            reorderableEnvironmentIds: input.activeReorderEnvironmentIds,
-            ordered: sections.active,
-          })
-        : null;
-    if (pinnedAvailability === null && activeAvailability === null) return EMPTY_MOVE_AVAILABILITY;
-    if (pinnedAvailability === null) return activeAvailability!;
-    if (activeAvailability === null) return pinnedAvailability;
-    return new Map([...pinnedAvailability, ...activeAvailability]);
+            reorderableEnvironmentIds: reorderableEnvironmentIdsForMask(ordered, reorderMask),
+            ordered,
+          });
+    return new Map([
+      ...sectionAvailability("pinned", orderedReorderSections.pinned, pinnedReorderMask),
+      ...(activeReorderDisabled
+        ? []
+        : sectionAvailability("active", orderedReorderSections.active, activeReorderMask)),
+    ]);
   }, [
-    unarchivedThreads,
+    threads,
     input.pendingOrder,
-    input.pinReorderEnvironmentIds,
-    input.activeReorderEnvironmentIds,
-    layoutTime,
-    input.settlementEnvironmentIds,
-    input.snoozeEnvironmentIds,
-    input.queuedThreadKeys,
-    workingShelfEnabled,
-    deferSecondaryWork,
+    orderedReorderSections,
+    pinnedReorderMask,
+    activeReorderMask,
+    activeReorderDisabled,
   ]);
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const scopes = useMemo(
     () =>
-      olderSettledScopes({
-        environmentId: input.environmentId,
+      resolveOlderSettledScopes({
+        environmentIds:
+          input.environmentId === null
+            ? [...input.settlementEnvironmentIds]
+            : [input.environmentId],
         projectRefs: input.projectRefs,
-        settlementEnvironmentIds: input.settlementEnvironmentIds,
       }),
     [input.environmentId, input.projectRefs, input.settlementEnvironmentIds],
   );
@@ -206,98 +297,73 @@ export function useThreadList(input: {
     // A search lists only matches, so the shelf would page forever; loaded pages stay.
     visibleCount: input.searchQuery.trim().length === 0 ? input.settledLimit : 0,
   });
-  const { environments: olderShelfEnvironments, isListed, unloadedCount } = olderSettledShelf;
-  const {
-    pendingOrder,
-    environmentId,
-    projectRefs,
-    searchQuery,
-    searchMatches,
-    settlementEnvironmentIds,
-    snoozeEnvironmentIds,
-    queuedThreadKeys,
-    settledLimit,
-    workingShelfExpanded,
-    snoozedShelfExpanded,
-    settledShelfExpanded,
-    selectedThreadKey,
-    projectFolders: inputProjectFolders = null,
-  } = input;
-  const { returnedAt: inboxReturnAt, isWorking: inboxIsWorking } = inbox;
-  const layout = useMemo(() => {
-    let hasOlderSettled = false;
-    for (const entry of olderShelfEnvironments.values()) {
-      if (entry.older !== null) {
-        hasOlderSettled = true;
-        break;
-      }
-    }
-    let unloadedSettledCount = 0;
-    if (hasOlderSettled && scopes.length > 0) {
-      const scopeProjectsByEnvironment = new Map<EnvironmentId, ReadonlySet<ProjectId> | null>();
-      for (const scope of scopes) {
-        scopeProjectsByEnvironment.set(
-          scope.environmentId,
-          scope.projectIds === null ? null : new Set(scope.projectIds),
-        );
-      }
-      const inScopeThreads = unarchivedThreads.filter((thread) => {
-        if (!scopeProjectsByEnvironment.has(thread.environmentId)) return false;
-        const projectIds = scopeProjectsByEnvironment.get(thread.environmentId);
-        return projectIds === null || projectIds?.has(thread.projectId) === true;
-      });
-      unloadedSettledCount = unloadedCount(inScopeThreads);
-    }
-    const matchedThreadKeys =
-      searchMatches.size === 0 ? EMPTY_MATCHED_THREAD_KEYS : new Set(searchMatches.keys());
-    return buildThreadListItems({
-      pendingOrder,
-      threads: unarchivedThreads,
-      environmentId,
-      projectRefs,
-      searchQuery,
-      matchedThreadKeys,
-      settlementEnvironmentIds,
-      snoozeEnvironmentIds,
-      queuedThreadKeys,
-      settledLimit,
-      projectFolders: inputProjectFolders,
-      now: layoutTime,
+  const { isListed, unloadedCount } = olderSettledShelf;
+  const layout = useMemo(
+    () =>
+      buildThreadListItems({
+        pendingOrder: input.pendingOrder,
+        threads: threads.filter((thread) => thread.archivedAt === null),
+        environmentId: input.environmentId,
+        projectRefs: input.projectRefs,
+        searchQuery: input.searchQuery,
+        messageMatches: input.searchMatches,
+        ...(input.projectTitleByKey === undefined
+          ? {}
+          : { projectTitleByKey: input.projectTitleByKey }),
+        ...(input.environmentLabelById === undefined
+          ? {}
+          : { environmentLabelById: input.environmentLabelById }),
+        queuedThreadKeys: input.queuedThreadKeys,
+        settledLimit: input.settledLimit,
+        now: layoutTime,
+        workingShelfEnabled,
+        workingShelfExpanded: input.workingShelfExpanded,
+        projectFolders,
+        inboxReturnAt: inbox.returnedAt,
+        isWorking: inbox.isWorking,
+        snoozedShelfExpanded: input.snoozedShelfExpanded,
+        settledShelfExpanded: input.settledShelfExpanded,
+        selectedThreadKey: input.selectedThreadKey,
+        toggledGroupKeys: input.toggledGroupKeys,
+        isListedSettled: isListed,
+        unloadedSettledCount: unloadedCount(
+          threads.filter(
+            (thread) =>
+              thread.archivedAt === null &&
+              scopes.some(
+                (scope) =>
+                  scope.environmentId === thread.environmentId &&
+                  (scope.projectIds === null || scope.projectIds.includes(thread.projectId)),
+              ),
+          ),
+        ),
+      }),
+    [
+      input.pendingOrder,
+      threads,
+      input.environmentId,
+      input.projectRefs,
+      input.searchQuery,
+      input.searchMatches,
+      input.projectTitleByKey,
+      input.environmentLabelById,
+      input.queuedThreadKeys,
+      input.settledLimit,
+      layoutTime,
       workingShelfEnabled,
-      workingShelfExpanded,
-      inboxReturnAt,
-      isWorking: inboxIsWorking,
-      snoozedShelfExpanded,
-      settledShelfExpanded,
-      selectedThreadKey,
-      isListedSettled: isListed,
-      unloadedSettledCount,
-    });
-  }, [
-    pendingOrder,
-    unarchivedThreads,
-    environmentId,
-    projectRefs,
-    searchQuery,
-    searchMatches,
-    settlementEnvironmentIds,
-    snoozeEnvironmentIds,
-    queuedThreadKeys,
-    settledLimit,
-    layoutTime,
-    inputProjectFolders,
-    workingShelfEnabled,
-    workingShelfExpanded,
-    inboxReturnAt,
-    inboxIsWorking,
-    snoozedShelfExpanded,
-    settledShelfExpanded,
-    selectedThreadKey,
-    olderShelfEnvironments,
-    isListed,
-    unloadedCount,
-    scopes,
-  ]);
+      input.workingShelfExpanded,
+      projectFolders,
+      inbox.returnedAt,
+      inbox.isWorking,
+      input.snoozedShelfExpanded,
+      input.settledShelfExpanded,
+      input.selectedThreadKey,
+      input.toggledGroupKeys,
+      isListed,
+      unloadedCount,
+      scopes,
+    ],
+  );
   const olderSettledFailed = useOlderSettledShelfGrowth(
     olderSettledShelf,
     layout.listedSettledThreads,
@@ -310,7 +376,7 @@ export function useThreadList(input: {
         : new Set(
             input.projectRefs.map((ref) => scopedProjectKey(ref.environmentId, ref.projectId)),
           );
-    const searchQuery = input.searchQuery.trim().toLocaleLowerCase();
+    const searchQuery = foldSearchText(input.searchQuery.trim());
     return input.pendingTasks.filter(
       (pendingTask) =>
         (input.environmentId === null || pendingTask.environmentId === input.environmentId) &&
@@ -318,107 +384,60 @@ export function useThreadList(input: {
           scopedProjectKeys.has(
             scopedProjectKey(pendingTask.environmentId, pendingTask.projectId),
           )) &&
-        (searchQuery.length === 0 || pendingTask.title.toLocaleLowerCase().includes(searchQuery)),
+        (searchQuery.length === 0 || foldSearchText(pendingTask.title).includes(searchQuery)),
     );
   }, [input.projectRefs, input.searchQuery, input.pendingTasks, input.environmentId]);
-  // Keyed by the environments of the rows that could reorder, so another host cannot rebuild them.
-  const reorderRowEnvironments = useMemo(() => {
-    const pinned = new Set<EnvironmentId>();
-    const unpinned = new Set<EnvironmentId>();
-    for (const item of layout.items) {
-      if (item.snoozed) continue;
-      if (item.pinned) pinned.add(item.thread.environmentId);
-      else if (!workingShelfEnabled) unpinned.add(item.thread.environmentId);
-    }
-    return { pinned, unpinned };
-  }, [layout.items, workingShelfEnabled]);
-  const listedKey = (ids: ReadonlySet<EnvironmentId>, shown: ReadonlySet<EnvironmentId>) =>
-    JSON.stringify([...ids].filter((id) => shown.has(id)).sort());
-  const pinReorderEnvironmentIds = useEnvironmentIdSet(
-    listedKey(input.pinReorderEnvironmentIds, reorderRowEnvironments.pinned),
+  const visibleReorderMask = visibleReorderSupportMask(
+    layout.items,
+    input.pinReorderEnvironmentIds,
+    input.activeReorderEnvironmentIds,
+    activeReorderDisabled,
   );
-  const activeReorderEnvironmentIds = useEnvironmentIdSet(
-    listedKey(input.activeReorderEnvironmentIds, reorderRowEnvironments.unpinned),
-  );
-  // Rows read a missing entry as unmovable; keying by movable entries keeps rows when nothing moved.
-  const listedMoveAvailabilityKey = useMemo(
-    () =>
-      JSON.stringify(
-        [...moveAvailability]
-          .filter(
-            ([key, move]) =>
-              (move.canMoveUp || move.canMoveDown) &&
-              (input.environmentId === null || key.startsWith(`${input.environmentId}:`)),
-          )
-          .map(([key, move]) => [key, move.canMoveUp, move.canMoveDown]),
-      ),
-    [moveAvailability, input.environmentId],
-  );
-  const listedMoveAvailability = useMemo(
-    () =>
-      new Map(
-        (JSON.parse(listedMoveAvailabilityKey) as [string, boolean, boolean][]).map(
-          ([key, canMoveUp, canMoveDown]) => [key, { canMoveUp, canMoveDown }],
-        ),
-      ),
-    [listedMoveAvailabilityKey],
-  );
-  const items = useMemo(
-    () =>
-      buildThreadListRowItems({
-        items: layout.items,
-        pendingTasks,
-        workingCount: layout.workingCount,
-        workingShelfExpanded: input.workingShelfExpanded,
-        workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
-        snoozedCount: layout.snoozedCount,
-        snoozedShelfExpanded: input.snoozedShelfExpanded,
-        snoozedShelfHeaderIndex: layout.snoozedShelfHeaderIndex,
-        projectFolders: layout.projectFolders,
-        settledCount: layout.settledCount,
-        settledShelfExpanded: input.settledShelfExpanded,
-        settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
-        snoozeLabelNow: threadListMinute(input.now),
-        snoozeEnvironmentIds: input.snoozeEnvironmentIds,
-        pinReorderEnvironmentIds,
-        activeReorderEnvironmentIds,
-        workingShelfEnabled,
-        queuedThreadKeys: input.queuedThreadKeys,
-        moveAvailability: listedMoveAvailability,
-        shelfPreferencesLoading: !input.shelfPreferencesLoaded,
-        resolve: messages,
-        ...(deferSecondaryWork ? { maxItems: 20 } : {}),
-      }),
-    [
-      layout,
+  const items = useMemo(() => {
+    const visibleReorderEnvironmentIds = visibleReorderEnvironmentIdsForMask(
+      layout.items,
+      visibleReorderMask,
+    );
+    const rows = buildThreadListRowItems({
+      items: layout.items,
       pendingTasks,
-      input.workingShelfExpanded,
-      input.snoozedShelfExpanded,
-      input.settledShelfExpanded,
-      input.now,
-      input.snoozeEnvironmentIds,
-      pinReorderEnvironmentIds,
-      activeReorderEnvironmentIds,
-      workingShelfEnabled,
-      input.queuedThreadKeys,
-      listedMoveAvailability,
-      input.shelfPreferencesLoaded,
-      deferSecondaryWork,
-      messages,
-    ],
-  );
+      projectFolders: layout.projectFolders,
+      workingCount: layout.workingCount,
+      workingShelfExpanded: input.workingShelfExpanded,
+      workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
+      snoozedCount: layout.snoozedCount,
+      snoozedShelfExpanded: input.snoozedShelfExpanded,
+      snoozedShelfHeaderIndex: layout.snoozedShelfHeaderIndex,
+      settledCount: layout.settledCount,
+      settledShelfExpanded: input.settledShelfExpanded,
+      settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
+      snoozeLabelNow: threadListMinute(input.now),
+      pinReorderEnvironmentIds: visibleReorderEnvironmentIds.pinReorderEnvironmentIds,
+      activeReorderEnvironmentIds: visibleReorderEnvironmentIds.activeReorderEnvironmentIds,
+      workingShelfEnabled: activeReorderDisabled,
+      queuedThreadKeys: input.queuedThreadKeys,
+      moveAvailability,
+      shelfPreferencesLoading: !input.shelfPreferencesLoaded,
+      groupHeadings: layout.groupHeadings,
+      resolve: messages,
+    });
+    return deferSecondaryWork ? rows.slice(0, FIRST_PAINT_ROW_COUNT) : rows;
+  }, [
+    layout,
+    pendingTasks,
+    input.workingShelfExpanded,
+    input.snoozedShelfExpanded,
+    input.settledShelfExpanded,
+    input.now,
+    visibleReorderMask,
+    activeReorderDisabled,
+    input.queuedThreadKeys,
+    moveAvailability,
+    input.shelfPreferencesLoaded,
+    deferSecondaryWork,
+    messages,
+  ]);
   return { layout, items, contentOnlyThreadKeys, olderSettledShelf, olderSettledFailed };
-}
-
-/** The list's scope per environment: its projects there, or every project. */
-function olderSettledScopes(input: {
-  readonly environmentId: EnvironmentId | null;
-  readonly projectRefs: LayoutInput["projectRefs"];
-  readonly settlementEnvironmentIds: ReadonlySet<EnvironmentId>;
-}): ReadonlyArray<OlderSettledScope> {
-  const environmentIds =
-    input.environmentId === null ? [...input.settlementEnvironmentIds] : [input.environmentId];
-  return resolveOlderSettledScopes({ environmentIds, projectRefs: input.projectRefs });
 }
 
 const EMPTY_PROJECT_SCOPES: ReadonlyMap<string, HomeProjectScope> = new Map();

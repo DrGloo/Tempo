@@ -2,7 +2,8 @@ import { parsePullRequestAnchor } from "@drgloo/shared/pullRequestAnchor";
 import { resolveChangeRequestLinkTarget } from "@drgloo/client-runtime/change-request-links";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
 import type { EnvironmentProject } from "@drgloo/client-runtime/state/shell";
-import { EnvironmentId, ProjectId, type IssueRef } from "@drgloo/contracts";
+import { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import type { IssueRef } from "@drgloo/contracts/issue";
 
 /** The PullRequest route for a change request link from a project, or null for the browser. */
 export function nativePullRequestDestination(

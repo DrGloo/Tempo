@@ -1,5 +1,6 @@
 import type { EnvironmentProject } from "@drgloo/client-runtime/state/shell";
-import { EnvironmentId, ProjectId, type ServerSettings } from "@drgloo/contracts";
+import { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import { type ServerSettings } from "@drgloo/contracts/settings";
 import { resolveProjectScripts } from "@drgloo/shared/projectScripts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";

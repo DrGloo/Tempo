@@ -1,18 +1,17 @@
+import type { McpServerConfig } from "@drgloo/contracts/agentTools";
+import { AuthProvidersManageScope, AuthSettingsWriteScope } from "@drgloo/contracts/auth";
+import { ProjectId } from "@drgloo/contracts/baseSchemas";
 import {
-  AuthProvidersManageScope,
-  AuthSettingsWriteScope,
   DEFAULT_SERVER_SETTINGS,
-  ProjectId,
   requiredScopesForServerSettingsPatch,
   ServerSettings,
-  type McpServerConfig,
-} from "@drgloo/contracts";
-import * as Schema from "effect/Schema";
+} from "@drgloo/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import { applyThreadToolOverrides, withThreadToolOverride } from "./agentTools.ts";
 import { resolveProjectSettings } from "./projectSettings.ts";
 import { applyServerSettingsPatch } from "./serverSettings.ts";
+import * as Schema from "effect/Schema";
 
 const projectId = ProjectId.make("project-a");
 

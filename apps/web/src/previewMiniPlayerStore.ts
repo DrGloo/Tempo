@@ -1,5 +1,7 @@
 import { scopedThreadKey, scopeThreadRef } from "@drgloo/client-runtime/environment";
-import type { DevicePlatform, ScopedThreadRef, ThreadId } from "@drgloo/contracts";
+import type { ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { DevicePlatform } from "@drgloo/contracts/device";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
 import { create } from "zustand";
 
 export interface PreviewMiniPlayerPosition {

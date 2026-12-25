@@ -4,8 +4,6 @@ import {
   type ConnectionCatalogDocument as ConnectionCatalogDocumentType,
   EMPTY_CONNECTION_CATALOG_DOCUMENT,
   ORCHESTRATION_CACHE_SCHEMA_VERSION,
-  StoredOrchestrationShellSnapshot,
-  StoredOrchestrationThreadSnapshot,
   decodeOrDiscardOrchestrationCache,
   lastConnectedRoutesFromCatalog,
   putRemoteDpopTokenInCatalog,
@@ -20,9 +18,13 @@ import {
   replaceCatalogValue,
   Persistence,
   ThreadTriageOutboxStore,
+  decodeStoredShellRows,
+  makeServerConfigReuse,
   makeStoredShellSnapshotEncoder,
+  decodeStoredThreadSnapshot,
   makeStoredThreadSnapshotEncoder,
   makeThreadCacheWriteOrder,
+  storedThreadIsOlderThan,
 } from "@drgloo/client-runtime/platform";
 import { TokenStore } from "@drgloo/client-runtime/authorization";
 import { m } from "~/i18n/messages";
@@ -40,7 +42,9 @@ import {
   pullRequestRoutingPermissionFor,
 } from "@drgloo/client-runtime/connection";
 import { EnvironmentQueryStore } from "@drgloo/client-runtime/state/query-persistence";
-import { EnvironmentId, ServerConfig, ThreadId, VcsListRefsResult } from "@drgloo/contracts";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { VcsListRefsResult } from "@drgloo/contracts/git";
+import { ServerConfig } from "@drgloo/contracts/server";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -81,10 +85,6 @@ const THREAD_MAX_ROWS = 64;
 const THREAD_MAX_LENGTH = 64 * 1024 * 1024;
 const THREAD_MAX_AGE_MS = 30 * 24 * 60 * 60_000;
 const CATALOG_KEY = "document";
-const StoredShellSnapshot = StoredOrchestrationShellSnapshot;
-const StoredShellSnapshotJson = Schema.fromJsonString(StoredShellSnapshot);
-const StoredThreadSnapshot = StoredOrchestrationThreadSnapshot;
-const StoredThreadSnapshotJson = Schema.fromJsonString(StoredThreadSnapshot);
 const StoredServerConfig = Schema.Struct({
   schemaVersion: Schema.Literal(1),
   environmentId: EnvironmentId,
@@ -101,15 +101,27 @@ const StoredVcsRefsJson = Schema.fromJsonString(StoredVcsRefs);
 const isStoredQuery = Schema.is(
   Schema.Struct({ environmentId: Schema.String, payload: Schema.String, updatedAt: Schema.Number }),
 );
+/**
+ * A saved thread whose text is gzipped. `head` repeats the start of that text, up to the
+ * projection, so a save can compare cursors inside its transaction.
+ */
+const PackedThread = Schema.Struct({
+  head: Schema.String,
+  gzip: Schema.instanceOf(Uint8Array<ArrayBuffer>),
+});
+type PackedThread = typeof PackedThread.Type;
+const isPackedThread = Schema.is(PackedThread);
 const isQueryBatch = Schema.is(Schema.Struct({ rows: Schema.Number, bytes: Schema.Number }));
+// Rows saved before threads were packed.
 const isStoredThread = Schema.is(
   Schema.Struct({ payload: Schema.String, savedAt: Schema.Number, length: Schema.Number }),
 );
 const ConnectionCatalogDocumentJson = Schema.fromJsonString(ConnectionCatalogDocument);
 const decodeConnectionCatalogDocument = Schema.decodeUnknownEffect(ConnectionCatalogDocumentJson);
 const encodeConnectionCatalogDocument = Schema.encodeEffect(ConnectionCatalogDocumentJson);
-const decodeStoredShellSnapshot = Schema.decodeUnknownEffect(StoredShellSnapshotJson);
-const decodeStoredThreadSnapshot = Schema.decodeUnknownEffect(StoredThreadSnapshotJson);
+const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+const decodeStoredShellSnapshot = (raw: string) =>
+  decodeJson(raw).pipe(Effect.flatMap(decodeStoredShellRows));
 const decodeStoredServerConfig = Schema.decodeUnknownEffect(StoredServerConfigJson);
 const encodeStoredServerConfig = Schema.encodeEffect(StoredServerConfigJson);
 const decodeStoredVcsRefs = Schema.decodeUnknownEffect(StoredVcsRefsJson);
@@ -518,15 +530,18 @@ function saveQueryOnConnection(
 }
 
 // Every opened thread is cached, so keep only the most recently saved ones across environments.
+// `replaces` reads the stored row in the same transaction, so another tab cannot write between.
 function saveThreadOnConnection(
   database: IDBDatabase,
   key: string,
-  payload: string,
+  packed: PackedThread,
   savedAt: number,
+  replaces: (stored: unknown) => boolean = () => true,
 ) {
-  return Effect.callback<void, ConnectionTransientError>((resume) => {
+  return Effect.callback<boolean, ConnectionTransientError>((resume) => {
     try {
       const transaction = database.transaction(THREAD_STORE_NAME, "readwrite");
+      let wrote = false;
       transaction.addEventListener("abort", () => {
         resume(
           Effect.fail(
@@ -535,27 +550,36 @@ function saveThreadOnConnection(
         );
       });
       transaction.addEventListener("complete", () => {
-        resume(Effect.void);
+        resume(Effect.succeed(wrote));
       });
       const store = transaction.objectStore(THREAD_STORE_NAME);
-      store.put({ payload, savedAt, length: payload.length }, key);
-      const request = store.index(THREAD_SAVED_INDEX_NAME).openKeyCursor(null, "prev");
-      let kept = 0;
-      let totalLength = 0;
-      request.addEventListener("success", () => {
-        const cursor = request.result;
-        if (cursor === null) return;
-        const [rowSavedAt, rowLength] = cursor.key as [number, number];
-        kept += 1;
-        totalLength += rowLength;
-        if (
-          kept > THREAD_MAX_ROWS ||
-          (kept > 1 && totalLength > THREAD_MAX_LENGTH) ||
-          rowSavedAt < savedAt - THREAD_MAX_AGE_MS
-        ) {
-          store.delete(cursor.primaryKey);
-        }
-        cursor.continue();
+      const prune = () => {
+        const request = store.index(THREAD_SAVED_INDEX_NAME).openKeyCursor(null, "prev");
+        let kept = 0;
+        let totalLength = 0;
+        request.addEventListener("success", () => {
+          const cursor = request.result;
+          if (cursor === null) return;
+          const [rowSavedAt, rowLength] = cursor.key as [number, number];
+          kept += 1;
+          totalLength += rowLength;
+          if (
+            cursor.primaryKey !== key &&
+            (kept > THREAD_MAX_ROWS ||
+              (kept > 1 && totalLength > THREAD_MAX_LENGTH) ||
+              rowSavedAt < savedAt - THREAD_MAX_AGE_MS)
+          ) {
+            store.delete(cursor.primaryKey);
+          }
+          cursor.continue();
+        });
+      };
+      const read = store.get(key);
+      read.addEventListener("success", () => {
+        if (!replaces(read.result)) return;
+        store.put({ ...packed, savedAt, length: packed.head.length + packed.gzip.byteLength }, key);
+        wrote = true;
+        prune();
       });
     } catch (cause) {
       resume(Effect.fail(catalogError("write", cause)));
@@ -593,6 +617,30 @@ function removeDatabaseValuesInRange(
     removeDatabaseValuesInRangeOnConnection(opened, storeName, range),
   );
 }
+
+const unpackThread = (gzip: Uint8Array<ArrayBuffer>) =>
+  Effect.tryPromise({
+    try: () =>
+      new Response(new Blob([gzip]).stream().pipeThrough(new DecompressionStream("gzip"))).text(),
+    catch: (cause) => persistenceError("load-thread", cause),
+  });
+
+// In steps, because Chromium compresses a whole page in one main-thread task.
+const packThread = Effect.fn("web.connectionStorage.packThread")(function* (text: string) {
+  const { readable, writable } = new CompressionStream("gzip");
+  const writer = writable.getWriter();
+  const gzip = new Response(readable).arrayBuffer();
+  const bytes = new TextEncoder().encode(text);
+  for (let start = 0; start < bytes.length; start += 65_536) {
+    yield* Effect.promise(() => writer.write(bytes.subarray(start, start + 65_536)));
+    yield* yieldToBrowserTask;
+  }
+  yield* Effect.promise(() => writer.close());
+  return {
+    head: text.slice(0, text.indexOf('"projection":')),
+    gzip: new Uint8Array(yield* Effect.promise(() => gzip)),
+  };
+});
 
 function threadCacheKey(environmentId: EnvironmentId, threadId: ThreadId) {
   return `${environmentId}:${threadId}`;
@@ -894,10 +942,14 @@ export const layer = Layer.effectContext(
     const encodeStoredShellSnapshot = makeStoredShellSnapshotEncoder({
       yieldToHost: yieldToBrowserTask,
     });
-    const encodeStoredThreadSnapshot = makeStoredThreadSnapshotEncoder({
+    const encodeThreadText = makeStoredThreadSnapshotEncoder({
       format: "full",
       yieldToHost: yieldToBrowserTask,
     });
+    const encodeStoredThreadSnapshot = (stored: Parameters<typeof encodeThreadText>[0]) =>
+      encodeThreadText(stored).pipe(
+        Effect.flatMap((text) => Effect.transposeOption(Option.map(text, packThread))),
+      );
     const threadWriteOrder = makeThreadCacheWriteOrder();
 
     const targetStore = Persistence.ConnectionTargetStore.of({
@@ -1064,6 +1116,7 @@ export const layer = Layer.effectContext(
           ),
         })),
     });
+    const serverConfigReuse = makeServerConfigReuse();
     const cacheStore = Persistence.EnvironmentCacheStore.of({
       loadShell: Effect.fn("Persistence.EnvironmentCacheStore.loadShell")(function (environmentId) {
         return readDatabaseValue(database, SHELL_STORE_NAME, environmentId).pipe(
@@ -1114,12 +1167,14 @@ export const layer = Layer.effectContext(
               if (typeof raw !== "string") {
                 return Effect.succeedNone;
               }
-              return decodeStoredServerConfig(raw).pipe(
-                Effect.mapError((cause) => persistenceError("load-server-config", cause)),
-                Effect.map((stored) =>
-                  stored.environmentId === environmentId
-                    ? Option.some(stored.config)
-                    : Option.none(),
+              return serverConfigReuse.load(environmentId, raw, (text) =>
+                decodeStoredServerConfig(text).pipe(
+                  Effect.mapError((cause) => persistenceError("load-server-config", cause)),
+                  Effect.map((stored) =>
+                    stored.environmentId === environmentId
+                      ? Option.some(stored.config)
+                      : Option.none(),
+                  ),
                 ),
               );
             }),
@@ -1139,6 +1194,7 @@ export const layer = Layer.effectContext(
             config,
           }).pipe(Effect.mapError((cause) => persistenceError("save-server-config", cause)));
           yield* writeDatabaseValue(database, SERVER_CONFIG_STORE_NAME, environmentId, encoded);
+          serverConfigReuse.forget(environmentId);
         },
         Effect.mapError((cause) =>
           cause._tag === "ConnectionPersistenceError"
@@ -1154,11 +1210,13 @@ export const layer = Layer.effectContext(
             threadCacheKey(environmentId, threadId),
           ).pipe(
             Effect.flatMap((row) => {
-              if (!isStoredThread(row)) {
+              const isPacked = isPackedThread(row);
+              if (!isPacked && !isStoredThread(row)) {
                 return Effect.succeedNone;
               }
               return decodeOrDiscardOrchestrationCache(
-                decodeStoredThreadSnapshot(row.payload).pipe(
+                (isPacked ? unpackThread(row.gzip) : Effect.succeed(row.payload)).pipe(
+                  Effect.flatMap(decodeStoredThreadSnapshot),
                   Effect.mapError((cause) => persistenceError("load-thread", cause)),
                   Effect.map((stored) =>
                     stored.environmentId === environmentId && stored.threadId === threadId
@@ -1192,16 +1250,52 @@ export const layer = Layer.effectContext(
               // An older copy of a thread now too large to keep would paint stale on reopen.
               yield* Option.match(encoded, {
                 onNone: () => removeDatabaseValue(database, THREAD_STORE_NAME, key),
-                onSome: (payload) =>
+                onSome: (packed) =>
                   Clock.currentTimeMillis.pipe(
                     Effect.flatMap((now) =>
                       withDatabase(database, (opened) =>
-                        saveThreadOnConnection(opened, key, payload, now),
+                        saveThreadOnConnection(opened, key, packed, now),
                       ),
                     ),
                   ),
               });
             }),
+          );
+        },
+        Effect.mapError((cause) =>
+          cause._tag === "ConnectionPersistenceError"
+            ? cause
+            : persistenceError("save-thread", cause),
+        ),
+      ),
+      saveThreadIfNewer: Effect.fn("storage.saveThreadIfNewer")(
+        function* (environmentId, snapshot, wanted) {
+          if (!wanted()) return false;
+          const threadId = snapshot.projection.thread.id;
+          const encoded = yield* encodeStoredThreadSnapshot({
+            environmentId,
+            threadId,
+            snapshot,
+          }).pipe(Effect.mapError((cause) => persistenceError("save-thread", cause)));
+          if (Option.isNone(encoded)) return false;
+          const now = yield* Clock.currentTimeMillis;
+          return yield* withDatabase(database, (opened) =>
+            saveThreadOnConnection(
+              opened,
+              threadCacheKey(environmentId, threadId),
+              encoded.value,
+              now,
+              (stored) =>
+                wanted() &&
+                storedThreadIsOlderThan(
+                  isPackedThread(stored)
+                    ? stored.head
+                    : isStoredThread(stored)
+                      ? stored.payload
+                      : stored,
+                  snapshot,
+                ),
+            ),
           );
         },
         Effect.mapError((cause) =>
@@ -1289,6 +1383,7 @@ export const layer = Layer.effectContext(
       ),
       clear: Effect.fn("Persistence.EnvironmentCacheStore.clear")(function (environmentId) {
         threadWriteOrder.clearEnvironment(environmentId);
+        serverConfigReuse.forget(environmentId);
         return Effect.all(
           [
             Effect.promise(() => projectFaviconCache.clearEnvironment(environmentId)),

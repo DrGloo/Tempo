@@ -2,7 +2,10 @@ import type { PullRequestAgentTask } from "@drgloo/client-runtime/pull-request-a
 import { m } from "../../i18n/messages";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
 import type { MenuAction } from "@react-native-menu/menu";
-import type { PullRequestDetail, PullRequestLinkedThreadsResult } from "@drgloo/contracts";
+import type {
+  PullRequestDetail,
+  PullRequestLinkedThreadsResult,
+} from "@drgloo/contracts/pullRequest";
 import { msg } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";

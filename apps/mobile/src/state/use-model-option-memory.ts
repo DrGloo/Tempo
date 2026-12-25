@@ -1,4 +1,4 @@
-import type { ProviderOptionSelection } from "@drgloo/contracts";
+import type { ProviderOptionSelection } from "@drgloo/contracts/model";
 import { appAtomRegistry } from "./atom-registry";
 import {
   modelOptionMemoryAtom,

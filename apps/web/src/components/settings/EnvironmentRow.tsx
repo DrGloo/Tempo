@@ -4,7 +4,8 @@ import {
   connectionRouteLabelText,
   connectionRoutes,
 } from "@drgloo/client-runtime/connection";
-import type { DesktopSshEnvironmentTarget, EnvironmentMachineKind } from "@drgloo/contracts";
+import type { EnvironmentMachineKind } from "@drgloo/contracts/environment";
+import type { DesktopSshEnvironmentTarget } from "@drgloo/contracts/ipc";
 import { m } from "~/i18n/messages";
 import * as Option from "effect/Option";
 import { msg } from "gt-react";

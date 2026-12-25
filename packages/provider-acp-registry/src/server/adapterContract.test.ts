@@ -1,4 +1,4 @@
-import { ProviderInstanceId } from "@drgloo/contracts";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import { makeAcpContractDriver } from "@drgloo/provider-acp/testing";
 import * as AdapterContract from "@drgloo/provider-testing/adapterContract";
 import { resolveSelfInvocation } from "@drgloo/shared/nodeRuntime";

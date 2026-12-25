@@ -1,10 +1,10 @@
 import type {
   GitRunStackedActionResult,
   GitStackedAction,
-  PullRequestChangeBreakdown,
-  ReviewDiffPreviewSource,
   VcsStatusResult,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/git";
+import type { PullRequestChangeBreakdown } from "@drgloo/contracts/pullRequest";
+import type { ReviewDiffPreviewSource } from "@drgloo/contracts/review";
 import { summarizeChangedFiles } from "@drgloo/shared/changedFileKind";
 import { m } from "~/i18n/messages";
 import { isTemporaryWorktreeBranch } from "@drgloo/shared/git";
@@ -136,21 +136,10 @@ export function buildMenuItems(
   const hasOpenPr = gitStatus.pr?.state === "open";
   const isBehind = gitStatus.behindCount > 0;
   const hasDefaultBranchDelta = (gitStatus.aheadOfDefaultCount ?? gitStatus.aheadCount) > 0;
-  const canPushWithoutUpstream = hasPrimaryRemote && !gitStatus.hasUpstream;
   const canCommit = !isBusy && hasChanges;
-  const canPush =
-    !isBusy &&
-    hasBranch &&
-    !isBehind &&
-    gitStatus.aheadCount > 0 &&
-    (gitStatus.hasUpstream || canPushWithoutUpstream);
+  const canPush = !isBusy && hasBranch && !isBehind && gitStatus.aheadCount > 0 && hasPrimaryRemote;
   const canCreatePr =
-    !isBusy &&
-    hasBranch &&
-    !hasOpenPr &&
-    hasDefaultBranchDelta &&
-    !isBehind &&
-    (gitStatus.hasUpstream || canPushWithoutUpstream);
+    !isBusy && hasBranch && !hasOpenPr && hasDefaultBranchDelta && !isBehind && hasPrimaryRemote;
 
   const commitItem: GitActionMenuItem = {
     id: "commit",
@@ -234,7 +223,7 @@ export function getMenuActionDisabledReason(
     if (isBehind) {
       return resolve(msg("Branch is behind upstream. Pull/rebase before pushing."));
     }
-    if (!gitStatus.hasUpstream && !hasPrimaryRemote) {
+    if (!hasPrimaryRemote) {
       return resolve(msg('Add an "origin" remote before pushing.'));
     }
     if (!isAhead) {
@@ -251,7 +240,7 @@ export function getMenuActionDisabledReason(
       ),
     );
   }
-  if (!gitStatus.hasUpstream && !hasPrimaryRemote) {
+  if (!hasPrimaryRemote) {
     return resolve(
       msg(
         'Add an "origin" remote before creating a {term, select, mr {merge request} cr {change request} other {pull request}}.',
@@ -345,7 +334,7 @@ export function resolveQuickAction(
   }
 
   if (hasChanges) {
-    if (isBehind || (!gitStatus.hasUpstream && !hasPrimaryRemote)) {
+    if (isBehind || !hasPrimaryRemote) {
       return {
         label: resolve(msg("Commit", { $context: "verb, git action" })),
         disabled: false,
@@ -373,13 +362,15 @@ export function resolveQuickAction(
     };
   }
 
+  const openPublishAction = (): GitQuickAction => ({
+    label: resolve(msg("Publish repository")),
+    disabled: false,
+    kind: "open_publish",
+  });
+
   if (!gitStatus.hasUpstream) {
     if (!hasPrimaryRemote) {
-      return {
-        label: resolve(msg("Publish repository")),
-        disabled: false,
-        kind: "open_publish",
-      };
+      return openPublishAction();
     }
     if (!isAhead) {
       if (hasOpenPr) {
@@ -435,6 +426,9 @@ export function resolveQuickAction(
   }
 
   if (isAhead) {
+    if (!hasPrimaryRemote) {
+      return openPublishAction();
+    }
     if (hasOpenPr || isDefaultRef) {
       return {
         label: resolve(msg("Push", { $context: "verb, git action" })),
@@ -465,6 +459,9 @@ export function resolveQuickAction(
   }
 
   if (hasDefaultBranchDelta && !isDefaultRef) {
+    if (!hasPrimaryRemote) {
+      return openPublishAction();
+    }
     return {
       label: resolve(
         msg("Create {term, select, mr {MR} cr {change request} other {PR}}", {

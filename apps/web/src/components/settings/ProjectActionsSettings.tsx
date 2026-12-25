@@ -2,8 +2,9 @@ import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 
 import { useScopedSettingsWriteAllowed } from "./useScopedSettings";
 import { scopedSettingsTargetMember } from "./scopedSettings";
-import { AuthSettingsWriteScope } from "@drgloo/contracts";
-import { EnvironmentId, type TempoProjectFileScript } from "@drgloo/contracts";
+import { AuthSettingsWriteScope } from "@drgloo/contracts/auth";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { TempoProjectFileScript } from "@drgloo/contracts/tempoProjectFile";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

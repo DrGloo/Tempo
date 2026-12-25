@@ -3,7 +3,8 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import { parse as parseYaml } from "yaml";
-import { IssueTrackerKind, TrimmedNonEmptyString, type IssueTemplate } from "@drgloo/contracts";
+import { TrimmedNonEmptyString } from "@drgloo/contracts/baseSchemas";
+import { IssueTrackerKind, type IssueTemplate } from "@drgloo/contracts/issue";
 import { IssueTrackerError } from "@drgloo/source-control-core/server/IssueTracker";
 
 import type * as Issues from "./issues.graphql.ts";

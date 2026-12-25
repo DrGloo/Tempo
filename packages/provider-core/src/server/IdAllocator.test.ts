@@ -1,12 +1,12 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { assert, it as effectIt } from "@effect/vitest";
-import { CommandId, ProviderDriverKind, ProviderSessionId, ThreadId } from "@drgloo/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
-import { describe, expect, it } from "vite-plus/test";
-
 import * as IdAllocator from "./IdAllocator.ts";
+import { assert, it, it as effectIt } from "@effect/vitest";
+import { CommandId, ProviderSessionId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
+import { describe, expect } from "vite-plus/test";
 import { derive } from "./IdAllocator.ts";
 
 const driver = ProviderDriverKind.make("pi");

@@ -1,4 +1,4 @@
-import type { ProviderAuthResponse } from "@drgloo/contracts";
+import type { ProviderAuthResponse } from "@drgloo/contracts/providerSetup";
 import { useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import { GhosttyTerminalSurface } from "@drgloo/terminal-ghostty/surface";
@@ -75,7 +75,7 @@ export default function ProviderAuthTerminal({
         className="relative h-64 overflow-hidden rounded-md border border-border"
       />
       {error ? (
-        <p role="alert" className="text-destructive">
+        <p role="alert" className="mt-2 text-xs text-destructive">
           {error}
         </p>
       ) : null}

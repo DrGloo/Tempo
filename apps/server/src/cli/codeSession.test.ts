@@ -1,4 +1,4 @@
-import type { OrchestrationV2UserInputQuestion } from "@drgloo/contracts";
+import { type OrchestrationV2UserInputQuestion } from "@drgloo/contracts/orchestrationV2";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
 

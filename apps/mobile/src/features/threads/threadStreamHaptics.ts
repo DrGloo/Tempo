@@ -1,7 +1,7 @@
 import { parseThreadKey, threadKey } from "@drgloo/client-runtime/state/entities";
 import type { EnvironmentThread } from "@drgloo/client-runtime/state/shell";
-import type { ScopedThreadRef } from "@drgloo/contracts";
-import { Atom } from "effect/reactivity";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
+import * as Atom from "effect/reactivity/Atom";
 import * as Haptics from "expo-haptics";
 
 import { environmentThreadDetails } from "../../state/threads";

@@ -1,4 +1,4 @@
-import { UsageProviderKind } from "@drgloo/contracts";
+import { UsageProviderKind } from "@drgloo/contracts/usage";
 import * as Schema from "effect/Schema";
 
 import { getLocalStorageItem, setLocalStorageItem } from "../../hooks/useLocalStorage";

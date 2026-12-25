@@ -1,13 +1,13 @@
+import { EnvironmentAuthorizationError } from "@drgloo/contracts/auth";
+import { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import {
   DEFAULT_SERVER_SETTINGS,
-  EnvironmentAuthorizationError,
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
   type ServerSettings,
   type ServerSettingsPatch,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/settings";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { scopedIdleCompaction } from "@drgloo/client-runtime/provider-advanced";
 import { applyServerSettingsPatch } from "@drgloo/shared/serverSettings";
 import * as Cause from "effect/Cause";
 import { resolveWorktreeCleanup } from "@drgloo/shared/projectSettings";
@@ -32,7 +32,6 @@ import {
   planProjectOverridesClear,
   planScopedSettingsClear,
   planScopedSettingsPatch,
-  scopedIdleCompaction,
   resolveScopedSettingsTargets,
   scopedSettingsAreMixed,
   scopedSettingsSource,
@@ -165,6 +164,20 @@ describe("scoped settings targets", () => {
       serverWrites: [],
       unavailableReason: "Connect Offline to save this setting.",
     });
+  });
+
+  it("reports config pending only until a selected environment has its first config", () => {
+    const pending = (target: Parameters<typeof selectScopedSettingsEnvironments>[1][number]) =>
+      selectScopedSettingsEnvironments(
+        resolveSettingsScope({ machine: target.environmentId }, [], [target]),
+        [target],
+        null,
+      ).configPending;
+    expect(pending(loading)).toBe(true);
+    expect(pending({ ...offline, connection: { phase: "connecting" } })).toBe(true);
+    expect(pending({ ...loading, connection: { phase: "reconnecting" } })).toBe(false);
+    expect(pending(offline)).toBe(false);
+    expect(selectScopedSettingsEnvironments(all, environments, null).configPending).toBe(false);
   });
 
   it("resolves each member's effective settings and source at project scope", () => {

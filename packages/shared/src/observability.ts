@@ -10,7 +10,8 @@ import * as References from "effect/References";
 import * as Result from "effect/Result";
 import * as Semaphore from "effect/Semaphore";
 import * as Tracer from "effect/Tracer";
-import type { OtlpResource, OtlpTracer } from "effect/observability";
+import * as OtlpResource from "effect/observability/OtlpResource";
+import * as OtlpTracer from "effect/observability/OtlpTracer";
 
 import { makeAsyncRotatingFileSink } from "./logging.ts";
 

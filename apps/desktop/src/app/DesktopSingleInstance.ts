@@ -3,6 +3,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 
 import { codexAuthDeliveryUrl, readCodexAuthHandoff } from "@drgloo/shared/codexAuthHandoff";
@@ -18,6 +19,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopUserData from "./DesktopUserData.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
+import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWebLinks from "./DesktopWebLinks.ts";
 
 /**
@@ -34,6 +36,7 @@ export class DesktopSingleInstance extends Context.Service<
       | ElectronWindow.ElectronWindow
       | DesktopWindow.DesktopWindow
       | DesktopWebLinks.DesktopWebLinks
+      | DesktopState.DesktopState
       | Scope.Scope
     >;
   }
@@ -77,12 +80,23 @@ export const make = Effect.gen(function* () {
   yield* electronApp.on("open-url", (event: { preventDefault: () => void }, url: string) => {
     if (handleOpenUrl(url)) event.preventDefault();
   });
+  // open-file can too, and configure can wait seconds for the rest of startup.
+  const pendingOpenFiles: Array<string> = [];
+  let handleOpenFile = (file: string): void => {
+    pendingOpenFiles.push(file);
+  };
+  yield* electronApp.on("open-file", (event: { preventDefault: () => void }, file: string) => {
+    if (!DesktopWebLinks.isWebPageFile(file)) return;
+    event.preventDefault();
+    handleOpenFile(file);
+  });
 
   return DesktopSingleInstance.of({
     configure: Effect.gen(function* () {
       const electronApp = yield* ElectronApp.ElectronApp;
       const electronWindow = yield* ElectronWindow.ElectronWindow;
       const webLinks = yield* DesktopWebLinks.DesktopWebLinks;
+      const { quitClosedWindows } = yield* DesktopState.DesktopState;
       const context = yield* Effect.context<
         ElectronWindow.ElectronWindow | DesktopWindow.DesktopWindow
       >();
@@ -152,12 +166,24 @@ export const make = Effect.gen(function* () {
         openWebLink(url) ||
         openAppLink(url);
       for (const url of pendingOpenUrls.splice(0)) handleOpenUrl(url);
-      yield* electronApp.on("open-file", (event: { preventDefault: () => void }, path: string) => {
-        if (!DesktopWebLinks.isWebPageFile(path)) return;
-        event.preventDefault();
-        void runPromise(webLinks.receive(NodeURL.pathToFileURL(path).href));
-      });
+      handleOpenFile = (file) => {
+        void runPromise(webLinks.receive(NodeURL.pathToFileURL(file).href));
+      };
+      for (const file of pendingOpenFiles.splice(0)) handleOpenFile(file);
+      let relaunchAfterQuit = false;
       handleSecondInstance = (argv) => {
+        // Quit has closed every window but still holds the lock, so this launch already quit.
+        // Electron starts it again once this process exits.
+        if (Ref.getUnsafe(quitClosedWindows)) {
+          if (relaunchAfterQuit) return;
+          relaunchAfterQuit = true;
+          void runPromise(
+            electronApp.relaunch({
+              args: argv?.slice(1) ?? [],
+            }),
+          );
+          return;
+        }
         if (
           argv?.some(
             (value) =>

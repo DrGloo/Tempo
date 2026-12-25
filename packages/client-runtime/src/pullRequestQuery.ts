@@ -1,4 +1,5 @@
-import type { PullRequestListFilters } from "@drgloo/contracts";
+import type { PullRequestListFilters } from "@drgloo/contracts/pullRequest";
+import { splitsSurrogatePair } from "@drgloo/shared/assistantCitations";
 
 const REVIEW_VALUES: Record<string, PullRequestListFilters["review"]> = {
   approved: "approved",
@@ -14,6 +15,16 @@ const CHECKS_VALUES: Record<string, PullRequestListFilters["checks"]> = {
   failure: "failing",
   failing: "failing",
 };
+// GitHub's own PR search qualifiers the list cannot apply: dropped, not read as namespaced
+// labels, so a pasted GitHub query keeps its results. `label:team:x` still reaches such labels.
+const IGNORED_QUALIFIERS = new Set(
+  `archived assignee base closed commenter comments created head in interactions involves
+  language linked mentions merged milestone no org project reactions repo review-involves
+  review-requested reviewed-by sort state team team-review-requested
+  team-review-requested-user updated user user-review-requested`
+    .trim()
+    .split(/\s+/),
+);
 
 // `\"` escapes a quote unless a space, comma or the end follows: then it closes after a literal `\`.
 const QUOTED = String.raw`"((?:[^"\\]|\\"(?![\s,]|$)|\\)*)"`;
@@ -24,6 +35,10 @@ const QUOTED_PHRASE = new RegExp(String.raw`^${QUOTED}$`);
 const MAX_QUALIFIER_VALUES = 10;
 const MAX_QUALIFIER_LENGTH = 200;
 const MAX_TEXT_LENGTH = 200;
+
+function boundedText(value: string, limit: number): string {
+  return value.slice(0, splitsSurrogatePair(value, limit) ? limit - 1 : limit).trim();
+}
 
 function qualifierValue(raw: string): string {
   return raw
@@ -43,10 +58,10 @@ function authorKey(login: string): string {
 }
 
 function boundedNames(names: ReadonlyArray<string>): string[] {
-  return names
-    .slice(0, MAX_QUALIFIER_VALUES)
-    .map((name) => name.slice(0, MAX_QUALIFIER_LENGTH).trim())
-    .filter((name) => name.length > 0);
+  return uniqueBy(
+    names.map((name) => boundedText(name, MAX_QUALIFIER_LENGTH)).filter((name) => name.length > 0),
+    labelKey,
+  ).slice(0, MAX_QUALIFIER_VALUES);
 }
 
 export function parsePullRequestQuery(raw: string): {
@@ -76,8 +91,9 @@ export function parsePullRequestQuery(raw: string): {
         continue;
       }
       case "author": {
-        if (negated) break;
-        const login = value.slice(0, MAX_QUALIFIER_LENGTH).trim();
+        if (negated) continue;
+        // `@me` stays as typed: without a known viewer it reaches GitHub, which reads it as you.
+        const login = boundedText(value.replace(/^@(?!me$)(?=[^\s@])/iu, ""), MAX_QUALIFIER_LENGTH);
         if (author === undefined) author = login;
         else if (author === null || authorKey(author) !== authorKey(login)) author = null;
         continue;
@@ -88,41 +104,38 @@ export function parsePullRequestQuery(raw: string): {
         continue;
       case "review": {
         const key = value.toLowerCase();
-        const decision =
-          !negated && Object.hasOwn(REVIEW_VALUES, key) ? REVIEW_VALUES[key] : undefined;
-        if (decision === undefined) break;
-        review = decision;
+        if (!Object.hasOwn(REVIEW_VALUES, key)) break;
+        // The list has no "not" for a scalar filter, so a negated one is dropped, not searched.
+        if (!negated) review = REVIEW_VALUES[key];
         continue;
       }
       case "status":
       case "checks": {
         const key = value.toLowerCase();
-        const state =
-          !negated && Object.hasOwn(CHECKS_VALUES, key) ? CHECKS_VALUES[key] : undefined;
-        if (state === undefined) break;
-        checks = state;
+        // GitHub's `status:pending` has no list filter; dropped like other GitHub-only qualifiers.
+        if (qualifierKey === "status" && key === "pending") continue;
+        if (!Object.hasOwn(CHECKS_VALUES, key)) break;
+        if (!negated) checks = CHECKS_VALUES[key];
         continue;
       }
-      // GitHub's own search qualifiers, not labels: the list sets scope and order itself.
+      // GitHub's own scope qualifier; only is:draft maps to a filter.
       case "is":
-      case "archived":
-      case "state":
-      case "repo":
-      case "org":
-      case "user":
-      case "sort":
+        if (value.toLowerCase() === "draft") draft = negated ? "hide" : "only";
         continue;
       case "":
         break;
       default:
+        if (IGNORED_QUALIFIERS.has(qualifierKey)) continue;
         // GitHub also scopes PR searches with `type:pr`; keep other `type:*` tokens as labels.
         if (!negated && qualifierKey === "type" && value.toLowerCase() === "pr") continue;
         if (!value.startsWith("/") && !/^[A-Za-z]:\\/.test(token)) {
           const namespace = `${qualifier?.[2] ?? ""}:`;
           const names = boundedNames(
-            splitQualifierList(qualifier?.[3] ?? "").map((name) =>
-              name.includes(":") ? name : `${namespace}${name}`,
-            ),
+            splitQualifierList(`${namespace}${qualifier?.[3] ?? ""}`)
+              .map((name, index) =>
+                index === 0 || name.includes(":") ? name : `${namespace}${name}`,
+              )
+              .filter((name, index) => index > 0 || name !== namespace),
           );
           if (names.length === 0) break;
           if (negated) excludedLabels.push(...names);
@@ -135,9 +148,11 @@ export function parsePullRequestQuery(raw: string): {
     if (words.length > 0) text.push(words);
   }
   return {
-    text: text.join(" ").slice(0, MAX_TEXT_LENGTH).trim(),
+    text: boundedText(text.join(" "), MAX_TEXT_LENGTH),
     filters: {
-      ...(labels.length === 0 ? {} : { labels: labels.slice(0, MAX_QUALIFIER_VALUES) }),
+      ...(labels.length === 0
+        ? {}
+        : { labels: uniqueBy(labels, labelGroupKey).slice(0, MAX_QUALIFIER_VALUES) }),
       ...(excludedLabels.length === 0
         ? {}
         : { excludedLabels: uniqueBy(excludedLabels, labelKey).slice(0, MAX_QUALIFIER_VALUES) }),
@@ -156,6 +171,8 @@ function uniqueBy<T>(values: ReadonlyArray<T>, key: (value: T) => string): T[] {
 }
 
 const labelKey = (name: string) => name.trim().toLowerCase();
+const labelGroupKey = (group: ReadonlyArray<string>) =>
+  JSON.stringify([...new Set(group.map(labelKey))].sort());
 
 /**
  * Typed qualifiers outrank the menu's values, but label groups from both apply together. Not
@@ -165,9 +182,7 @@ export function combinePullRequestFilters(
   menuFilters: PullRequestListFilters,
   typed: PullRequestListFilters,
 ): PullRequestListFilters {
-  const labels = uniqueBy([...(menuFilters.labels ?? []), ...(typed.labels ?? [])], (group) =>
-    JSON.stringify([...new Set(group.map(labelKey))].sort()),
-  );
+  const labels = uniqueBy([...(menuFilters.labels ?? []), ...(typed.labels ?? [])], labelGroupKey);
   const excludedLabels = uniqueBy(
     [...(menuFilters.excludedLabels ?? []), ...(typed.excludedLabels ?? [])],
     labelKey,

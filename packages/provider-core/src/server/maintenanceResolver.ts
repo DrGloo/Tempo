@@ -7,11 +7,8 @@ import type {
   ProviderMaintenanceCapabilities,
   ProviderMaintenanceCommandAction,
 } from "@drgloo/provider-core/server/maintenance";
-import {
-  ProviderDriverKind,
-  type ServerProvider,
-  type ServerProviderVersionAdvisory,
-} from "@drgloo/contracts";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
+import type { ServerProvider, ServerProviderVersionAdvisory } from "@drgloo/contracts/server";
 import { stripAppImageRuntimeEnv } from "@drgloo/shared/appImageRuntimeEnv";
 import { compareSemverVersions, satisfiesSemverRange } from "@drgloo/shared/semver";
 import * as HostProcess from "@drgloo/shared/HostProcess";

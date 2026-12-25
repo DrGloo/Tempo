@@ -1,11 +1,10 @@
+import { type EnvironmentId, type ProjectId } from "@drgloo/contracts/baseSchemas";
 import {
   EDIT_PREDICTION_MAX_HISTORY_ENTRIES,
   type EditPredictionHistoryEntry,
   type EditPredictionInput,
   type EditPredictionResult,
-  type EnvironmentId,
-  type ProjectId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/editPrediction";
 import { isSensitiveFilePath } from "@drgloo/shared/sensitiveFiles";
 import { runAtomCommand } from "@drgloo/client-runtime/state/runtime";
 import type {

@@ -10,27 +10,27 @@ import { makeManualOnlyProviderMaintenanceCapabilities } from "@drgloo/provider-
 import { fromRunner } from "@drgloo/provider-core/server/textGenerationOperations";
 import * as FeatureFlags from "@drgloo/shared/FeatureFlags";
 import * as SourceControlRateLimit from "@drgloo/source-control-core/server/SourceControlRateLimit";
+import { AuthEnvironmentScope } from "@drgloo/contracts/auth";
 import {
-  AuthEnvironmentScope,
   AuthSessionId,
-  CALM_HOST_PRESSURE,
   EventId,
   NodeId,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  ProviderDriverKind,
-  ProviderInstanceId,
   RunId,
   TurnItemId,
-  VcsProcessSpawnError,
   type EnvironmentId,
-  type ProjectEntry,
-  type PullRequestDiffResult,
+} from "@drgloo/contracts/baseSchemas";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@drgloo/contracts/environment";
+import type { VcsStatusLocalResult, VcsStatusRemoteResult } from "@drgloo/contracts/git";
+import type { ProjectEntry } from "@drgloo/contracts/project";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { PullRequestDiffResult } from "@drgloo/contracts/pullRequest";
+import {
+  CALM_HOST_PRESSURE,
   type ResourceMonitorSnapshotEvent,
-  type ReviewDiffPreviewResult,
-  type ServerProvider,
-  type VcsStatusLocalResult,
-  type VcsStatusRemoteResult,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/resourceTelemetry";
+import type { ReviewDiffPreviewResult } from "@drgloo/contracts/review";
+import type { ServerProvider } from "@drgloo/contracts/server";
+import { VcsProcessSpawnError } from "@drgloo/contracts/vcs";
 import * as Clock from "effect/Clock";
 import type * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

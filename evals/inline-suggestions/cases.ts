@@ -1,4 +1,4 @@
-import type { EditPredictionInput } from "@drgloo/contracts";
+import { type EditPredictionInput } from "@drgloo/contracts/editPrediction";
 
 export interface InlineSuggestionEvalCase {
   readonly id: string;

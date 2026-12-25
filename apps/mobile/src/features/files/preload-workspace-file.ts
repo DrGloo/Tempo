@@ -1,7 +1,7 @@
-import { AuthFilesystemReadScope } from "@drgloo/contracts";
+import { AuthFilesystemReadScope } from "@drgloo/contracts/auth";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { readEnvironmentScope } from "../../state/session";
 import { executeAtomQuery } from "@drgloo/client-runtime/state/runtime";
-import type { EnvironmentId } from "@drgloo/contracts";
 import {
   isWorkspaceBrowserPreviewPath,
   isWorkspaceImagePreviewPath,

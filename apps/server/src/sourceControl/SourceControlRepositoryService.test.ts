@@ -1,4 +1,9 @@
-import { SourceControlProviderKind } from "@drgloo/contracts";
+import { GitCommandError } from "@drgloo/contracts/git";
+import {
+  SourceControlProviderKind,
+  SourceControlProviderError,
+  type SourceControlCloneRepositoryInput,
+} from "@drgloo/contracts/sourceControl";
 import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -8,14 +13,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
-import { ChildProcessSpawner } from "effect/process";
-
-import {
-  GitCommandError,
-  SourceControlProviderError,
-  type SourceControlCloneProtocol,
-  type SourceControlCloneRepositoryInput,
-} from "@drgloo/contracts";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { type SourceControlCloneProtocol } from "@drgloo/contracts/sourceControl";
 
 import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";

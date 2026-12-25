@@ -1,10 +1,9 @@
+import type { SecretReference } from "@drgloo/contracts/secretReference";
+import { secretSettingsFields, type ServerSettings } from "@drgloo/contracts/settings";
 import {
   isSecretReference,
   secretReferencesInSettings,
-  secretSettingsFields,
-  type SecretReference,
-  type ServerSettings,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/settingsSecretValue";
 import type * as SecretResolver from "@drgloo/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 

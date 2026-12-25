@@ -1,13 +1,9 @@
-import {
-  AntigravitySettings,
-  ClaudeSettings,
-  CodexSettings,
-  isProviderDriverKind,
-  ProviderDriverKind,
-} from "@drgloo/contracts";
+import { isProviderDriverKind, ProviderDriverKind } from "@drgloo/contracts/providerInstance";
+import { AntigravitySettings, ClaudeSettings, CodexSettings } from "@drgloo/contracts/settings";
 import { acpRegistryClient } from "@drgloo/provider-acp-registry/client";
 import { makeProviderClientRegistry, type ProviderIcon } from "@drgloo/provider-core/client";
 import { modelShortName } from "@drgloo/provider-core/modelShortName";
+import { copilotClient } from "@drgloo/provider-copilot/client";
 import { cursorClient } from "@drgloo/provider-cursor/client";
 import { fxClient } from "@drgloo/provider-fx/client";
 import { grokClient } from "@drgloo/provider-grok/client";
@@ -46,6 +42,7 @@ export const providerClients = makeProviderClientRegistry([
   grokClient,
   fxClient,
   openCodeClient,
+  copilotClient,
   {
     driverKind: ProviderDriverKind.make("antigravity"),
     label: "Antigravity",

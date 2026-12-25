@@ -1,13 +1,9 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { RegistryContext } from "@effect/atom-react";
-import {
-  CALM_HOST_PRESSURE,
-  EnvironmentId,
-  ThreadId,
-  type HostPressure,
-  type ServerConfig,
-} from "@drgloo/contracts";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { CALM_HOST_PRESSURE, type HostPressure } from "@drgloo/contracts/resourceTelemetry";
+import { type ServerConfig } from "@drgloo/contracts/server";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 

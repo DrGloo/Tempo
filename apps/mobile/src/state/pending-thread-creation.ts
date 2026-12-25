@@ -4,7 +4,7 @@ import type { LocalThreadMessage } from "@drgloo/client-runtime/work-log/thread-
 
 import { threadKey } from "@drgloo/client-runtime/state/entities";
 import { asLaunchingThread } from "@drgloo/client-runtime/state/thread-inbox";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { m, type MessageResolver } from "../i18n/messages";
 import { deriveUnsentThreadTitle } from "../lib/projectThreadStartTurn";

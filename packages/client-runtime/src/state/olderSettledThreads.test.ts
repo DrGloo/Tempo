@@ -1,14 +1,12 @@
+import { EnvironmentId, ProjectId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import {
-  EnvironmentId,
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2GetShellSnapshotError,
-  ProjectId,
-  ThreadId,
   type OrchestrationV2OlderSettledThreadsPage,
   type OrchestrationV2SearchThreadsResult,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadShell,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/orchestrationV2";
 import { describe, expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -19,9 +17,10 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as TestClock from "effect/testing/TestClock";
-
 import {
   AVAILABLE_CONNECTION_STATE,
   PrimaryConnectionTarget,
@@ -33,10 +32,11 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type * as RpcSession from "../rpc/session.ts";
 import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "./shell.ts";
+import { applyShellStreamEvent, type ShellStreamEvent } from "./shellReducer.ts";
 import {
   createOlderSettledThreadAtoms,
-  isListedSettledThread,
   olderSettledCountKey,
+  isListedSettledThread,
   settledShelfFrontier,
   unloadedOlderSettledCount,
   wantedOlderSettledPages,
@@ -75,38 +75,6 @@ const row = (
     createdAt: DateTime.makeUnsafe((input.createdDay ?? 1) * DAY),
   }) as unknown as OrchestrationV2ThreadShell;
 
-describe("olderSettledCountKey", () => {
-  const key = (
-    threads: ReadonlyArray<OrchestrationV2ThreadShell>,
-    removedAt: ReadonlyMap<ThreadId, number> = new Map(),
-  ) => olderSettledCountKey(threads, older.beforeMs, removedAt);
-  const base = [row("kept-old", { settledDay: 10 }), row("open", { createdDay: 60 })];
-
-  it("changes on every event that can change the older count", () => {
-    const start = key(base);
-    // A removal, even of an id removed before (the map keeps its size).
-    expect(key(base, new Map([[ThreadId.make("x"), 4]]))).not.toBe(start);
-    expect(key(base, new Map([[ThreadId.make("x"), 9]]))).not.toBe(
-      key(base, new Map([[ThreadId.make("x"), 4]])),
-    );
-    // An omitted thread that arrives unsettled.
-    expect(key([...base, row("woken", { createdDay: 5 })])).not.toBe(start);
-    // A local row that turns older (a backdated auto-settle).
-    expect(key([base[0]!, row("open", { createdDay: 60, settledDay: 20 })])).not.toBe(start);
-    // An older row that moves to another project.
-    expect(key([{ ...base[0]!, projectId: ProjectId.make("project-b") }, base[1]!])).not.toBe(
-      start,
-    );
-  });
-
-  it("stays put for new threads and subagents", () => {
-    const start = key(base);
-    expect(key([...base, row("new", { createdDay: 70 })])).toBe(start);
-    expect(key([...base, row("new-settled", { createdDay: 70, settledDay: 71 })])).toBe(start);
-    expect(key([...base, row("child", { createdDay: 5, subagent: true })])).toBe(start);
-  });
-});
-
 describe("settled shelf listing", () => {
   const pages = (frontier: OlderSettledPages["frontier"]): OlderSettledPages => ({
     reads: [],
@@ -127,6 +95,12 @@ describe("settled shelf listing", () => {
     // All loaded, or a shell that keeps every settled thread: everything lists.
     expect(settledShelfFrontier([{ older, pages: pages(null) }])).toBeNull();
     expect(settledShelfFrontier([{ older: null, pages: pages(null) }])).toBeNull();
+  });
+
+  it("follows the server's id order on a settle-time tie", () => {
+    const frontier = { settledAt: at(30), threadId: ThreadId.make("m") };
+    expect(isListedSettledThread(row("a", { settledDay: 30 }), frontier)).toBe(true);
+    expect(isListedSettledThread(row("z", { settledDay: 30 }), frontier)).toBe(false);
   });
 
   it("holds back another environment's rows below an environment still loading", () => {
@@ -154,12 +128,6 @@ describe("settled shelf listing", () => {
     expect(frontier(strict, afterM)).toEqual(afterM.frontier);
     expect(frontier(afterM, strict)).toEqual(afterM.frontier);
     expect(frontier(afterM, afterK)).toEqual(afterK.frontier);
-  });
-
-  it("follows the server's id order on a settle-time tie", () => {
-    const frontier = { settledAt: at(30), threadId: ThreadId.make("m") };
-    expect(isListedSettledThread(row("a", { settledDay: 30 }), frontier)).toBe(true);
-    expect(isListedSettledThread(row("z", { settledDay: 30 }), frontier)).toBe(false);
   });
 });
 
@@ -385,53 +353,31 @@ const shellSnapshot = (input: {
     },
   } as unknown as OrchestrationV2ShellSnapshot);
 
+// A live shell over `threads`, cut at day 50 with the snapshot's count of 30.
+const liveSnapshot = (threads: ReadonlyArray<OrchestrationV2ThreadShell>, sequence = 3) =>
+  ({
+    schemaVersion: 1,
+    snapshotSequence: sequence,
+    projects: [],
+    threads,
+    archivedThreads: [],
+    olderSettled: { before, asOfSequence: 3, counts: [{ projectId: project, count: 30 }] },
+  }) as unknown as OrchestrationV2ShellSnapshot;
+
+const patched = (
+  threadId: string,
+  sequence: number,
+  patch: Record<string, unknown>,
+): ShellStreamEvent =>
+  ({
+    kind: "thread.patched",
+    sequence,
+    location: "active",
+    threadId: ThreadId.make(threadId),
+    patch,
+  }) as unknown as ShellStreamEvent;
+
 describe("createOlderSettledThreadAtoms", () => {
-  it.effect("keeps counts current: the snapshot's own, then one read after changes settle", () =>
-    Effect.gen(function* () {
-      const { replies, requests, atoms, registry, setShell, until } = yield* makeAtoms();
-      const olderAtom = atoms.olderSettledAtom(environmentId);
-      const count = (value: OlderSettled | null) => value?.counts.get(project);
-      registry.mount(olderAtom);
-
-      // A cached shell: its counts stand, read nothing.
-      setShell({ snapshot: shellSnapshot({ sequence: 5, asOfSequence: 3, count: 5 }) });
-      expect(count(registry.get(olderAtom))).toBe(5);
-      // This session's snapshot: its counts are current until something changes.
-      setShell({
-        snapshot: shellSnapshot({ sequence: 3, asOfSequence: 3, count: 5 }),
-        generation: 1,
-      });
-      expect(count(registry.get(olderAtom))).toBe(5);
-
-      // A removal can change the count: one read once changes stop for a moment.
-      yield* Queue.offer(
-        replies,
-        Effect.succeed({
-          snapshotSequence: 4,
-          threads: [],
-          counts: [{ projectId: project, count: 4 }],
-        }),
-      );
-      setShell({
-        snapshot: shellSnapshot({ sequence: 4, asOfSequence: 3, count: 5 }),
-        generation: 1,
-        removedAt: new Map([[ThreadId.make("gone"), 4]]),
-      });
-      expect(count(registry.get(olderAtom))).toBe(5);
-      yield* TestClock.adjust("500 millis");
-      expect(count(yield* until(olderAtom, (value) => count(value) === 4))).toBe(4);
-      expect(requests).toEqual([{ before: { settledAt: before }, limit: 0 }]);
-
-      // A new snapshot brings its own counts and drops the read.
-      setShell({
-        snapshot: shellSnapshot({ sequence: 9, asOfSequence: 9, count: 7 }),
-        generation: 2,
-      });
-      expect(count(registry.get(olderAtom))).toBe(7);
-      expect(requests).toHaveLength(1);
-    }),
-  );
-
   it.effect("reads pages in order until a short one, and retries a failed page", () =>
     Effect.gen(function* () {
       const { replies, requests, atoms, registry, setShell, until } = yield* makeAtoms();
@@ -470,10 +416,12 @@ describe("createOlderSettledThreadAtoms", () => {
       expect(done.status).toBe("ready");
       // The second page continues from the first page's last row.
       expect(requests).toEqual([
-        { before: { settledAt: before }, limit: 25 },
+        { before: { settledAt: before }, limit: 25, compactShell: true, compactIds: true },
         {
           before: { settledAt: DateTime.formatIso(full[24]!.settledAt!), threadId: full[24]!.id },
           limit: 25,
+          compactShell: true,
+          compactIds: true,
         },
       ]);
 
@@ -530,6 +478,80 @@ describe("createOlderSettledThreadAtoms", () => {
     }),
   );
 
+  it.effect("re-reads counts when a single-row patch moves a thread into the older set", () =>
+    Effect.gen(function* () {
+      const { atoms, registry, setShell, requests } = yield* makeAtoms();
+      let snapshot = liveSnapshot([
+        row("running", { createdDay: 60 }),
+        row("pre-cut", { createdDay: 10 }),
+      ]);
+      const patch = (threadId: string, sequence: number, fields: Record<string, unknown>) => {
+        snapshot = applyShellStreamEvent(snapshot, patched(threadId, sequence, fields));
+        setShell({ snapshot: Option.some(snapshot), generation: 1 });
+      };
+      setShell({ snapshot: Option.some(snapshot), generation: 1 });
+      const olderSettled = atoms.olderSettledAtom(environmentId);
+      registry.mount(olderSettled);
+      const fromSnapshot = registry.get(olderSettled);
+
+      patch("running", 4, { itemCount: 1 });
+      patch("pre-cut", 5, { itemCount: 1 });
+      yield* TestClock.adjust("500 millis");
+      expect(registry.get(olderSettled)).toBe(fromSnapshot);
+      expect(requests).toHaveLength(0);
+
+      patch("pre-cut", 6, { settledOverride: "settled", settledAt: DateTime.makeUnsafe(20 * DAY) });
+      yield* TestClock.adjust("500 millis");
+      expect(requests).toHaveLength(1);
+    }),
+  );
+
+  it.effect("keeps counts current: the snapshot's own, then one read after changes settle", () =>
+    Effect.gen(function* () {
+      const { replies, requests, atoms, registry, setShell, until } = yield* makeAtoms();
+      const olderAtom = atoms.olderSettledAtom(environmentId);
+      const count = (value: OlderSettled | null) => value?.counts.get(project);
+      registry.mount(olderAtom);
+
+      // A cached shell: its counts stand, read nothing.
+      setShell({ snapshot: shellSnapshot({ sequence: 5, asOfSequence: 3, count: 5 }) });
+      expect(count(registry.get(olderAtom))).toBe(5);
+      // This session's snapshot: its counts are current until something changes.
+      setShell({
+        snapshot: shellSnapshot({ sequence: 3, asOfSequence: 3, count: 5 }),
+        generation: 1,
+      });
+      expect(count(registry.get(olderAtom))).toBe(5);
+
+      // A removal can change the count: one read once changes stop for a moment.
+      yield* Queue.offer(
+        replies,
+        Effect.succeed({
+          snapshotSequence: 4,
+          threads: [],
+          counts: [{ projectId: project, count: 4 }],
+        }),
+      );
+      setShell({
+        snapshot: shellSnapshot({ sequence: 4, asOfSequence: 3, count: 5 }),
+        generation: 1,
+        removedAt: new Map([[ThreadId.make("gone"), 4]]),
+      });
+      expect(count(registry.get(olderAtom))).toBe(5);
+      yield* TestClock.adjust("500 millis");
+      expect(count(yield* until(olderAtom, (value) => count(value) === 4))).toBe(4);
+      expect(requests).toEqual([{ before: { settledAt: before }, limit: 0 }]);
+
+      // A new snapshot brings its own counts and drops the read.
+      setShell({
+        snapshot: shellSnapshot({ sequence: 9, asOfSequence: 9, count: 7 }),
+        generation: 2,
+      });
+      expect(count(registry.get(olderAtom))).toBe(7);
+      expect(requests).toHaveLength(1);
+    }),
+  );
+
   it.effect("growing reads only the next page, and collapsing stops the shelf's reads", () =>
     Effect.gen(function* () {
       const { replies, requestLog, atoms, registry, setShell, until } = yield* makeAtoms();
@@ -545,6 +567,8 @@ describe("createOlderSettledThreadAtoms", () => {
       expect((yield* Queue.take(requestLog)).input).toEqual({
         before: { settledAt: before },
         limit: 25,
+        compactShell: true,
+        compactIds: true,
       });
       yield* Queue.offer(
         replies,
@@ -560,6 +584,8 @@ describe("createOlderSettledThreadAtoms", () => {
       expect(second.input).toEqual({
         before: { settledAt: DateTime.formatIso(full[24]!.settledAt!), threadId: full[24]!.id },
         limit: 25,
+        compactShell: true,
+        compactIds: true,
       });
 
       // Collapsing stops the pending read: nothing is left to run again on a reconnect.
@@ -567,4 +593,36 @@ describe("createOlderSettledThreadAtoms", () => {
       yield* Deferred.await(second.stopped);
     }),
   );
+});
+
+describe("olderSettledCountKey", () => {
+  const key = (
+    threads: ReadonlyArray<OrchestrationV2ThreadShell>,
+    removedAt: ReadonlyMap<ThreadId, number> = new Map(),
+  ) => olderSettledCountKey(threads, older.beforeMs, removedAt);
+  const base = [row("kept-old", { settledDay: 10 }), row("open", { createdDay: 60 })];
+
+  it("changes on every event that can change the older count", () => {
+    const start = key(base);
+    // A removal, even of an id removed before (the map keeps its size).
+    expect(key(base, new Map([[ThreadId.make("x"), 4]]))).not.toBe(start);
+    expect(key(base, new Map([[ThreadId.make("x"), 9]]))).not.toBe(
+      key(base, new Map([[ThreadId.make("x"), 4]])),
+    );
+    // An omitted thread that arrives unsettled.
+    expect(key([...base, row("woken", { createdDay: 5 })])).not.toBe(start);
+    // A local row that turns older (a backdated auto-settle).
+    expect(key([base[0]!, row("open", { createdDay: 60, settledDay: 20 })])).not.toBe(start);
+    // An older row that moves to another project.
+    expect(key([{ ...base[0]!, projectId: ProjectId.make("project-b") }, base[1]!])).not.toBe(
+      start,
+    );
+  });
+
+  it("stays put for new threads and subagents", () => {
+    const start = key(base);
+    expect(key([...base, row("new", { createdDay: 70 })])).toBe(start);
+    expect(key([...base, row("new-settled", { createdDay: 70, settledDay: 71 })])).toBe(start);
+    expect(key([...base, row("child", { createdDay: 5, subagent: true })])).toBe(start);
+  });
 });

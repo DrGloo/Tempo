@@ -13,7 +13,8 @@ import {
   type PreviewStreamInput,
   type PreviewStreamSelectMenu,
 } from "@drgloo/client-runtime/preview/server-browser-stream";
-import type { EnvironmentId, PreviewStreamHostSetup } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { PreviewStreamHostSetup } from "@drgloo/contracts/preview";
 import {
   useEffectEvent,
   useImperativeHandle,

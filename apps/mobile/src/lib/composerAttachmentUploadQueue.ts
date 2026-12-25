@@ -1,4 +1,5 @@
-import { EnvironmentId, type ServerConfig } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ServerConfig } from "@drgloo/contracts/server";
 import { m } from "../i18n/messages";
 import { clampFileAttachmentUploadBytes } from "@drgloo/client-runtime/state/attachments";
 import type { AttachmentUploadStatus } from "@drgloo/client-runtime/state/attachment-uploads";

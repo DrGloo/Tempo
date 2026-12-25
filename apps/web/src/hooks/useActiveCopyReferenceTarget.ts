@@ -2,14 +2,12 @@ import { RegistryContext } from "@effect/atom-react";
 import { m } from "~/i18n/messages";
 const defaultMessage = m;
 import { scopeThreadRef } from "@drgloo/client-runtime/environment";
-import {
-  EnvironmentId,
-  type IssueTrackerKind,
-  ProjectId,
-  type ScopedThreadRef,
-  type ThreadPullRequestLink,
-} from "@drgloo/contracts";
-import { AsyncResult, type AtomRegistry } from "effect/reactivity";
+import { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
+import type { IssueTrackerKind } from "@drgloo/contracts/issue";
+import type { ThreadPullRequestLink } from "@drgloo/contracts/threadPullRequest";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { useMessages } from "gt-react";
 import { useContext } from "react";
 

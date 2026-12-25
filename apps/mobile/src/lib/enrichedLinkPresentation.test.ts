@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { ComposerContextId, EnvironmentId, ThreadId } from "@drgloo/contracts";
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { ComposerContextId } from "@drgloo/contracts/composerContext";
+import { ENRICHED_INLINE_FILE_LINK_REGEX, threadChipTargets } from "./enrichedLinkPresentation";
 import {
   enrichedLinkVariantPattern,
   buildEnrichedModelReferences,
@@ -8,8 +10,6 @@ import {
   enrichedTextLinkRegex,
   enrichedSkillLinkRegex,
   enrichedThreadLinkPresentation,
-  ENRICHED_INLINE_FILE_LINK_REGEX,
-  threadChipTargets,
 } from "./enrichedLinkPresentation";
 
 describe("Enriched link presentation", () => {

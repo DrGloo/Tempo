@@ -1,22 +1,20 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
+import { type ModelTier, type RoutingDecision } from "@drgloo/contracts/autoRouting";
 import {
   CommandId,
   EnvironmentId,
   MessageId,
-  type ModelTier,
-  type OrchestrationV2Command,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
-  type RoutingDecision,
-  type RuntimeMode,
-  type ServerProvider,
   ThreadId,
   TurnItemId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/baseSchemas";
+import { type OrchestrationV2Command } from "@drgloo/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { type RuntimeMode } from "@drgloo/contracts/providerPolicy";
+import { type ServerProvider } from "@drgloo/contracts/server";
 import type { ProviderInstance } from "@drgloo/provider-core/server/driver";
 import * as IdAllocator from "@drgloo/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@drgloo/provider-core/server/ProviderAdapter";

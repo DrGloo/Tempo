@@ -2,12 +2,12 @@ import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { useMessages } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import { settlePromise, squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
-import type { DesktopUpdateChannel } from "@drgloo/contracts";
+import type { DesktopUpdateChannel } from "@drgloo/contracts/ipc";
 import { acceptsTrackSwitchRelease, desktopUpdateChannelOf } from "@drgloo/shared/cliRelease";
 import { isMacPlatform } from "@drgloo/shared/keybindings";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { APP_VERSION } from "~/branding";
 import { isLocalEnvironmentDisabled } from "~/localEnvironment";

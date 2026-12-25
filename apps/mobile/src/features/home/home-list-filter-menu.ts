@@ -1,4 +1,5 @@
-import type { EnvironmentId, EnvironmentMachineKind } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@drgloo/contracts/environment";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 
@@ -48,6 +49,8 @@ export function buildHomeListFilterMenuItems(
     readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
     readonly onOpenPlayground: () => void;
     readonly onProjectChange: (projectKey: string | null) => void;
+    /** Present while rows can be selected. */
+    readonly onSelectThreads?: () => void;
   },
   resolve: MessageResolver = m,
 ): AppBarMenuItem[] {
@@ -91,6 +94,15 @@ export function buildHomeListFilterMenuItems(
           onPress: () => props.onProjectChange(project.key),
         })),
       ],
+    });
+  }
+
+  if (props.onSelectThreads) {
+    items.push({
+      id: "select-threads",
+      title: resolve(msg("Select threads")),
+      icon: "checkmark.circle",
+      onPress: props.onSelectThreads,
     });
   }
 

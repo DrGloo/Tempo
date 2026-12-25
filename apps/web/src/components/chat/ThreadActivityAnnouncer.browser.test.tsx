@@ -1,4 +1,4 @@
-import { MessageId, RunId } from "@drgloo/contracts";
+import { MessageId, RunId } from "@drgloo/contracts/baseSchemas";
 import { type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 

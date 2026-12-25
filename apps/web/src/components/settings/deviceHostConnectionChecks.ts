@@ -1,11 +1,11 @@
 import { translatableError, thrownErrorMessage } from "@drgloo/client-runtime/errors";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { m } from "~/i18n/messages";
 import {
   type DeviceHostSummary,
   type DevicePlatformAvailability,
-  type EnvironmentId,
   SshDeviceHostConfig,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/device";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 

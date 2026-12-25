@@ -1,6 +1,6 @@
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
-import type { ChatAttachment } from "@drgloo/contracts";
+import type { ChatAttachment } from "@drgloo/contracts/chatAttachment";
+import { type MFunctionType } from "gt-i18n/types";
 import { assistantCitationsToPlainText } from "@drgloo/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@drgloo/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@drgloo/shared/composerInlineTokens";

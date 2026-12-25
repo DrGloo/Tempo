@@ -1,6 +1,6 @@
-import type { ProjectScript } from "@drgloo/contracts";
+import type { ProjectScript } from "@drgloo/contracts/project";
 import { mFallback, msg } from "gt-i18n";
-import type { MessageResolver } from "./messageResolver.ts";
+import { type MessageResolver } from "./messageResolver.ts";
 
 /** @public */
 export function projectScriptMenuLabel(

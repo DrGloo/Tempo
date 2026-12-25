@@ -1,4 +1,4 @@
-import type { ResolvedKeybindingsConfig } from "@drgloo/contracts";
+import type { ResolvedKeybindingsConfig } from "@drgloo/contracts/keybindings";
 
 import { isTerminalCloseShortcut, type ShortcutEventLike } from "../keybindings";
 

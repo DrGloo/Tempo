@@ -1,22 +1,39 @@
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
+import * as composerDrafts from "./use-composer-drafts";
 import {
   acknowledgedThreadMessagesAtom,
   pruneCaughtUpAcknowledgedThreadMessages,
 } from "./acknowledged-thread-messages";
-import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import {
   CommandId,
-  ComposerContextId,
   EnvironmentId,
   MessageId,
   ProjectId,
-  ProviderInstanceId,
   ThreadId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/baseSchemas";
+import { ComposerContextId } from "@drgloo/contracts/composerContext";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import { describe, expect, it } from "@effect/vitest";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
-
 import type { PreparedTurnAttachments } from "../lib/attachmentUpload";
+import { scopedThreadKey } from "../lib/scopedEntities";
+import { appAtomRegistry } from "./atom-registry";
+import { pendingThreadCreationOutcomesAtom } from "./pending-thread-creation";
+import { clearThreadComposerError, threadComposerErrorsAtom } from "./thread-composer-error";
+import type { QueuedThreadMessage } from "./thread-outbox-model";
+import { startComposerDraftOperation } from "./composerDraftOperations";
+import { recoverFailedThreadDraft } from "./recover-failed-thread-draft";
+import { editingQueuedMessageIdsAtom } from "./use-thread-outbox";
+import {
+  completeQueuedMessageDelivery,
+  type DeliveryRetry,
+  prepareQueuedMessageAttachments,
+  recoverEditedCreationAfterDelivery,
+  removeAcknowledgedExistingThreadMessage,
+  restoreRejectedQueuedMessage,
+} from "./threadOutboxDelivery";
 
 const harness = vi.hoisted(() => ({
   canOperate: true,
@@ -151,25 +168,6 @@ vi.mock("./thread-outbox", async () => {
     threadOutboxRevision: (messageId: never) => manager.revisionOf(messageId),
   };
 });
-
-import * as Option from "effect/Option";
-import { scopedThreadKey } from "../lib/scopedEntities";
-import { appAtomRegistry } from "./atom-registry";
-import { pendingThreadCreationOutcomesAtom } from "./pending-thread-creation";
-import { clearThreadComposerError, threadComposerErrorsAtom } from "./thread-composer-error";
-import type { QueuedThreadMessage } from "./thread-outbox-model";
-import * as composerDrafts from "./use-composer-drafts";
-import { startComposerDraftOperation } from "./composerDraftOperations";
-import { recoverFailedThreadDraft } from "./recover-failed-thread-draft";
-import { editingQueuedMessageIdsAtom } from "./use-thread-outbox";
-import {
-  completeQueuedMessageDelivery,
-  type DeliveryRetry,
-  prepareQueuedMessageAttachments,
-  recoverEditedCreationAfterDelivery,
-  removeAcknowledgedExistingThreadMessage,
-  restoreRejectedQueuedMessage,
-} from "./threadOutboxDelivery";
 
 function queuedMessage(input: {
   readonly messageId: string;
@@ -984,6 +982,7 @@ describe("thread outbox recovery rollback", () => {
       expect(appAtomRegistry.get(threadComposerErrorsAtom)[threadKey]).toEqual({
         message: "rejected",
         messageId: message.messageId,
+        blockedByBackgroundWork: false,
       });
     }),
   );
@@ -1000,7 +999,11 @@ describe("thread outbox recovery rollback", () => {
         appAtomRegistry.get(threadComposerErrorsAtom)[
           `${message.environmentId}:${message.threadId}`
         ],
-      ).toEqual({ message: "rejected", messageId: message.messageId });
+      ).toEqual({
+        message: "rejected",
+        messageId: message.messageId,
+        blockedByBackgroundWork: false,
+      });
     }),
   );
 

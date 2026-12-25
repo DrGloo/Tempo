@@ -1,4 +1,4 @@
-import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@drgloo/contracts";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@drgloo/contracts/chatAttachment";
 import { m } from "~/i18n/messages";
 import { expandAssistantCitationsForProvider } from "@drgloo/shared/assistantCitations";
 import { msg } from "gt-react";

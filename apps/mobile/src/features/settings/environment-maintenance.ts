@@ -2,9 +2,9 @@ import {
   AuthEnvironmentMaintainScope,
   sessionGrantsScope,
   type AuthSessionState,
-  type ExecutionEnvironmentCapabilities,
-  type ServerProvider,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/auth";
+import type { ExecutionEnvironmentCapabilities } from "@drgloo/contracts/environment";
+import type { ServerProvider } from "@drgloo/contracts/server";
 import {
   CLI_RELEASES_PAGE_URL,
   cliReleaseChannelOf,

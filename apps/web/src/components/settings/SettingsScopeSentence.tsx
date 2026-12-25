@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import { resolveEnvironmentMachineKind } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { resolveEnvironmentMachineKind } from "@drgloo/contracts/server";
 import { fileDisplayName, foldSearchText } from "@drgloo/shared/path";
-import { useLocation } from "@tanstack/react-router";
 import { CheckIcon, ChevronDownIcon, FolderIcon, LayersIcon } from "lucide-react";
 import { Fragment, useState, type ReactNode } from "react";
 import { T, useGT, Var } from "gt-react";
@@ -40,7 +40,8 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "../ui/menu";
-import { useOptionalSettingsScope } from "./SettingsScopeContext";
+import { PickerRowContent } from "../ui/picker-row-content";
+import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { resolveSettingsScope, type SettingsScopeSearch } from "./settingsScope";
 import {
   ALL_CHECKOUTS_VALUE,
@@ -60,6 +61,8 @@ import {
   settingsScopeEnvironmentLabels,
   settingsScopeProjectMachines,
 } from "./settingsScopeAxis";
+import { useAccessEnvironment } from "./useAccessEnvironment";
+import { useRenderedSettingsPathname } from "./useRenderedSettingsPathname";
 
 export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
   "/settings/general",
@@ -68,7 +71,6 @@ export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
   "/settings/diffs",
   "/settings/snap-shot",
   "/settings/connections",
-  // Access picks its environment on the page itself.
   "/settings/access",
   "/settings/about",
   "/settings/open-source-licenses",
@@ -84,8 +86,9 @@ interface SettingsScopeMenuProps {
 
 export function SettingsScopeSentence() {
   const scope = useOptionalSettingsScope();
-  const pathname = useLocation({ select: (location) => location.pathname });
+  const pathname = useRenderedSettingsPathname();
   const { environments } = useEnvironments();
+  if (pathname === "/settings/access") return <AccessScopeSentence />;
   if (scope === null || SETTINGS_DEVICE_ONLY_PATHS.has(pathname)) return null;
   const props: SettingsScopeMenuProps = {
     value: scope.search,
@@ -159,6 +162,28 @@ export function SettingsScopeSentence() {
   );
 }
 
+/** Access has no projects, so a picked one is left alone and not shown. */
+function AccessScopeSentence() {
+  const { search, selectScope } = useSettingsScope();
+  const machine = search.machine === undefined ? null : EnvironmentId.make(search.machine);
+  const { candidates } = useAccessEnvironment(machine);
+  if (candidates.length < 2) return null;
+  return (
+    <p className="flex min-w-0 flex-wrap items-center gap-1.5 px-3 text-sm text-muted-foreground sm:px-4">
+      <span className="shrink-0">
+        <T>Showing access for</T>
+      </span>
+      <EnvironmentScopeMenu
+        value={{ machine: search.machine }}
+        groups={[]}
+        environments={candidates}
+        singleEnvironment={false}
+        onChange={(next) => selectScope({ ...search, machine: next.machine })}
+      />
+    </p>
+  );
+}
+
 interface ScopeOption {
   value: string;
   label: string;
@@ -193,15 +218,21 @@ function ScopeOptionLabel({
 }) {
   return (
     <>
-      {option.icon}
-      <span className="min-w-0 flex-1">
-        <span className="block truncate" dir={textDirection(option.label)}>
-          {option.label}
-        </span>
-        {option.secondary ? (
-          <span className="block truncate text-xs text-muted-foreground">{option.secondary}</span>
-        ) : null}
-      </span>
+      <PickerRowContent
+        icon={option.icon}
+        title={
+          <span className="truncate" dir={textDirection(option.label)}>
+            {option.label}
+          </span>
+        }
+        description={
+          option.secondary ? (
+            <span dir="ltr" className="truncate text-xs text-muted-foreground">
+              {option.secondary}
+            </span>
+          ) : null
+        }
+      />
       {option.offline ? (
         <span className="shrink-0 text-xs text-muted-foreground">
           <T>Offline</T>

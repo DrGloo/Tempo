@@ -14,13 +14,9 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
-import {
-  AuthAccessWriteScope,
-  type AuthMcpClientAccess,
-  type EnvironmentId,
-  type OrchestrationV2ProjectedTurnItem,
-  type ProjectId,
-} from "@drgloo/contracts";
+import { AuthAccessWriteScope, type AuthMcpClientAccess } from "@drgloo/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import type { OrchestrationV2ProjectedTurnItem } from "@drgloo/contracts/orchestrationV2";
 import * as Result from "effect/Result";
 import { T, msg, useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";

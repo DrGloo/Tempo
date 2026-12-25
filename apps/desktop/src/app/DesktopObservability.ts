@@ -1,4 +1,4 @@
-import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@drgloo/contracts";
+import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@drgloo/contracts/ipc";
 import { makeLocalFileTracer, makeTraceSink } from "@drgloo/shared/observability";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

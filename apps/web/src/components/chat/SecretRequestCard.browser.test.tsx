@@ -1,5 +1,5 @@
 import type { SecretRequestItem } from "@drgloo/client-runtime/secret-request";
-import { EnvironmentId, ThreadId, TurnItemId } from "@drgloo/contracts";
+import { EnvironmentId, ThreadId, TurnItemId } from "@drgloo/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";

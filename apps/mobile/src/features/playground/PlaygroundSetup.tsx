@@ -1,6 +1,8 @@
-import { supportsPlaygroundMode } from "@drgloo/contracts";
+import { supportsPlaygroundMode } from "@drgloo/contracts/playground";
 import { repositorySectionSummary } from "@drgloo/client-runtime/state/thread-repositories";
-import type { EnvironmentId, PlaygroundCommand, RuntimeMode } from "@drgloo/contracts";
+import { type EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { type PlaygroundCommand } from "@drgloo/contracts/playground";
+import { type RuntimeMode } from "@drgloo/contracts/providerPolicy";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

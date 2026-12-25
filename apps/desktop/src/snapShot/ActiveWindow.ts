@@ -2,11 +2,11 @@ import * as NodeChildProcess from "node:child_process";
 
 import * as Schema from "effect/Schema";
 
+import { JXA_STDIN_ARGS, sendJxaScript } from "../electron/MacJxa.ts";
 import { loadWindowsForegroundApi } from "../electron/WindowsForeground.ts";
+import macLookupScript from "./activeWindow.jxa.js?raw";
 
-/** id is CGWindowNumber on macOS or HWND on Windows, matching the capture backend. */
-export type ActiveWindow = {
-  readonly platform: "macos" | "windows";
+type WindowFrame = {
   readonly id: number;
   readonly title: string;
   readonly bounds: {
@@ -15,12 +15,19 @@ export type ActiveWindow = {
     readonly width: number;
     readonly height: number;
   };
+};
+
+/** id is CGWindowNumber on macOS or HWND on Windows, matching the capture backend. */
+export type ActiveWindow = WindowFrame & {
+  readonly platform: "macos" | "windows";
   readonly owner: {
     readonly name: string;
     readonly processId: number;
     readonly path: string;
     readonly bundleId?: string;
   };
+  /** The same app's other visible macOS windows below this one, front to back. */
+  readonly behind?: ReadonlyArray<WindowFrame>;
 };
 
 const MAC_LOOKUP_TIMEOUT_MS = 5_000;
@@ -60,63 +67,18 @@ const decodeMacActiveWindowLookup = Schema.decodeUnknownSync(
   Schema.fromJsonString(MacActiveWindowLookup),
 );
 
-const MAC_LOOKUP_SCRIPT = `
-ObjC.import("CoreGraphics");
-ObjC.import("AppKit");
-function run() {
-  const app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
-  if (app.isNil()) return "";
-  const pid = app.processIdentifier;
-  const appName = String(app.localizedName.js || "");
-  let ownerName = appName;
-  const list = $.CGWindowListCopyWindowInfo(
-    $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements,
-    $.kCGNullWindowID,
-  );
-  $.CFMakeCollectable(list);
-  const count = $.CFArrayGetCount(list);
-  const windows = [];
-  for (let i = 0; i < count; i++) {
-    const w = ObjC.castRefToObject($.CFArrayGetValueAtIndex(list, i));
-    if (w.objectForKey("kCGWindowLayer").js !== 0) continue;
-    const windowPid = w.objectForKey("kCGWindowOwnerPID").js;
-    const windowOwnerName = String(ObjC.unwrap(w.objectForKey("kCGWindowOwnerName")) || "");
-    // Nested apps such as Device Hub can be frontmost while NSWorkspace reports PID -1.
-    if (pid > 0 ? windowPid !== pid : !appName || windowOwnerName !== appName) continue;
-    if (!ownerName) ownerName = windowOwnerName;
-    const b = ObjC.deepUnwrap(w.objectForKey("kCGWindowBounds"));
-    windows.push({
-      id: w.objectForKey("kCGWindowNumber").js,
-      processId: windowPid,
-      title: String(ObjC.unwrap(w.objectForKey("kCGWindowName")) || ""),
-      bounds: { x: b.X, y: b.Y, width: b.Width, height: b.Height },
-      alpha: w.objectForKey("kCGWindowAlpha").js,
-      ownerPid: w.objectForKey("kCGWindowOwnerPID").js,
-      ownerName: String(ObjC.unwrap(w.objectForKey("kCGWindowOwnerName")) || ""),
-    });
-  }
-  return JSON.stringify({
-    owner: {
-      name: ownerName,
-      processId: app.processIdentifier,
-      path: String(app.bundleURL.path.js || ""),
-      bundleId: String(app.bundleIdentifier.js || ""),
-    },
-    windows,
-  });
-}`;
-
 function runMacLookup(): Promise<string> {
   return new Promise((resolve, reject) => {
-    NodeChildProcess.execFile(
+    const child = NodeChildProcess.execFile(
       "/usr/bin/osascript",
-      ["-l", "JavaScript", "-e", MAC_LOOKUP_SCRIPT],
+      JXA_STDIN_ARGS,
       { timeout: MAC_LOOKUP_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
       (error, stdout) => {
         if (error) reject(error);
         else resolve(stdout);
       },
     );
+    sendJxaScript(child.stdin, macLookupScript);
   });
 }
 
@@ -166,6 +128,9 @@ async function macActiveWindow(): Promise<ActiveWindow | undefined> {
     });
   });
   if (!window) return undefined;
+  const behind = visible
+    .slice(visible.indexOf(window) + 1)
+    .map(({ id, title, bounds }) => ({ id, title, bounds }));
   return {
     platform: "macos",
     id: window.id,
@@ -177,7 +142,41 @@ async function macActiveWindow(): Promise<ActiveWindow | undefined> {
       path: lookup.owner.path,
       ...(lookup.owner.bundleId ? { bundleId: lookup.owner.bundleId } : {}),
     },
+    ...(behind.length > 0 ? { behind } : {}),
   };
+}
+
+/**
+ * macOS captures an attached window as its whole group, so asking for Chrome's link-preview
+ * bubble returns the browser window. The bubble overhangs that window by 1pt.
+ */
+export function macCapturedWindow(
+  active: ActiveWindow,
+  image: { readonly width: number; readonly height: number },
+  scaleFactorAt: (bounds: WindowFrame["bounds"]) => number,
+): ActiveWindow {
+  const { behind = [], ...front } = active;
+  const frontScale = scaleFactorAt(front.bounds);
+  if (
+    image.width / frontScale <= front.bounds.width + 2 &&
+    image.height / frontScale <= front.bounds.height + 2
+  ) {
+    return front;
+  }
+  const area = ({ bounds }: WindowFrame) => bounds.width * bounds.height;
+  let captured: WindowFrame = front;
+  for (const candidate of behind) {
+    if (area(candidate) <= area(captured)) continue;
+    const a = front.bounds;
+    const b = candidate.bounds;
+    const scale = scaleFactorAt(b);
+    const groupWidth = Math.max(a.x + a.width, b.x + b.width) - Math.min(a.x, b.x);
+    const groupHeight = Math.max(a.y + a.height, b.y + b.height) - Math.min(a.y, b.y);
+    if (groupWidth <= image.width / scale + 2 && groupHeight <= image.height / scale + 2) {
+      captured = candidate;
+    }
+  }
+  return { ...front, ...captured };
 }
 
 async function windowsActiveWindow(): Promise<ActiveWindow | undefined> {

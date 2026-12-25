@@ -1,14 +1,10 @@
-import {
-  AuthSettingsWriteScope,
-  ENVIRONMENT_MACHINE_KINDS,
-  isEnvironmentMachineKind,
-  resolveEnvironmentMachineKind,
-  type EnvironmentId,
-  type ServerConfig,
-} from "@drgloo/contracts";
-import { msg, T, useGT } from "gt-react";
+import { AuthSettingsWriteScope } from "@drgloo/contracts/auth";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { ENVIRONMENT_MACHINE_KINDS, isEnvironmentMachineKind } from "@drgloo/contracts/environment";
+import { resolveEnvironmentMachineKind, type ServerConfig } from "@drgloo/contracts/server";
+import { mFallback, msg, T, useGT } from "gt-react";
 
-import { m, type MessageResolver, useMessages } from "../../i18n/messages";
+import { useMessages, type MessageResolver } from "../../i18n/messages";
 import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { useEnvironmentScope } from "../../state/session";
 import { ENVIRONMENT_MACHINE_KIND_LABELS, EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -27,7 +23,7 @@ function resolveEnvironmentIconPickerLock(
     readonly serverConfig: Pick<ServerConfig, "environment"> | null;
     readonly operateAccess: "granted" | "denied" | "pending";
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mFallback,
 ): string | null {
   if (input.serverConfig === null) {
     return resolve(msg("Connect to this environment to change its icon."));

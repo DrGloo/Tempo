@@ -1,5 +1,4 @@
 import { describeRoutingDecision } from "@drgloo/client-runtime/auto-mode";
-import { resolveLinkedThreadOpen } from "@drgloo/client-runtime/linked-thread";
 import { resolveProviderInstanceDisplayName } from "@drgloo/client-runtime/state/provider-instance-display";
 import {
   formatSubagentDisplayTitle,
@@ -14,17 +13,15 @@ import {
   type SubagentWorkflowGroup,
 } from "@drgloo/client-runtime/state/subagentRuntime";
 import { REASONING_EFFORT_OPTION_IDS } from "@drgloo/client-runtime/state/thread-execution";
-import { m } from "../../i18n/messages";
 import {
   orchestrationV2SubagentDisplayStatus,
-  type EnvironmentId,
   type OrchestrationV2Subagent,
-  type RoutingDecision,
-  type ServerProvider,
-  type ThreadId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/orchestrationV2";
+import type { ServerProvider } from "@drgloo/contracts/server";
+import { m } from "../../i18n/messages";
+import { type RoutingDecision } from "@drgloo/contracts/autoRouting";
 import { resolveSelectableModel } from "@drgloo/shared/model";
-import { msg } from "gt-react-native";
+import { mFallback, msg } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";
 
@@ -39,43 +36,6 @@ export interface SubagentRowPresentation {
   readonly canOpenThread: boolean;
   /** The linked environment the task runs in, when it runs in one. */
   readonly runsOn: string | null;
-}
-
-export interface SubagentThreadTarget {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
-  /** Set when the thread is read through the environment that links to it, not opened there. */
-  readonly linked?: { readonly viaEnvironmentId: EnvironmentId; readonly label: string };
-}
-
-/**
- * Where an agent's thread opens: here, in the linked environment that runs it when this app is
- * connected there, or read-only through this environment's link. Once the link is gone a saved
- * environment opens in place, where the app can reconnect to it; with neither, the read-only view
- * says what to link again. Null when there is no thread.
- */
-export function subagentThreadTarget(
-  subagent: Pick<OrchestrationV2Subagent, "childThreadId" | "remoteChild">,
-  environmentId: EnvironmentId,
-  ownConnection: (environmentId: EnvironmentId) => { readonly connected: boolean } | undefined,
-  /** Whether `environmentId` still holds a link to the given environment. */
-  isLinked: (environmentId: EnvironmentId) => boolean,
-): SubagentThreadTarget | null {
-  if (subagent.childThreadId !== null) {
-    return { environmentId, threadId: subagent.childThreadId };
-  }
-  const remote = subagent.remoteChild;
-  if (remote === undefined) return null;
-  const target = { environmentId: remote.environmentId, threadId: remote.threadId };
-  const open = resolveLinkedThreadOpen({
-    environmentId: remote.environmentId,
-    viaEnvironmentId: environmentId,
-    own: ownConnection(remote.environmentId),
-    linked: isLinked(remote.environmentId),
-  });
-  return open === "direct"
-    ? target
-    : { ...target, linked: { viaEnvironmentId: environmentId, label: remote.label } };
 }
 
 function rowTitle(
@@ -132,7 +92,7 @@ export function resolveSubagentRowPresentation(
     | "remoteChild"
   >,
   canOpenRemote = false,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mFallback,
 ): SubagentRowPresentation {
   const live = isActiveSubagentStatus(subagent.status);
   return {
@@ -186,7 +146,7 @@ function railTone(members: ReadonlyArray<RuntimeSubagent>): WorkflowRailTone {
 
 export function workflowRail(
   group: SubagentWorkflowGroup,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mFallback,
 ): ReadonlyArray<WorkflowRailItem> {
   const items = group.phases.map((phase) => ({
     key: String(phase.index),
@@ -235,7 +195,7 @@ function capitalize(value: string): string {
 export function workflowMemberMetadata(
   member: Pick<RuntimeSubagent, "model" | "effort" | "speed">,
   provider: Pick<ServerProvider, "driver" | "models"> | undefined,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mFallback,
 ) {
   const model = member.model?.trim()
     ? resolveSubagentMetadata({ model: member.model, provider }, resolve).modelLabel
@@ -267,51 +227,4 @@ export function workflowMemberDetail(
     detail: subagentCardPreview(member),
     error: member.status === "failed" ? subagentCardDetail(member.error) : null,
   };
-}
-
-export function resolveSubagentStopTarget(
-  subagent: Pick<
-    OrchestrationV2Subagent,
-    | "id"
-    | "threadId"
-    | "childThreadId"
-    | "status"
-    | "origin"
-    | "driver"
-    | "runId"
-    | "nativeTaskRef"
-    | "workflow"
-  >,
-) {
-  if (!isActiveSubagentStatus(subagent.status)) return null;
-  if (subagent.workflow !== undefined) {
-    return subagent.status === "running" &&
-      subagent.origin === "provider_native" &&
-      subagent.driver === "claudeAgent" &&
-      Boolean(subagent.nativeTaskRef?.nativeId)
-      ? {
-          kind: "workflow" as const,
-          input: { threadId: subagent.threadId, subagentId: subagent.id },
-        }
-      : null;
-  }
-  if (subagent.origin === "app_owned" && subagent.childThreadId !== null) {
-    return {
-      kind: "subagent" as const,
-      input: { threadId: subagent.threadId, subagentId: subagent.id },
-    };
-  }
-  if (
-    subagent.origin === "provider_native" &&
-    subagent.driver === "claudeAgent" &&
-    subagent.runId !== null &&
-    subagent.nativeTaskRef?.strength === "strong" &&
-    subagent.nativeTaskRef.nativeId !== null
-  ) {
-    return {
-      kind: "subagent" as const,
-      input: { threadId: subagent.threadId, subagentId: subagent.id },
-    };
-  }
-  return null;
 }

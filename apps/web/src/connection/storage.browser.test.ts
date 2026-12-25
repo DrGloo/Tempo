@@ -1,12 +1,9 @@
 import { Persistence } from "@drgloo/client-runtime/platform";
 import { EnvironmentQueryStore } from "@drgloo/client-runtime/state/query-persistence";
-import {
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  type OrchestrationV2ThreadProjection,
-} from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { ProjectId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { type OrchestrationV2ThreadProjection } from "@drgloo/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import { describe, expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -15,6 +12,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { TestClock } from "effect/testing";
 
+import { makeThreadProjectionFixture } from "../test-fixtures";
 import * as ConnectionStorage from "./storage";
 
 describe("IndexedDB query cache", () => {
@@ -144,6 +142,47 @@ describe("IndexedDB thread cache", () => {
       expect(kept.filter(Boolean)).toHaveLength(64);
       expect(kept.slice(0, 6)).toEqual(Array(6).fill(false));
       expect(kept.at(-1)).toBe(true);
+    }).pipe(Effect.provide(ConnectionStorage.layer)),
+  );
+});
+
+describe("IndexedDB thread cache", () => {
+  it.effect("a background save fills a missing copy and replaces only an older one", () =>
+    Effect.gen(function* () {
+      const cache = yield* Persistence.EnvironmentCacheStore;
+      const environmentId = EnvironmentId.make("thread-background-save");
+      const projection = makeThreadProjectionFixture();
+      const sequenceAfter = (snapshotSequence: number, wanted = true) =>
+        cache
+          .saveThreadIfNewer(environmentId, { snapshotSequence, projection }, () => wanted)
+          .pipe(
+            Effect.andThen(cache.loadThread(environmentId, projection.thread.id)),
+            Effect.map(Option.map((snapshot) => snapshot.snapshotSequence)),
+          );
+      expect(yield* sequenceAfter(11, false)).toEqual(Option.none());
+      expect(yield* sequenceAfter(11)).toEqual(Option.some(11));
+      yield* cache.saveThread(environmentId, { snapshotSequence: 12, projection });
+      expect(yield* sequenceAfter(11)).toEqual(Option.some(12));
+      expect(yield* sequenceAfter(13)).toEqual(Option.some(13));
+      yield* cache.clear(environmentId);
+    }).pipe(Effect.provide(ConnectionStorage.layer)),
+  );
+
+  it.effect("a background save replaces a copy from before the server's backup was restored", () =>
+    Effect.gen(function* () {
+      const cache = yield* Persistence.EnvironmentCacheStore;
+      const environmentId = EnvironmentId.make("thread-restored-backup");
+      const projection = makeThreadProjectionFixture();
+      yield* cache.saveThread(environmentId, {
+        snapshotSequence: 500,
+        eventLogId: "log-before-restore",
+        projection,
+      });
+      const restored = { snapshotSequence: 100, eventLogId: "log-restored", projection };
+      yield* cache.saveThreadIfNewer(environmentId, restored, () => true);
+      const saved = yield* cache.loadThread(environmentId, projection.thread.id);
+      expect(Option.map(saved, (snapshot) => snapshot.snapshotSequence)).toEqual(Option.some(100));
+      yield* cache.clear(environmentId);
     }).pipe(Effect.provide(ConnectionStorage.layer)),
   );
 });

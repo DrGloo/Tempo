@@ -9,16 +9,11 @@ import {
   makeThreadRequestsResolvedAnnouncer,
   type PendingThreadRequests,
 } from "@drgloo/client-runtime/state/thread-requests";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect } from "react";
-import {
-  type ComposerContextRecord,
-  ComposerContextId,
-  EnvironmentId,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-  RuntimeRequestId,
-  ThreadId,
-} from "@drgloo/contracts";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@drgloo/contracts/chatAttachment";
+import { type ComposerContextRecord, ComposerContextId } from "@drgloo/contracts/composerContext";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render, stubGlobal } from "../../../test/render";

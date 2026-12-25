@@ -1,4 +1,4 @@
-import { EnvironmentHttpApi } from "@drgloo/contracts";
+import { EnvironmentHttpApi } from "@drgloo/contracts/environmentHttp";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

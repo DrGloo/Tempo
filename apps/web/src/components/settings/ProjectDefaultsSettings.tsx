@@ -1,10 +1,8 @@
 import { AUTO_MODEL_ROUTING, previewAutoLeadRoute } from "@drgloo/client-runtime/auto-mode";
 import { managedRuntimeModeDenial } from "@drgloo/client-runtime/contract-labels";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type ModelSelection,
-  type WorktreeSubmodules,
-} from "@drgloo/contracts";
+import type { WorktreeSubmodules } from "@drgloo/contracts/environment";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
+import { DEFAULT_SERVER_SETTINGS } from "@drgloo/contracts/settings";
 import { createModelSelection, pickModelSelection } from "@drgloo/shared/model";
 import { resolveProjectSettings } from "@drgloo/shared/projectSettings";
 import { useNavigate } from "@tanstack/react-router";
@@ -152,7 +150,11 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
     ? resolveProjectSettings(target.settings, null, null, null).settings
     : null;
 
-  const modelDisabledReason = useScopedModelDisabledReason(settings, entries);
+  const modelDisabledReason = useScopedModelDisabledReason(
+    "defaultModelSelection",
+    settings,
+    entries,
+  );
   const effortDisabledReason = selection
     ? modelDisabledReason(selection.instanceId, selection.model)
     : null;

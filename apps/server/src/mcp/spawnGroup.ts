@@ -1,6 +1,7 @@
 import * as NodeCrypto from "node:crypto";
 
-import { CommandId, sameThreadGroup, type ThreadGroup, type ThreadId } from "@drgloo/contracts";
+import { CommandId, type ThreadId } from "@drgloo/contracts/baseSchemas";
+import { sameThreadGroup, type ThreadGroup } from "@drgloo/contracts/orchestrationV2";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

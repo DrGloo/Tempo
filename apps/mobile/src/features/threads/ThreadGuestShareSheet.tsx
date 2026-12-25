@@ -6,7 +6,8 @@ import {
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
 import { threadErrorText } from "@drgloo/client-runtime/state/threads";
-import type { EnvironmentId, ThreadGuestShare, ThreadId } from "@drgloo/contracts";
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { ThreadGuestShare } from "@drgloo/contracts/guestShare";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import * as DateTime from "effect/DateTime";
 import { useMemo, useState } from "react";

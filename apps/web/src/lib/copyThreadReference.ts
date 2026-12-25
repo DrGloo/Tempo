@@ -8,12 +8,10 @@ import {
   threadChipCopyTarget,
   type ThreadReferenceCopyTarget,
 } from "@drgloo/client-runtime/thread-reference";
-import type {
-  ComposerContextClipboardFragment,
-  EnvironmentId,
-  ScopedThreadRef,
-  ThreadPullRequestLink,
-} from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ComposerContextClipboardFragment } from "@drgloo/contracts/composerContextClipboard";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
+import type { ThreadPullRequestLink } from "@drgloo/contracts/threadPullRequest";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextFragment,
@@ -99,7 +97,16 @@ function pullRequestCopyTarget(url: string, resolve: MessageResolver): ActiveRef
     paletteTitle: resolve(
       msg("Copy {term, select, mr {MR} cr {change request} other {PR}} link", { term }),
     ),
-    paletteSearchTerms: ["copy", "pull request", "pr", "mr", "link", "url", "reference"],
+    paletteSearchTerms: [
+      "copy",
+      "pull request",
+      "pr",
+      "merge request",
+      "mr",
+      "link",
+      "url",
+      "reference",
+    ],
     successTitle: resolve(
       msg("{term, select, mr {MR} cr {Change request} other {PR}} link copied", { term }),
     ),

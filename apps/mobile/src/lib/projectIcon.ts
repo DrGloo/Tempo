@@ -1,5 +1,5 @@
 import { isScratchProject } from "@drgloo/client-runtime/state/projects";
-import { ProjectIconColor, type ProjectIconOverride } from "@drgloo/contracts";
+import { ProjectIconColor, type ProjectIconOverride } from "@drgloo/contracts/project";
 import { isProjectFaviconFallbackUrl } from "@drgloo/shared/projectFavicon";
 import { projectMonogram } from "@drgloo/shared/projectMonogram";
 import type { AppSymbolName } from "../components/ui/AppSymbol";

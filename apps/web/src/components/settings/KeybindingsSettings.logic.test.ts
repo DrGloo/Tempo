@@ -1,6 +1,7 @@
 import { assert, describe, expect, it } from "vite-plus/test";
-import { STATIC_KEYBINDING_COMMANDS, type ResolvedKeybindingsConfig } from "@drgloo/contracts";
+import type { ResolvedKeybindingsConfig } from "@drgloo/contracts/keybindings";
 import { m } from "~/i18n/messages";
+import { STATIC_KEYBINDING_COMMANDS } from "@drgloo/contracts/keybindings";
 import {
   compileResolvedKeybindingsConfig,
   mergeWithDefaultKeybindings,
@@ -238,6 +239,34 @@ describe("KeybindingsSettings.logic", () => {
       buildKeybindingRows(bindings, "Win32").find((row) => row.command === "sidebar.toggle")
         ?.previewLabels.length === 0,
     ).toBe(false);
+  });
+
+  it("finds disabled and never-bound shortcuts by their Unassigned label", () => {
+    const rows = buildKeybindingRows(
+      compileResolvedKeybindingsConfig([
+        { command: "commandPalette.toggle", key: "mod+k", when: "false" },
+        { command: "chat.new", key: "mod+shift+o" },
+      ]),
+      "Linux x86_64",
+    );
+    const unassigned = filterKeybindingRows(rows, "unassigned", undefined, "Linux x86_64");
+    expect(unassigned.map((row) => row.command)).toContain("commandPalette.toggle");
+    expect(unassigned.some((row) => row.binding === null)).toBe(true);
+    expect(unassigned.map((row) => row.command)).not.toContain("chat.new");
+  });
+
+  it("finds shortcuts with no condition by their Always label", () => {
+    const rows = buildKeybindingRows(
+      compileResolvedKeybindingsConfig([
+        { command: "commandPalette.toggle", key: "mod+k" },
+        { command: "chat.new", key: "mod+shift+o", when: "terminalFocus" },
+      ]),
+      "Linux x86_64",
+    );
+    const always = filterKeybindingRows(rows, "always", undefined, "Linux x86_64");
+    expect(always.map((row) => row.command)).toContain("commandPalette.toggle");
+    expect(always.map((row) => row.command)).not.toContain("chat.new");
+    expect(always.some((row) => row.isUnassigned)).toBe(false);
   });
 
   it("finds an accented label from an unaccented or decomposed query", () => {

@@ -1,5 +1,5 @@
-import type { ExecutionEnvironmentCapabilities } from "@drgloo/contracts";
-import { ThreadId } from "@drgloo/contracts";
+import { ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { ExecutionEnvironmentCapabilities } from "@drgloo/contracts/environment";
 import { describe, expect, it } from "@effect/vitest";
 import {
   canStartThreadPullRequestWatch,

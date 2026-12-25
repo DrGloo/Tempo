@@ -6,12 +6,9 @@ import {
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
 import { scopedProjectKey } from "@drgloo/client-runtime/environment";
-import type {
-  EnvironmentId,
-  ProjectCloneSnapshot,
-  ProjectId,
-  ScopedProjectRef,
-} from "@drgloo/contracts";
+import type { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@drgloo/contracts/environment";
+import type { ProjectCloneSnapshot } from "@drgloo/contracts/projectClone";
 import { msg } from "gt-react";
 import { create } from "zustand";
 

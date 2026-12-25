@@ -1,6 +1,6 @@
 import * as NodeFSP from "node:fs/promises";
 
-import type { DesktopCliCommandState } from "@drgloo/contracts";
+import type { DesktopCliCommandState } from "@drgloo/contracts/ipc";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";

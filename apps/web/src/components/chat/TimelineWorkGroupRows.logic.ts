@@ -1,6 +1,6 @@
 import { toServerClock } from "@drgloo/client-runtime/clock";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { type MessageResolver } from "~/i18n/messages";
-import type { EnvironmentId } from "@drgloo/contracts";
 import { formatDuration } from "@drgloo/shared/orchestrationTimingCopy";
 import { msg } from "gt-react";
 

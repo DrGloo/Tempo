@@ -7,7 +7,7 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { DeviceOperationError, LOCAL_DEVICE_HOST_ID } from "@drgloo/contracts";
+import { DeviceOperationError, LOCAL_DEVICE_HOST_ID } from "@drgloo/contracts/device";
 import {
   launcherHelp,
   type LauncherTarget,

@@ -7,11 +7,9 @@ import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
 } from "@drgloo/shared/composerContextReferences";
-import {
-  type ModelSelection,
-  repositoryGroupingKeyOf,
-  type ServerProvider,
-} from "@drgloo/contracts";
+import { repositoryGroupingKeyOf } from "@drgloo/contracts/environment";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
+import type { ServerProvider } from "@drgloo/contracts/server";
 import { trimMessageText } from "@drgloo/shared/model";
 import {
   PROMPT_LINK_MAX_PROMPT_LENGTH,

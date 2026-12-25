@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { toggleUsageEnvironment } from "./usageEnvironmentSelection";

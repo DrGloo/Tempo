@@ -1,8 +1,8 @@
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   SourceControlAppAccess,
   SourceControlAppAccessInput,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/sourceControl";
 import { appSignInTargetForRemote } from "@drgloo/client-runtime/source-control-clients";
 import { m } from "../../i18n/messages";
 import type { AtomCommandResult } from "@drgloo/client-runtime/state/runtime";

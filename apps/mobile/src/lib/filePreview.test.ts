@@ -18,7 +18,7 @@ import {
 } from "../features/threads/ThreadMarkdownVideo";
 import { AudioFilePreview } from "../features/files/AudioFilePreview";
 import { MediaVideoPlayer } from "../components/MediaVideoPlayer";
-import { EnvironmentId, MessageId, ThreadId } from "@drgloo/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import { acquireAudioSession, activateAudioSession, releaseAudioSession } from "./audioSession";
 import { ThreadFeed } from "../features/threads/ThreadFeed";
 import type { ThreadFeedEntry } from "@drgloo/client-runtime/work-log/thread-feed";
@@ -152,6 +152,7 @@ vi.mock("./videoAudioSession", () => ({
   useFullscreenVideoOpen: () => false,
 }));
 vi.mock("../state/assets", () => ({
+  useNewSession() {},
   useRefreshAssetUrl: () => audio.refresh,
   useRefreshAssetUrlSuccess: () => async () => {
     const url = await audio.refresh();
@@ -210,6 +211,7 @@ vi.mock("../state/use-thread-selection", () => ({
 }));
 vi.mock("../state/presentation", () => ({
   useEnvironmentPresentation: () => ({ isReady: true, presentation: null }),
+  useEnvironmentConnection: () => ({ isReady: true, connection: null }),
 }));
 vi.mock("../state/use-atom-query-runner", () => ({ useAtomQueryRunner: () => vi.fn() }));
 vi.mock("../state/use-atom-command", () => ({}));
@@ -338,7 +340,7 @@ vi.mock("./openExternalUrl", () => ({}));
 vi.mock("./attachmentDownload", () => ({}));
 vi.mock("./uuid", () => ({}));
 vi.mock("../features/threads/thread-context-divider", () => ({}));
-vi.mock("../features/threads/thread-handoff-row", () => ({ ThreadModelSwitchDivider: () => null }));
+vi.mock("../features/threads/thread-handoff-row", () => ({ ThreadModelSwitchNote: () => null }));
 vi.mock("../features/threads/ThreadGuestShareBar", () => ({ useThreadGuestShare: () => null }));
 vi.mock("../features/threads/SecretRequestCard", () => ({}));
 vi.mock("../features/threads/LinkRequestCard", () => ({ LinkRequestCard: () => null }));
@@ -635,6 +637,7 @@ describe("ThreadInlineFilePreview playback", () => {
                   })
                 : createElement(AudioFilePreview, {
                     uri: "https://example.com/sound.mp3",
+                    environmentId: null,
                     onRetry() {},
                   })
               : null,
@@ -760,6 +763,7 @@ describe("ThreadInlineFilePreview playback", () => {
               })
             : createElement(AudioFilePreview, {
                 uri: "https://example.com/sound.mp3",
+                environmentId: null,
                 onRetry() {},
               }),
         ),
@@ -790,7 +794,11 @@ describe("ThreadInlineFilePreview playback", () => {
     root = createRoot(container);
     const openViewer = () =>
       root!.render(
-        createElement(AudioFilePreview, { uri: "https://example.com/sound.mp3", onRetry() {} }),
+        createElement(AudioFilePreview, {
+          uri: "https://example.com/sound.mp3",
+          environmentId: null,
+          onRetry() {},
+        }),
       );
     await act(async () =>
       root!.render(
@@ -839,7 +847,11 @@ describe("ThreadInlineFilePreview playback", () => {
       root = createRoot(container);
       await act(async () =>
         root!.render(
-          createElement(AudioFilePreview, { uri: "https://example.com/sound.mp3", onRetry() {} }),
+          createElement(AudioFilePreview, {
+            uri: "https://example.com/sound.mp3",
+            environmentId: null,
+            onRetry() {},
+          }),
         ),
       );
       const play = [...container.querySelectorAll("button")].find(
@@ -876,6 +888,7 @@ describe("ThreadInlineFilePreview playback", () => {
         root!.render(
           createElement(AudioFilePreview, {
             uri: "https://example.com/sound.mp3",
+            environmentId: null,
             onRetry() {},
           }),
         );
@@ -925,6 +938,7 @@ describe("ThreadInlineFilePreview playback", () => {
         root!.render(
           createElement(AudioFilePreview, {
             uri: "https://example.com/sound.mp3",
+            environmentId: null,
             onRetry() {},
           }),
         );

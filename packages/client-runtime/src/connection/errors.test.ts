@@ -1,11 +1,5 @@
-import {
-  RelayAuthInvalidError,
-  RelayEnvironmentConnectNotAuthorizedError,
-  RelayEnvironmentEndpointTimedOutError,
-} from "@drgloo/contracts/relay";
-import { EnvironmentAuthInvalidError } from "@drgloo/contracts";
+import { EnvironmentAuthInvalidError } from "@drgloo/contracts/environmentHttp";
 import { describe, expect, it } from "@effect/vitest";
-
 import {
   isHostCredentialRefusal,
   mapManagedRelayError,
@@ -16,6 +10,11 @@ import { DPOP_UNKNOWN_HINT } from "../relay/errorPresentation.ts";
 import { ManagedRelayRequestFailedError } from "../relay/managedRelay.ts";
 import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
 import { RemoteEnvironmentAuthFetchError, RemoteEnvironmentAuthTimeoutError } from "../rpc/http.ts";
+import {
+  RelayEnvironmentEndpointTimedOutError,
+  RelayAuthInvalidError,
+  RelayEnvironmentConnectNotAuthorizedError,
+} from "@drgloo/contracts/relay";
 
 describe("mapManagedRelayError", () => {
   it("keeps a timeout reported by the relay distinct from a local network failure", () => {

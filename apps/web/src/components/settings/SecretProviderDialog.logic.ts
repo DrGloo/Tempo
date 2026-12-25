@@ -1,9 +1,9 @@
+import { SecretProviderId } from "@drgloo/contracts/secretReference";
 import {
-  SecretProviderId,
   SecretProviderKind,
   SecretProviderLabel,
   type SecretProviderConfig,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/settings";
 import {
   OnePasswordSecretProviderConfig,
   type OnePasswordAccount,

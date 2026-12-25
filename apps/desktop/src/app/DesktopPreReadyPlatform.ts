@@ -1,6 +1,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+import * as NodeWorkerThreads from "node:worker_threads";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -11,10 +12,15 @@ import * as Electron from "electron";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 
 import * as DesktopEarlyElectronStartup from "./DesktopEarlyElectronStartup.ts";
+import type { DesktopWaylandOutputWorkerData } from "./DesktopWaylandOutputWorker.ts";
 import { trimmedString } from "./DesktopConfig.ts";
 import { resolveDesktopAppBranding } from "./DesktopEnvironment.ts";
 import {
+  appImageUrlHandlerPath,
+  executableLinkPath,
   isInstalledUrlHandler,
+  needsExecQuoting,
+  renderAppImageUrlHandler,
   renderUrlHandlerDesktopEntry,
   replacedVersionedAppImagePath,
 } from "./DesktopLinuxUrlHandler.ts";
@@ -36,6 +42,40 @@ function readCommandLineSwitchValue(
 
   const value = commandLine.getSwitchValue(switchName).trim();
   return value.length > 0 ? value : null;
+}
+
+// Chromium aborts this process, and the server with it, once the GPU process keeps crashing in the last
+// fallback mode. The switch also stops the fallback to software rendering, so it must wait for that mode.
+function keepAliveAfterLastGpuFallback(_event: Electron.Event, details: Electron.Details): void {
+  if (details.type !== "GPU") return;
+  // Rejects only in the last mode, where Chromium blocks GPU access. Feature statuses can't tell: they
+  // read as disabled in software GL too until its GPU process has started.
+  Electron.app.getGPUInfo("basic").catch(() => {
+    Electron.app.off("child-process-gone", keepAliveAfterLastGpuFallback);
+    Electron.app.commandLine.appendSwitch("disable-gpu-process-crash-limit");
+  });
+}
+
+// Until the compositor advertises an output, Chromium's Wayland setup spins on this thread before
+// ready, and its platform is already fixed. Only another thread can notice and replace the process.
+function watchForWaylandWithoutOutputs(isDevelopment: boolean): void {
+  // Chromium uses an inherited WAYLAND_SOCKET instead of the named one, and it can't be shared.
+  if (process.env.WAYLAND_SOCKET) return;
+  try {
+    const worker = new NodeWorkerThreads.Worker(
+      NodePath.join(__dirname, "app", "DesktopWaylandOutputWorker.cjs"),
+      {
+        workerData: {
+          args: process.argv.slice(1),
+          // The dev runner owns restarts of the dev app.
+          canRestart: Boolean(process.env.DISPLAY) && !isDevelopment,
+        } satisfies DesktopWaylandOutputWorkerData,
+      },
+    );
+    worker.unref();
+    worker.on("error", () => undefined);
+    Electron.app.once("ready", () => void worker.terminate());
+  } catch {}
 }
 
 export const resolveEarlyLinuxElectronOptionsFromProcess = (
@@ -123,6 +163,7 @@ export const make = Effect.gen(function* () {
   const homeDirectory = yield* HostProcess.HomeDirectory;
   const linuxDesktopEntryConfig = yield* LinuxDesktopEntryConfig;
   return yield* Effect.sync((): DesktopPreReadyElectronOptions["Service"] => {
+    Electron.app.on("child-process-gone", keepAliveAfterLastGpuFallback);
     const linuxPasswordStoreCommandLine =
       platform === "linux"
         ? readCommandLineSwitchValue(Electron.app.commandLine, "password-store")
@@ -132,6 +173,9 @@ export const make = Effect.gen(function* () {
 
     let installedUrlHandler: string | null = null;
     if (linux !== null) {
+      if (readCommandLineSwitchValue(Electron.app.commandLine, "ozone-platform") === "wayland") {
+        watchForWaylandWithoutOutputs(linux.isDevelopment);
+      }
       DesktopEarlyElectronStartup.restoreEarlyLinuxDeviceScaleFactor({
         env: process.env,
         homeDirectory,
@@ -194,10 +238,8 @@ export const make = Effect.gen(function* () {
             }
           } catch {}
         }
-        const execTarget =
-          Option.getOrUndefined(linuxDesktopEntryConfig.launcherPath) ??
-          Option.getOrUndefined(appImagePath) ??
-          process.execPath;
+        let execTarget =
+          Option.getOrUndefined(linuxDesktopEntryConfig.launcherPath) ?? process.execPath;
         const scheme = ElectronProtocol.getDesktopScheme(linux.isDevelopment);
         if (Electron.app.isPackaged && !linux.isDevelopment && Option.isNone(appImagePath)) {
           installedUrlHandler = findInstalledUrlHandler(
@@ -209,6 +251,41 @@ export const make = Effect.gen(function* () {
             execTarget,
             scheme,
           );
+        }
+        if (Option.isNone(linuxDesktopEntryConfig.launcherPath) && Option.isSome(appImagePath)) {
+          const handlerPath = appImageUrlHandlerPath(
+            applicationsDir,
+            linux.linuxDesktopEntryName,
+            NodePath.posix.join,
+          );
+          // Only the instance holding the single-instance lock records itself, after startup.
+          if (!NodeFS.existsSync(handlerPath)) {
+            NodeFS.mkdirSync(NodePath.posix.dirname(handlerPath), { recursive: true });
+            NodeFS.writeFileSync(
+              handlerPath,
+              renderAppImageUrlHandler({
+                appImagePath: appImagePath.value,
+                executablePath: process.execPath,
+                pid: process.pid,
+                tempoHome: Option.map(linuxDesktopEntryConfig.tempoHome, NodePath.posix.resolve),
+              }),
+              { encoding: "utf8", mode: 0o755 },
+            );
+          }
+          execTarget = handlerPath;
+        } else if (
+          Option.isNone(linuxDesktopEntryConfig.launcherPath) &&
+          needsExecQuoting(process.execPath)
+        ) {
+          // Registration creates the link after startup; a second instance must not undo its entry.
+          const linkPath = executableLinkPath(
+            applicationsDir,
+            linux.linuxDesktopEntryName,
+            NodePath.posix.join,
+          );
+          try {
+            if (NodeFS.readlinkSync(linkPath) === process.execPath) execTarget = linkPath;
+          } catch {}
         }
         NodeFS.writeFileSync(
           desktopEntryPath,

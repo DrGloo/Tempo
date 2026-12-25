@@ -1,4 +1,4 @@
-import { MAX_BACKGROUND_DIM, MIN_BACKGROUND_DIM } from "@drgloo/contracts";
+import { MAX_BACKGROUND_DIM, MIN_BACKGROUND_DIM } from "@drgloo/contracts/settings";
 import { themeBackgroundLoopMetaById } from "@drgloo/theme-background-loops";
 
 export const DEFAULT_WALLPAPER_ANIMATE = false;

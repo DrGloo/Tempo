@@ -1,5 +1,5 @@
 import * as NodeCrypto from "node:crypto";
-import { ScheduledTask, ScheduledTaskError } from "@drgloo/contracts";
+import { ScheduledTask, ScheduledTaskError } from "@drgloo/contracts/scheduledTask";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

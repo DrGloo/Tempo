@@ -145,6 +145,12 @@ const isTransientDownloadFailure = (
   return status !== undefined && (status >= 500 || status === 429 || status === 408);
 };
 
+const isTransientArchiveFailure = (
+  error: HttpClientError.HttpClientError | Cause.TimeoutError,
+): boolean =>
+  isTransientDownloadFailure(error) ||
+  (HttpClientError.isHttpClientError(error) && error.reason._tag === "TransportError");
+
 const CONTENT_RANGE = /^bytes (\d+)-\d+\/(\d+|\*)$/;
 
 const concatChunks = (chunks: ReadonlyArray<Uint8Array>, length: number): Uint8Array => {
@@ -328,7 +334,10 @@ const fetchReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_release_asset")(
         return concatChunks(chunks, received);
       }),
     ),
-    Effect.retry({ ...DOWNLOAD_RETRY, while: isTransientDownloadFailure }),
+    Effect.retry({
+      ...DOWNLOAD_RETRY,
+      while: resume ? isTransientArchiveFailure : isTransientDownloadFailure,
+    }),
     Effect.mapError(
       (cause) =>
         new PinnedRuntimeInstallError({
@@ -809,8 +818,18 @@ export function isVersionExecutable(
   candidate: string,
 ): boolean {
   const relative = path.relative(versionsDir, path.resolve(candidate));
-  // On another Windows drive, relative() returns the absolute path, like `D:\tempo.exe`.
-  return !path.isAbsolute(relative) && /^(?!\.\.)[^\\/]+[\\/]tempo(?:\.exe)?$/i.test(relative);
+  // On another Windows drive, relative() returns the absolute path, like `D:\tempo.exe`. Split on
+  // the host separator only: on POSIX a backslash is part of a filename.
+  const [version, executable, ...rest] = relative.split(path.sep);
+  return (
+    !path.isAbsolute(relative) &&
+    rest.length === 0 &&
+    !!version &&
+    !version.startsWith("..") &&
+    !version.includes("\\") &&
+    executable !== undefined &&
+    /^tempo(?:\.exe)?$/i.test(executable)
+  );
 }
 
 /** The executable a `tempo.cmd` shim written by the install script or `tempo update` runs. */

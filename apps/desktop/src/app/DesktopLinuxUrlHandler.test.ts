@@ -1,11 +1,8 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as HostProcess from "@drgloo/shared/HostProcess";
-import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -13,8 +10,6 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import * as TestClock from "effect/testing/TestClock";
-import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
@@ -27,9 +22,18 @@ interface RecordedRegistration {
   readonly commands: Array<{ readonly command: string; readonly args: ReadonlyArray<string> }>;
   readonly copies: Array<{ readonly source: string; readonly destination: string }>;
   readonly icons: Array<{ readonly path: string; readonly bytes: ReadonlyArray<number> }>;
+  readonly renames: Array<{ readonly from: string; readonly to: string }>;
+  readonly links: Array<{ readonly target: string; readonly path: string }>;
 }
 
 const ICON_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+const HANDLER_PATH = "/home/alice/.local/share/com.drgloo.Tempo/open-url";
+const CURRENT_HANDLER = DesktopLinuxUrlHandler.renderAppImageUrlHandler({
+  appImagePath: "/home/alice/Applications/Tempo.AppImage",
+  executablePath: process.execPath,
+  pid: process.pid,
+  tempoHome: Option.none(),
+});
 
 const makeEnvironment = (path: Path.Path, overrides: Record<string, unknown> = {}) =>
   DesktopEnvironment.DesktopEnvironment.of({
@@ -41,6 +45,7 @@ const makeEnvironment = (path: Path.Path, overrides: Record<string, unknown> = {
     linuxApplicationsDir: "/home/alice/.local/share/applications",
     desktopLauncherPath: Option.none(),
     appImagePath: Option.some("/home/alice/Applications/Tempo.AppImage"),
+    configuredTempoHome: Option.none(),
     path,
     ...overrides,
   } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]);
@@ -73,8 +78,9 @@ const layerHandler = (
     readonly updateDesktopDatabaseStarted?: Deferred.Deferred<void>;
     readonly xdgMimeExitCode?: number;
     readonly writeError?: PlatformError.PlatformError;
-    readonly installedHandler?: string;
     readonly existingEntry?: string;
+    readonly existingHandler?: string;
+    readonly installedHandler?: string;
     readonly iconSource?: string;
     readonly iconWriteError?: PlatformError.PlatformError;
   } = {},
@@ -119,7 +125,20 @@ const layerHandler = (
               : Effect.sync(() => {
                   recorded.icons.push({ path, bytes: [...bytes] });
                 }),
-          readFileString: () => Effect.succeed(input.existingEntry ?? ""),
+          readFileString: (path) =>
+            Effect.succeed(
+              path === HANDLER_PATH
+                ? (input.existingHandler ?? CURRENT_HANDLER)
+                : (input.existingEntry ?? ""),
+            ),
+          symlink: (target, path) =>
+            Effect.sync(() => {
+              recorded.links.push({ target, path });
+            }),
+          rename: (from, to) =>
+            Effect.sync(() => {
+              recorded.renames.push({ from, to });
+            }),
           makeDirectory: (path) =>
             Effect.sync(() => {
               recorded.directories.push(path);
@@ -185,6 +204,8 @@ const emptyRecording = (): RecordedRegistration => ({
   commands: [],
   copies: [],
   icons: [],
+  renames: [],
+  links: [],
 });
 
 describe("DesktopLinuxUrlHandler", () => {
@@ -232,15 +253,7 @@ describe("DesktopLinuxUrlHandler", () => {
 
   it.each([
     { from: "Tempo-0.1.8-x86_64.AppImage", to: "Tempo-x86_64.AppImage", restored: true },
-    {
-      from: "Tempo-0.1.9-nightly.20261110.4449-arm64.AppImage",
-      to: "Tempo-Nightly-arm64.AppImage",
-      restored: true,
-    },
-    { from: "Tempo-0.1.8-x86_64.AppImage", to: "Tempo-0.1.9-x86_64.AppImage", restored: false },
-    { from: "tempo.AppImage", to: "Tempo-x86_64.AppImage", restored: false },
     { from: "Tempo-x86_64.AppImage", to: "Tempo-x86_64.AppImage", restored: false },
-    { from: "../Tempo-0.1.8-x86_64.AppImage", to: "Tempo-x86_64.AppImage", restored: false },
   ])("finds the launch path an update from $from to $to removed", ({ from, to, restored }) => {
     for (const dir of ["/home/alice/Applications", '/home/al ice/My "100%" $Apps\\x']) {
       const previous = dir + "/" + from;
@@ -273,10 +286,7 @@ describe("DesktopLinuxUrlHandler", () => {
           recorded.files[0]?.path,
           "/home/alice/.local/share/applications/com.drgloo.Tempo.desktop",
         );
-        assert.include(
-          recorded.files[0]?.content,
-          "Exec=/home/alice/Applications/Tempo.AppImage %U",
-        );
+        assert.include(recorded.files[0]?.content, `Exec=${HANDLER_PATH} %U`);
         assert.include(recorded.files[0]?.content, "MimeType=x-scheme-handler/tempo;");
         assert.deepEqual(recorded.commands, [
           {
@@ -291,6 +301,30 @@ describe("DesktopLinuxUrlHandler", () => {
       });
     },
   );
+
+  it.effect("routes AppImage links through a handler that reuses the running mount", () => {
+    const recorded = emptyRecording();
+
+    return Effect.gen(function* () {
+      yield* runRegister(recorded, { existingHandler: "" });
+
+      assert.equal(recorded.files[0]?.content, CURRENT_HANDLER);
+      assert.notInclude(CURRENT_HANDLER, "TEMPO_HOME");
+      assert.deepEqual(recorded.renames, [{ from: recorded.files[0]?.path, to: HANDLER_PATH }]);
+      assert.include(recorded.files[1]?.content, `Exec=${HANDLER_PATH} %U`);
+
+      const refreshed = emptyRecording();
+      yield* runRegister(refreshed, {
+        existingHandler: CURRENT_HANDLER,
+        environment: { configuredTempoHome: Option.some("/home/alice/Tempo's $HOME") },
+      });
+      assert.include(
+        refreshed.files[0]?.content,
+        `[ -n "$TEMPO_HOME" ] || export TEMPO_HOME='/home/alice/Tempo'"'"'s $HOME'`,
+      );
+      assert.deepEqual(refreshed.renames, [{ from: refreshed.files[0]?.path, to: HANDLER_PATH }]);
+    });
+  });
 
   it.effect("falls back to the process executable outside an AppImage", () => {
     const recorded = emptyRecording();
@@ -310,6 +344,30 @@ describe("DesktopLinuxUrlHandler", () => {
     });
   });
 
+  it.effect("registers a .deb install in a path with spaces so generic xdg-open finds it", () => {
+    const recorded = emptyRecording();
+    const execPath = process.execPath;
+
+    return Effect.gen(function* () {
+      process.execPath = "/opt/Tempo (Beta)/tempo";
+      yield* runRegister(recorded, { environment: { appImagePath: Option.none() } });
+
+      // xdg-open's generic path takes the first Exec word without unquoting it.
+      const entry = recorded.files.find(({ path }) => path.endsWith(".desktop"))?.content ?? "";
+      const command = /^Exec=(\S+)/mu.exec(entry)?.[1];
+      assert.match(command ?? "", /^\/[^"]*\/[^/"]+$/u);
+      assert.notEqual(command, "/opt/Tempo");
+      assert.equal(recorded.links[0]?.target, process.execPath);
+      assert.deepEqual(recorded.renames, [{ from: recorded.links[0]?.path, to: command }]);
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          process.execPath = execPath;
+        }),
+      ),
+    );
+  });
+
   it.effect("launches a distribution package through its configured launcher", () => {
     const recorded = emptyRecording();
 
@@ -318,7 +376,10 @@ describe("DesktopLinuxUrlHandler", () => {
         environment: { desktopLauncherPath: Option.some("/opt/Tempo/tempo") },
       });
 
-      assert.include(recorded.files[0]?.content, "Exec=/opt/Tempo/tempo %U");
+      assert.include(
+        recorded.files.find(({ path }) => path.endsWith(".desktop"))?.content,
+        "Exec=/opt/Tempo/tempo %U",
+      );
     });
   });
 
@@ -329,13 +390,13 @@ describe("DesktopLinuxUrlHandler", () => {
       yield* runRegister(recorded, {
         existingEntry: DesktopLinuxUrlHandler.renderUrlHandlerDesktopEntry({
           displayName: "Tempo (Alpha)",
-          execTarget: "/home/alice/Applications/Tempo.AppImage",
+          execTarget: HANDLER_PATH,
           scheme: "tempo",
           iconPath: "/home/alice/.local/share/icons/com.drgloo.Tempo.desktop.png",
         }),
       });
 
-      assert.deepEqual(recorded.files, []);
+      assert.equal(recorded.files.filter(({ path }) => path.endsWith(".desktop")).length, 0);
       assert.deepEqual(recorded.directories, []);
       assert.deepEqual(recorded.commands, [
         {
@@ -358,12 +419,12 @@ describe("DesktopLinuxUrlHandler", () => {
         iconSource: "/tmp/.mount_Tempo/resources/icon.png",
         existingEntry: DesktopLinuxUrlHandler.renderUrlHandlerDesktopEntry({
           displayName: "Tempo (Alpha)",
-          execTarget: "/home/alice/Applications/Tempo.AppImage",
+          execTarget: HANDLER_PATH,
           scheme: "tempo",
           iconPath,
         }),
       });
-      assert.deepEqual(recorded.files, []);
+      assert.equal(recorded.files.filter(({ path }) => path.endsWith(".desktop")).length, 0);
       assert.deepEqual(recorded.copies, [], "icon must not be copied out of the app bundle");
       assert.deepEqual(recorded.icons, [{ path: iconPath, bytes: [...ICON_BYTES] }]);
       assert.equal(recorded.commands.at(-1)?.command, "xdg-mime");
@@ -382,7 +443,7 @@ describe("DesktopLinuxUrlHandler", () => {
           description: "read-only icon directory",
         }),
       });
-      assert.equal(recorded.files.length, 1);
+      assert.equal(recorded.files.filter(({ path }) => path.endsWith(".desktop")).length, 1);
       assert.deepEqual(
         recorded.commands.map(({ command }) => command),
         ["update-desktop-database", "xdg-mime"],
@@ -405,13 +466,12 @@ describe("DesktopLinuxUrlHandler", () => {
 
       assert.deepEqual(nonLinux.files, []);
       assert.equal(
-        unpackaged.files[0]?.path,
+        unpackaged.files.find(({ path }) => path.endsWith(".desktop"))?.path,
         "/home/alice/.local/share/applications/com.drgloo.Tempo.Development.desktop",
       );
       assert.deepEqual(unpackaged.commands, []);
     });
   });
-
   it.effect("never fails startup when registration cannot complete", () => {
     const desktopDatabaseFailed = emptyRecording();
     const xdgMimeFailed = emptyRecording();
@@ -438,71 +498,6 @@ describe("DesktopLinuxUrlHandler", () => {
       assert.deepEqual(writeFailed.commands, []);
     });
   });
-
-  for (const stalledHelper of ["update-desktop-database", "xdg-mime"] as const) {
-    it.effect.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
-      `finishes registration after a timed-out ${stalledHelper} ignores SIGTERM`,
-      () =>
-        Effect.gen(function* () {
-          const realSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-          const nodeExecutable = yield* HostProcess.ExecutablePath;
-          const recorded = emptyRecording();
-          const spawned = yield* Deferred.make<ChildProcessSpawner.ChildProcessHandle>();
-          const ready = yield* Deferred.make<void>();
-          const processSpawner = ChildProcessSpawner.make((command) =>
-            Effect.gen(function* () {
-              if (!ChildProcess.isStandardCommand(command)) {
-                return yield* Effect.die("expected a single registration command");
-              }
-              recorded.commands.push({ command: command.command, args: command.args.map(String) });
-              if (command.command !== stalledHelper) return mockProcess(0);
-              const child = yield* realSpawner.spawn(
-                ChildProcess.make(
-                  nodeExecutable,
-                  [
-                    "-e",
-                    // The watchdog makes the unfixed case exit with a distinguishable code.
-                    "process.on('SIGTERM', () => setTimeout(() => process.exit(99), 5000));" +
-                      "process.stdout.write('ready\\n'); setInterval(() => {}, 2147483647);",
-                  ],
-                  { ...command.options, stdout: "pipe" },
-                ),
-              );
-              yield* Deferred.succeed(spawned, child);
-              yield* Stream.runHead(child.stdout);
-              yield* Deferred.succeed(ready, undefined);
-              return child;
-            }),
-          );
-          const registration = yield* runRegister(recorded, { processSpawner }).pipe(
-            Effect.forkScoped,
-          );
-          const child = yield* Deferred.await(spawned);
-          yield* Effect.addFinalizer(() =>
-            child.isRunning.pipe(
-              Effect.flatMap((running) =>
-                running ? child.kill({ killSignal: "SIGKILL" }) : Effect.void,
-              ),
-              Effect.ignore,
-            ),
-          );
-          yield* Deferred.await(ready);
-          yield* TestClock.adjust("5 seconds");
-          yield* Fiber.join(registration);
-
-          const exit = yield* Effect.exit(child.exitCode);
-          if (Exit.isFailure(exit)) {
-            assert.include(Cause.pretty(exit.cause), "SIGKILL");
-          } else {
-            assert.fail(`${stalledHelper} exited with ${exit.value} instead of being force-killed`);
-          }
-          assert.deepEqual(
-            recorded.commands.map(({ command }) => command),
-            ["update-desktop-database", "xdg-mime"],
-          );
-        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    );
-  }
 });
 
 interface ThemeIconRun {

@@ -1,5 +1,7 @@
 // Pure builders for the TUI's list modals.
-import type { ModelSelection, RuntimeMode, ServerProvider } from "@drgloo/contracts";
+import { type ModelSelection } from "@drgloo/contracts/modelSelection";
+import { type RuntimeMode } from "@drgloo/contracts/providerPolicy";
+import { type ServerProvider } from "@drgloo/contracts/server";
 
 import { sortProvidersForPicker } from "../codeFormatting.ts";
 import { needsEnable, type CodeProject, type ListedThread } from "../codeSession.ts";

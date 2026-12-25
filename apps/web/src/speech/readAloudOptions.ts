@@ -1,4 +1,4 @@
-import type { ReadAloudSettings } from "@drgloo/contracts";
+import { type ReadAloudSettings } from "@drgloo/contracts/readAloud";
 
 export const READ_ALOUD_LABELS = {
   off: "Off",

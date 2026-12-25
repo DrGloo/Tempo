@@ -1,15 +1,9 @@
-import {
-  CommandId,
-  MessageId,
-  ThreadId,
-  type ChatAttachment,
-  type ModelRouting,
-  type ModelSelection,
-  type OrchestrationMessageContext,
-  type ProjectId,
-  type ProviderInteractionMode,
-  type RuntimeMode,
-} from "@drgloo/contracts";
+import { CommandId, MessageId, ThreadId, type ProjectId } from "@drgloo/contracts/baseSchemas";
+import type { ChatAttachment } from "@drgloo/contracts/chatAttachment";
+import type { OrchestrationMessageContext } from "@drgloo/contracts/composerContext";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
+import type { ProviderInteractionMode, RuntimeMode } from "@drgloo/contracts/providerPolicy";
+import { type ModelRouting } from "@drgloo/contracts/autoRouting";
 import {
   deriveThreadTitleSeed,
   threadTitleTextFromPrompt,

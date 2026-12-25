@@ -1,17 +1,17 @@
+import type { ProjectId } from "@drgloo/contracts/baseSchemas";
 import {
   MAX_ISSUE_TRACKER_ADDITIONAL_SCOPES,
-  WS_METHODS,
   issueTrackerBindingScopes,
   type IssueTrackerBindProjectInput,
   type IssueTrackerConnection,
   type IssueTrackerConnectionList,
   type IssueTrackerProjectBinding,
-  type ProjectId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/issue";
+import { WS_METHODS } from "@drgloo/contracts/rpc";
 import * as Effect from "effect/Effect";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { type MFunctionType } from "gt-i18n/types";
 
 import {
   createAtomCommandScheduler,

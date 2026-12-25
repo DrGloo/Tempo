@@ -1,4 +1,4 @@
-import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import { expect } from "e2e";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -61,12 +61,12 @@ test("Mobile Usage formats costs in German", IOS, async ({ tempo, app, screen, d
   await app.clearState().catch(() => {});
   await tempo.open();
   await screen.getByText("demo", { exact: false }).first().waitFor({ timeout: 120_000 });
-  await device.openLink("tempo-dev://settings/language", { app: "com.tempotools.tempo.dev" });
+  await device.openLink("tempo-dev://settings/language", { app: "com.drgloo.tempo.dev" });
   await device.alert("accept").catch(() => {});
   await screen.getByLabel("Deutsch", { exact: true }).tap();
   await screen.getByText("Sprache", { exact: true }).first().waitFor();
   await device.openLink("tempo-dev://settings/usage?tab=usage", {
-    app: "com.tempotools.tempo.dev",
+    app: "com.drgloo.tempo.dev",
   });
   await device.alert("accept").catch(() => {});
   const cost = screen.getByText(/^(?:\$0\.02|0,02\s?\$)\*$/);

@@ -1,5 +1,6 @@
 import type { MediaReference } from "@drgloo/client-runtime/media-reference";
-import type { AssetResource, EnvironmentId, ThreadId } from "@drgloo/contracts";
+import type { AssetResource } from "@drgloo/contracts/assets";
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import type { FileBackedComposerAttachment } from "./composerImages";
 
 export type AttachPreviewFile = (

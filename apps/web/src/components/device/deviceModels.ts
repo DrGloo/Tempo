@@ -3,7 +3,7 @@ import {
   type DeviceAccessorySource,
   type DeviceModelSource,
 } from "@drgloo/client-runtime/device/model";
-import type { DevicePlatform } from "@drgloo/contracts";
+import type { DevicePlatform } from "@drgloo/contracts/device";
 import iphoneDuo from "./models/iphone-duo.glb?url";
 import iphone18Pro from "./models/iphone-18-pro.glb?url";
 import iphone18ProMax from "./models/iphone-18-pro-max.glb?url";

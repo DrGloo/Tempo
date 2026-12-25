@@ -1,14 +1,15 @@
 import * as NodeModule from "node:module";
-import { describe, expect, it } from "vite-plus/test";
-
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { NavigationState } from "@react-navigation/native";
 import {
+  consumeInitialAppURL,
   FILE_PATH_LINK_PARAM,
   findLinkedRoute,
   findStackRoute,
   restoreDraftLinkState,
   rootLinkResetAction,
   shouldHandleAppLink,
+  takeCachedAndroidNotificationPath,
   updateLinkedRoute,
 } from "./appLinking";
 
@@ -48,6 +49,129 @@ describe("shouldHandleAppLink", () => {
       expect(shouldHandleAppLink(url)).toBe(false);
     },
   );
+});
+
+describe("consumeInitialAppURL", () => {
+  it("clears a handled Android launch URL once consumed so a later reload does not reopen it", async () => {
+    let activityUrl: string | null = "tempo://threads/env-1/settled-thread";
+    const clearInitialURL = vi.fn();
+    const consumeNativeLaunchIntent = vi.fn(async () => {
+      if (activityUrl === null) return false;
+      activityUrl = null;
+      return true;
+    });
+    const read = () =>
+      consumeInitialAppURL({
+        getInitialURL: async () => activityUrl,
+        clearInitialURL,
+        consumeNativeLaunchIntent,
+        isAndroid: true,
+      });
+
+    await expect(read()).resolves.toBe("tempo://threads/env-1/settled-thread");
+    expect(clearInitialURL).toHaveBeenCalledTimes(1);
+    expect(consumeNativeLaunchIntent).toHaveBeenCalledTimes(1);
+
+    await expect(read()).resolves.toBeNull();
+    expect(clearInitialURL).toHaveBeenCalledTimes(1);
+    expect(consumeNativeLaunchIntent).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves non-Android, dev-client, and expo-sharing launch URLs untouched", async () => {
+    const clearInitialURL = vi.fn();
+    const consumeNativeLaunchIntent = vi.fn(async () => true);
+
+    await expect(
+      consumeInitialAppURL({
+        getInitialURL: async () =>
+          "tempo-dev://expo-development-client/?url=http%3A%2F%2F127.0.0.1",
+        clearInitialURL,
+        consumeNativeLaunchIntent,
+        isAndroid: true,
+      }),
+    ).resolves.toBe("tempo-dev://expo-development-client/?url=http%3A%2F%2F127.0.0.1");
+
+    await expect(
+      consumeInitialAppURL({
+        getInitialURL: async () => "tempo://expo-sharing/anything",
+        clearInitialURL,
+        consumeNativeLaunchIntent,
+        isAndroid: true,
+      }),
+    ).resolves.toBe("tempo://expo-sharing/anything");
+
+    await expect(
+      consumeInitialAppURL({
+        getInitialURL: async () => "tempo://threads/env-1/thread-1",
+        clearInitialURL,
+        consumeNativeLaunchIntent,
+        isAndroid: false,
+      }),
+    ).resolves.toBe("tempo://threads/env-1/thread-1");
+
+    expect(clearInitialURL).not.toHaveBeenCalled();
+    expect(consumeNativeLaunchIntent).not.toHaveBeenCalled();
+  });
+
+  it("still returns a valid cold-start link when cleanup hooks throw", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const clearInitialURL = vi.fn(() => {
+      throw new Error("clear failed");
+    });
+    const consumeNativeLaunchIntent = vi.fn(async () => {
+      throw new Error("native consume failed");
+    });
+
+    try {
+      await expect(
+        consumeInitialAppURL({
+          getInitialURL: async () => "tempo://threads/env-1/thread-1",
+          clearInitialURL,
+          consumeNativeLaunchIntent,
+          isAndroid: true,
+        }),
+      ).resolves.toBe("tempo://threads/env-1/thread-1");
+
+      expect(clearInitialURL).toHaveBeenCalledTimes(1);
+      expect(consumeNativeLaunchIntent).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe("takeCachedAndroidNotificationPath", () => {
+  function cachedLinking(url: string | null) {
+    const linking = {
+      url,
+      getLinkingURL: () => linking.url,
+      clearInitialURL: vi.fn(() => {
+        linking.url = null;
+      }),
+    };
+    return linking;
+  }
+
+  it("opens a notification tap that arrived before navigation was ready, once", () => {
+    const linking = cachedLinking("tempo-preview://threads/env-1/thread-1");
+
+    expect(takeCachedAndroidNotificationPath(linking)).toBe("/threads/env-1/thread-1");
+    expect(takeCachedAndroidNotificationPath(linking)).toBeUndefined();
+    expect(linking.clearInitialURL).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves other cached links and a newer cached tap alone", () => {
+    const other = cachedLinking("tempo://pair?pairingUrl=x");
+    expect(takeCachedAndroidNotificationPath(other)).toBeUndefined();
+
+    const newer = cachedLinking("tempo://threads/env-1/thread-2");
+    expect(
+      takeCachedAndroidNotificationPath(newer, "tempo://threads/env-1/thread-1"),
+    ).toBeUndefined();
+    expect(other.clearInitialURL).not.toHaveBeenCalled();
+    expect(newer.clearInitialURL).not.toHaveBeenCalled();
+  });
 });
 
 describe("file deep links", () => {

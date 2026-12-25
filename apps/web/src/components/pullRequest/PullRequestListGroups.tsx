@@ -1,4 +1,5 @@
-import type { EnvironmentId, PullRequestAction } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { PullRequestAction } from "@drgloo/contracts/pullRequest";
 import { type EnvironmentPullRequestEntry } from "@drgloo/client-runtime/pull-request-list-merge";
 import { EyeIcon, LayersIcon, PenLineIcon, UsersIcon, type LucideIcon } from "lucide-react";
 import { Fragment, useDeferredValue, type RefCallback } from "react";

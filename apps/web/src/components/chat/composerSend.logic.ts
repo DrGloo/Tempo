@@ -1,6 +1,7 @@
-import type { EnvironmentId, ThreadContextRecord } from "@drgloo/contracts";
-import { m } from "~/i18n/messages";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ThreadContextRecord } from "@drgloo/contracts/composerContext";
 import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import type { MessageResolver } from "../../i18n/messages";
 import { collectInlineContextIds } from "@drgloo/client-runtime/composer-editor/inline-context-references";
 import type { ComposerThreadDraftState } from "../../composerDraftStore";

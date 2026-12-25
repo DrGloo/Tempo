@@ -144,6 +144,7 @@ export const EnvironmentRequestInvalidReason = Schema.Literals([
   "invalid_audio",
   "speech_unavailable",
   "speech_busy",
+  "speech_model_unmatched",
   "session_key_required",
 ]);
 export type EnvironmentRequestInvalidReason = typeof EnvironmentRequestInvalidReason.Type;
@@ -195,44 +196,6 @@ export const EnvironmentInternalErrorReason = Schema.Literals([
 ]);
 export type EnvironmentInternalErrorReason = typeof EnvironmentInternalErrorReason.Type;
 
-export class EnvironmentRequestInvalidError extends Schema.TaggedError<EnvironmentRequestInvalidError>()(
-  "EnvironmentRequestInvalidError",
-  {
-    code: Schema.Literal("invalid_request"),
-    reason: EnvironmentRequestInvalidReason,
-    traceId: TrimmedNonEmptyString,
-  },
-  { httpApiStatus: 400 },
-) {
-  [HttpServerRespondable.symbol]() {
-    return HttpServerResponse.schemaJson(EnvironmentRequestInvalidError)(this, { status: 400 });
-  }
-
-  override get message(): string {
-    return `The environment rejected the request (${this.reason}).`;
-  }
-}
-
-export class EnvironmentAuthInvalidError extends Schema.TaggedError<EnvironmentAuthInvalidError>()(
-  "EnvironmentAuthInvalidError",
-  {
-    code: Schema.Literal("auth_invalid"),
-    reason: EnvironmentAuthInvalidReason,
-    credentialFailureReason: ForwardCompatibleOptional(EnvironmentAuthCredentialFailureReason),
-    dpopFailureReason: Schema.optionalKey(DpopFailureReason),
-    traceId: TrimmedNonEmptyString,
-  },
-  { httpApiStatus: 401 },
-) {
-  [HttpServerRespondable.symbol]() {
-    return HttpServerResponse.schemaJson(EnvironmentAuthInvalidError)(this, { status: 401 });
-  }
-
-  override get message(): string {
-    return `The environment rejected this client's credentials (${this.credentialFailureReason ?? this.reason}).`;
-  }
-}
-
 export class EnvironmentScopeRequiredError extends Schema.TaggedError<EnvironmentScopeRequiredError>()(
   "EnvironmentScopeRequiredError",
   {
@@ -251,101 +214,6 @@ export class EnvironmentScopeRequiredError extends Schema.TaggedError<Environmen
     return `This request needs the ${this.requiredPermission ?? this.requiredScope} scope, which this client does not have.`;
   }
 }
-
-/** The host requires approval for this Tempo Connect device and nobody has given it yet. */
-export class EnvironmentConnectApprovalPendingError extends Schema.TaggedError<EnvironmentConnectApprovalPendingError>()(
-  "EnvironmentConnectApprovalPendingError",
-  {
-    code: Schema.Literal("connect_approval_pending"),
-    traceId: TrimmedNonEmptyString,
-  },
-  { httpApiStatus: 403 },
-) {
-  [HttpServerRespondable.symbol]() {
-    return HttpServerResponse.schemaJson(EnvironmentConnectApprovalPendingError)(this, {
-      status: 403,
-    });
-  }
-
-  override get message(): string {
-    return "This device is waiting for approval on the host.";
-  }
-}
-
-export class EnvironmentOperationForbiddenError extends Schema.TaggedError<EnvironmentOperationForbiddenError>()(
-  "EnvironmentOperationForbiddenError",
-  {
-    code: Schema.Literal("operation_forbidden"),
-    reason: EnvironmentOperationForbiddenReason,
-    traceId: TrimmedNonEmptyString,
-  },
-  { httpApiStatus: 403 },
-) {
-  [HttpServerRespondable.symbol]() {
-    return HttpServerResponse.schemaJson(EnvironmentOperationForbiddenError)(this, { status: 403 });
-  }
-
-  override get message(): string {
-    return `The environment refused this operation (${this.reason}).`;
-  }
-}
-
-export class EnvironmentInternalError extends Schema.TaggedError<EnvironmentInternalError>()(
-  "EnvironmentInternalError",
-  {
-    code: Schema.Literal("internal_error"),
-    reason: EnvironmentInternalErrorReason,
-    /** A reason safe to show the user, when the failure has one. */
-    detail: Schema.optionalKey(Schema.String),
-    traceId: TrimmedNonEmptyString,
-  },
-  { httpApiStatus: 500 },
-) {
-  [HttpServerRespondable.symbol]() {
-    return HttpServerResponse.schemaJson(EnvironmentInternalError)(this, { status: 500 });
-  }
-
-  override get message(): string {
-    return `The environment failed to answer this request (${this.reason}).`;
-  }
-}
-
-export const EnvironmentResourceNotFoundReason = Schema.Literals(["thread_not_found"]);
-export type EnvironmentResourceNotFoundReason = typeof EnvironmentResourceNotFoundReason.Type;
-
-export class EnvironmentResourceNotFoundError extends Schema.TaggedError<EnvironmentResourceNotFoundError>()(
-  "EnvironmentResourceNotFoundError",
-  {
-    code: Schema.Literal("not_found"),
-    reason: EnvironmentResourceNotFoundReason,
-    traceId: TrimmedNonEmptyString,
-  },
-  { httpApiStatus: 404 },
-) {
-  [HttpServerRespondable.symbol]() {
-    return HttpServerResponse.schemaJson(EnvironmentResourceNotFoundError)(this, { status: 404 });
-  }
-
-  override get message(): string {
-    return `The environment could not find what this request named (${this.reason}).`;
-  }
-}
-
-export const EnvironmentHttpCommonError = Schema.Union([
-  EnvironmentRequestInvalidError,
-  EnvironmentAuthInvalidError,
-  EnvironmentScopeRequiredError,
-  EnvironmentOperationForbiddenError,
-  EnvironmentResourceNotFoundError,
-  EnvironmentInternalError,
-  EnvironmentConnectApprovalPendingError,
-]);
-export type EnvironmentHttpCommonError = typeof EnvironmentHttpCommonError.Type;
-
-const EnvironmentAuthenticationErrors = [
-  EnvironmentAuthInvalidError,
-  EnvironmentInternalError,
-] as const;
 
 export class EnvironmentHttpBadRequestError extends Schema.TaggedError<EnvironmentHttpBadRequestError>()(
   "EnvironmentHttpBadRequestError",
@@ -406,6 +274,148 @@ export class EnvironmentHttpConflictError extends Schema.TaggedError<Environment
     return HttpServerResponse.schemaJson(EnvironmentHttpConflictError)(this, { status: 409 });
   }
 }
+
+const EnvironmentHttpCloudErrors = [
+  EnvironmentHttpBadRequestError,
+  EnvironmentHttpUnauthorizedError,
+  EnvironmentHttpForbiddenError,
+  EnvironmentHttpConflictError,
+  EnvironmentHttpInternalServerError,
+  EnvironmentScopeRequiredError,
+] as const;
+
+export class EnvironmentRequestInvalidError extends Schema.TaggedError<EnvironmentRequestInvalidError>()(
+  "EnvironmentRequestInvalidError",
+  {
+    code: Schema.Literal("invalid_request"),
+    reason: EnvironmentRequestInvalidReason,
+    traceId: TrimmedNonEmptyString,
+  },
+  { httpApiStatus: 400 },
+) {
+  [HttpServerRespondable.symbol]() {
+    return HttpServerResponse.schemaJson(EnvironmentRequestInvalidError)(this, { status: 400 });
+  }
+
+  override get message(): string {
+    return `The environment rejected the request (${this.reason}).`;
+  }
+}
+
+export class EnvironmentAuthInvalidError extends Schema.TaggedError<EnvironmentAuthInvalidError>()(
+  "EnvironmentAuthInvalidError",
+  {
+    code: Schema.Literal("auth_invalid"),
+    reason: EnvironmentAuthInvalidReason,
+    credentialFailureReason: ForwardCompatibleOptional(EnvironmentAuthCredentialFailureReason),
+    dpopFailureReason: Schema.optionalKey(DpopFailureReason),
+    traceId: TrimmedNonEmptyString,
+  },
+  { httpApiStatus: 401 },
+) {
+  [HttpServerRespondable.symbol]() {
+    return HttpServerResponse.schemaJson(EnvironmentAuthInvalidError)(this, { status: 401 });
+  }
+
+  override get message(): string {
+    return `The environment rejected this client's credentials (${this.credentialFailureReason ?? this.reason}).`;
+  }
+}
+
+/** The host requires approval for this Tempo Connect device and nobody has given it yet. */
+export class EnvironmentConnectApprovalPendingError extends Schema.TaggedError<EnvironmentConnectApprovalPendingError>()(
+  "EnvironmentConnectApprovalPendingError",
+  {
+    code: Schema.Literal("connect_approval_pending"),
+    traceId: TrimmedNonEmptyString,
+  },
+  { httpApiStatus: 403 },
+) {
+  [HttpServerRespondable.symbol]() {
+    return HttpServerResponse.schemaJson(EnvironmentConnectApprovalPendingError)(this, {
+      status: 403,
+    });
+  }
+
+  override get message(): string {
+    return "This device is waiting for approval on the host.";
+  }
+}
+
+export class EnvironmentOperationForbiddenError extends Schema.TaggedError<EnvironmentOperationForbiddenError>()(
+  "EnvironmentOperationForbiddenError",
+  {
+    code: Schema.Literal("operation_forbidden"),
+    reason: EnvironmentOperationForbiddenReason,
+    traceId: TrimmedNonEmptyString,
+  },
+  { httpApiStatus: 403 },
+) {
+  [HttpServerRespondable.symbol]() {
+    return HttpServerResponse.schemaJson(EnvironmentOperationForbiddenError)(this, { status: 403 });
+  }
+
+  override get message(): string {
+    return `The environment refused this operation (${this.reason}).`;
+  }
+}
+
+export class EnvironmentInternalError extends Schema.TaggedError<EnvironmentInternalError>()(
+  "EnvironmentInternalError",
+  {
+    code: Schema.Literal("internal_error"),
+    reason: EnvironmentInternalErrorReason,
+    /** A reason safe to show the user, when the failure has one. */
+    detail: Schema.optionalKey(Schema.String),
+    traceId: TrimmedNonEmptyString,
+  },
+  { httpApiStatus: 500 },
+) {
+  [HttpServerRespondable.symbol]() {
+    return HttpServerResponse.schemaJson(EnvironmentInternalError)(this, { status: 500 });
+  }
+
+  override get message(): string {
+    return this.detail?.trim() || `The environment failed to answer this request (${this.reason}).`;
+  }
+}
+
+export const EnvironmentResourceNotFoundReason = Schema.Literals(["thread_not_found"]);
+export type EnvironmentResourceNotFoundReason = typeof EnvironmentResourceNotFoundReason.Type;
+
+export class EnvironmentResourceNotFoundError extends Schema.TaggedError<EnvironmentResourceNotFoundError>()(
+  "EnvironmentResourceNotFoundError",
+  {
+    code: Schema.Literal("not_found"),
+    reason: EnvironmentResourceNotFoundReason,
+    traceId: TrimmedNonEmptyString,
+  },
+  { httpApiStatus: 404 },
+) {
+  [HttpServerRespondable.symbol]() {
+    return HttpServerResponse.schemaJson(EnvironmentResourceNotFoundError)(this, { status: 404 });
+  }
+
+  override get message(): string {
+    return `The environment could not find what this request named (${this.reason}).`;
+  }
+}
+
+export const EnvironmentHttpCommonError = Schema.Union([
+  EnvironmentRequestInvalidError,
+  EnvironmentAuthInvalidError,
+  EnvironmentScopeRequiredError,
+  EnvironmentOperationForbiddenError,
+  EnvironmentResourceNotFoundError,
+  EnvironmentInternalError,
+  EnvironmentConnectApprovalPendingError,
+]);
+export type EnvironmentHttpCommonError = typeof EnvironmentHttpCommonError.Type;
+
+const EnvironmentAuthenticationErrors = [
+  EnvironmentAuthInvalidError,
+  EnvironmentInternalError,
+] as const;
 
 export class EnvironmentCloudEndpointUnavailableError extends Schema.TaggedError<EnvironmentCloudEndpointUnavailableError>()(
   "EnvironmentCloudEndpointUnavailableError",
@@ -486,15 +496,6 @@ export class EnvironmentAuthenticatedAuth extends HttpApiMiddleware.Service<
   error: EnvironmentAuthenticationErrors,
 }) {}
 
-const EnvironmentHttpCloudErrors = [
-  EnvironmentHttpBadRequestError,
-  EnvironmentHttpUnauthorizedError,
-  EnvironmentHttpForbiddenError,
-  EnvironmentHttpConflictError,
-  EnvironmentHttpInternalServerError,
-  EnvironmentScopeRequiredError,
-] as const;
-
 export const EnvironmentCloudRelayConfigResult = Schema.Struct({
   ok: Schema.Boolean,
   endpointRuntimeStatus: Schema.Unknown,
@@ -551,6 +552,7 @@ const TEMPO_CONNECT_TROUBLESHOOTING_SECTIONS = [
   "the-hosts-tunnel-is-offline",
   "port-7844-is-blocked-on-the-host",
   "the-tunnel-works-but-tempo-does-not-answer",
+  "tempo-on-the-host-returned-an-error",
   "the-tempo-connect-address-does-not-resolve-or-answer",
   "this-device-cant-reach-tempo-connect",
   "sign-in-account-or-link-problems",
@@ -783,6 +785,8 @@ export const EnvironmentOrchestrationShellSnapshotQuery = Schema.Struct({
    * `resumable` instead of a snapshot when the socket can replay from it.
    */
   resumeFrom: Schema.optionalKey(Schema.String),
+  /** The `eventLogId` that came with the `resumeFrom` cursor. */
+  eventLogId: Schema.optionalKey(Schema.String),
   compactShell: Schema.optionalKey(Schema.String),
   compactIds: Schema.optionalKey(Schema.String),
 });

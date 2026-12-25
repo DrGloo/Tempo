@@ -1,4 +1,8 @@
-import type { OrchestrationV2Run, OrchestrationV2RunStatus, RunId } from "@drgloo/contracts";
+import type { RunId } from "@drgloo/contracts/baseSchemas";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2RunStatus,
+} from "@drgloo/contracts/orchestrationV2";
 import { latestExecutedRun } from "@drgloo/shared/orchestrationV2ThreadError";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";

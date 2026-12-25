@@ -1,5 +1,5 @@
 import type { LinkedThreadTarget } from "@drgloo/client-runtime/linked-thread";
-import { EnvironmentId, ThreadId } from "@drgloo/contracts";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 
 /** A linked environment's thread as a right panel tab, read through `viaEnvironmentId`. */
 export type LinkedThreadSurface = {

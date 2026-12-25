@@ -5,23 +5,26 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
-import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
 import * as NodeWS from "@effect/platform-node/NodeWS";
 import {
   CommandId,
   EnvironmentId,
-  ExecutionEnvironmentDescriptor,
   MessageId,
+  ProjectId,
+  ThreadId,
+} from "@drgloo/contracts/baseSchemas";
+import {
+  ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION,
+} from "@drgloo/contracts/environment";
+import {
   OrchestrationV2ShellSnapshot,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  WsRpcGroup,
   type OrchestrationV2ThreadProjection,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { WsRpcGroup } from "@drgloo/contracts/rpc";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -30,10 +33,15 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { RpcClient, RpcSerialization } from "effect/rpc";
-import { Socket } from "effect/socket";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as RpcClient from "effect/rpc/RpcClient";
+import * as RpcSerialization from "effect/rpc/RpcSerialization";
+import * as Socket from "effect/socket/Socket";
 
 import { deviceRoute, freePort } from "./route.ts";
 
@@ -110,11 +118,13 @@ export function fingerprintSeedFile(filePath: string): string {
   return hash.digest("hex").slice(0, 16);
 }
 
-const waitForPort = Effect.fn("environment.waitForPort")(function* (
-  port: number,
+// The server listens before it serves and answers 503 until startup finishes.
+const waitForServing = Effect.fn("environment.waitForServing")(function* (
+  origin: string,
   child: ChildProcessSpawner.ChildProcessHandle,
   logPath: string,
 ) {
+  const http = yield* HttpClient.HttpClient;
   for (let attempt = 0; attempt < 120; attempt++) {
     const running = yield* child.isRunning.pipe(Effect.orElseSucceed(() => false));
     if (!running) {
@@ -123,18 +133,19 @@ const waitForPort = Effect.fn("environment.waitForPort")(function* (
         ? NodeFS.readFileSync(logPath, "utf8").trim().slice(-400)
         : "";
       return yield* new EnvironmentError({
-        message: `The server exited early (${exitCode ?? "unknown"}) before listening on ${port}.${tail ? ` ${tail}` : ""}`,
+        message: `The server exited early (${exitCode ?? "unknown"}) before serving ${origin}.${tail ? ` ${tail}` : ""}`,
       });
     }
-    const open = yield* Effect.callback<boolean>((resume) => {
-      const socket = NodeNet.connect(port, "127.0.0.1");
-      socket.once("connect", () => (socket.destroy(), resume(Effect.succeed(true))));
-      socket.once("error", () => resume(Effect.succeed(false)));
-    });
-    if (open) return;
+    const status = yield* http.get(`${origin}/.well-known/tempo/environment`).pipe(
+      Effect.map((response) => response.status),
+      Effect.orElseSucceed(() => 0),
+    );
+    if (status !== 0 && status !== 503) return;
     yield* Effect.sleep("500 millis");
   }
-  return yield* new EnvironmentError({ message: `The server never listened on ${port}.` });
+  return yield* new EnvironmentError({
+    message: `The server at ${origin} never finished starting.`,
+  });
 });
 
 /** Runs a server CLI command from `serverCheckout` and returns both output streams. */
@@ -278,7 +289,8 @@ export const startEnvironment = Effect.fn("environment.start")(function* (
       (cause) => new EnvironmentError({ message: "Starting the server failed.", cause }),
     ),
   );
-  yield* waitForPort(port, server, serverLogPath);
+  const origin = `http://127.0.0.1:${port}`;
+  yield* waitForServing(origin, server, serverLogPath);
   const route = yield* deviceRoute(port, {
     ...(input.latencyMs ? { latencyMs: input.latencyMs } : {}),
     ...(input.httpsCaDir
@@ -291,7 +303,6 @@ export const startEnvironment = Effect.fn("environment.start")(function* (
         }
       : {}),
   });
-  const origin = `http://127.0.0.1:${port}`;
   const issued = yield* runCli(
     ["auth", "session", "issue", "--base-dir", input.baseDir, "--token-only"],
     serverCheckout,

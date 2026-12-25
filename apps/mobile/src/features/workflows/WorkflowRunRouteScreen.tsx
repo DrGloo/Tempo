@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { askedAgo, workflowStartedAgo } from "@drgloo/client-runtime/relative-time";
 import {
   allWorkflowRunNodes,
   groupWorkflowRuns,
@@ -11,11 +12,12 @@ import {
   type WorkflowQuestionChoice,
   type WorkflowRunNode,
 } from "@drgloo/client-runtime/workflows";
-import { EnvironmentId, type WorkflowQuestion } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { WorkflowQuestion } from "@drgloo/contracts/workflow";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { T, Var, useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { RelativeTime } from "../../components/RelativeTime";
@@ -40,6 +42,7 @@ import {
   workflowRunFeedOf,
 } from "./WorkflowStepCard";
 import { WORKFLOW_TONE_CLASS, WorkflowChip } from "./WorkflowsScreen";
+import { useWorkflowSubjectOpener, workflowSubjectLine } from "./WorkflowSubject";
 import { WorkflowTimeline } from "./WorkflowTimeline";
 
 export type WorkflowRunParams = {
@@ -97,12 +100,7 @@ function QuestionCard(props: {
             {gt("Needs you", { $context: "workflow run status: it waits on a person" })}
           </Text>
           <Text className="text-xs text-foreground-muted">
-            <T>
-              asked{" "}
-              <Var>
-                <RelativeTime timestamp={question.askedAt} />
-              </Var>
-            </T>
+            <RelativeTime timestamp={question.askedAt} sentence={askedAgo} />
           </Text>
         </View>
       )}
@@ -178,6 +176,7 @@ function RunBody(props: { readonly environmentId: EnvironmentId; readonly node: 
   const gt = useGT();
   const m = useMessages();
   const sessionId = useEnvironmentSessionId(environmentId);
+  const subjectOpener = useWorkflowSubjectOpener(environmentId);
   const detail = useEnvironmentQuery(
     serverEnvironment.workflowRun({ environmentId, input: { runId: run.runId } }),
   );
@@ -315,14 +314,27 @@ function RunBody(props: { readonly environmentId: EnvironmentId; readonly node: 
         <View className="flex-row items-center gap-2">
           <WorkflowChip name={run.workflow} />
           <Text className="text-xs text-foreground-muted">
-            <T>
-              <Var>{run.workflow}</Var> · started{" "}
-              <Var>
-                <RelativeTime timestamp={run.startedAt} />
-              </Var>
-            </T>
+            <RelativeTime timestamp={run.startedAt} sentence={workflowStartedAgo(run.workflow)} />
           </Text>
         </View>
+        {run.subject === undefined ? null : (
+          <Pressable
+            accessibilityRole="link"
+            disabled={subjectOpener(run.subject) === null}
+            onPress={subjectOpener(run.subject) ?? undefined}
+            className="flex-row items-center gap-1.5 self-start pt-1 active:opacity-60"
+          >
+            <Text
+              className={cn(
+                "text-sm",
+                subjectOpener(run.subject) === null ? "text-foreground-secondary" : "text-primary",
+              )}
+              numberOfLines={1}
+            >
+              {workflowSubjectLine(run.subject)}
+            </Text>
+          </Pressable>
+        )}
       </View>
       {feed === null ? (
         <>

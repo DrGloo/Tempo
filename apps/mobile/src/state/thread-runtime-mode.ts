@@ -1,11 +1,8 @@
 import { runAtomCommand, squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type RuntimeMode,
-  type ThreadId,
-} from "@drgloo/contracts";
+import { AuthOrchestrationOperateScope } from "@drgloo/contracts/auth";
+import { type EnvironmentId, type ThreadId } from "@drgloo/contracts/baseSchemas";
+import { type RuntimeMode } from "@drgloo/contracts/providerPolicy";
 import { msg } from "gt-react-native";
 
 import * as Dialog from "../components/ui/Dialog";

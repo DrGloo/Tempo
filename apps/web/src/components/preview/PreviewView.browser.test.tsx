@@ -1,12 +1,13 @@
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import {
   BUILT_IN_BROWSER_PROFILES,
   DEFAULT_BROWSER_PROFILE_ID,
+} from "@drgloo/contracts/browserProfile";
+import {
   DEFAULT_PREVIEW_APPEARANCE,
   DEFAULT_PREVIEW_ZOOM_FACTOR,
-  EnvironmentId,
   FILL_PREVIEW_VIEWPORT,
-  ThreadId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/preview";
 import { type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -153,9 +154,23 @@ vi.mock(import("~/previewStateStore"), async (original) => ({
           },
   })) as never,
 }));
+vi.mock(import("~/connection/catalog"), async (original) => {
+  const { Atom } = await import("effect/reactivity");
+  const actual = await original();
+  const catalogValueAtom = Atom.make({
+    isReady: true,
+    entries: new Map([[EnvironmentId.make("environment-1"), { target: { label: "WSL" } }]]),
+  });
+  return {
+    ...actual,
+    environmentCatalog: {
+      ...actual.environmentCatalog,
+      catalogValueAtom: catalogValueAtom as never,
+    },
+  };
+});
 vi.mock(import("~/state/environments"), async (original) => ({
   ...(await original()),
-  useEnvironment: (() => ({ label: "WSL" })) as never,
   useEnvironmentHttpBaseUrl: () => "http://172.25.85.75:3773",
   usePrimaryEnvironmentId: () => null,
 }));
@@ -187,6 +202,10 @@ vi.mock(import("~/browser/previewRuntime"), async (original) => ({
   ...(await original()),
   useRendersServerTabNatively: () => mocks.nativeServerTab,
 }));
+vi.mock(import("~/hooks/useCopyToClipboard"), async (original) => ({
+  ...(await original()),
+  writeTextToClipboard: vi.fn(async () => true),
+}));
 
 vi.mock(import("~/browser/browserViewportActions"), { spy: true });
 // The real surface opens a preview stream to the server; only its box matters here.
@@ -208,6 +227,7 @@ import {
   usePreviewMiniPlayerStore,
 } from "~/previewMiniPlayerStore";
 import { dispatchPreviewAction } from "./previewActionBus";
+import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { PreviewView } from "./PreviewView";
 import { ToastProvider } from "~/components/ui/toast";
 import { ComposerHandleContext } from "~/composerHandleContext";
@@ -249,6 +269,7 @@ function annotation(id: string, screenshot: unknown = null) {
 // resetting them.
 function setup() {
   vi.clearAllMocks();
+  vi.mocked(writeTextToClipboard).mockResolvedValue(true);
   mocks.readEnvironmentScope.mockReset().mockReturnValue(true);
   mocks.setAnnotationSendEnabled.mockReset().mockResolvedValue(undefined);
   mocks.pickElement.mockReset();
@@ -300,7 +321,7 @@ describe("PreviewView", () => {
     setup();
     const artifact = savedCapture(capture.kind);
     const attachFilesToThread = vi.fn(async (_threadRef: unknown, _files: File[]) => true);
-    const attachmentLimitFor = vi.fn(() => ({ maxBytes: 1024 }));
+    const attachmentLimitFor = vi.fn(() => ({ maxBytes: 1024, indirectRoute: null }));
     await using _screen = await renderWithComposer({
       attachFilesToThread,
       attachmentLimitFor,
@@ -329,6 +350,21 @@ describe("PreviewView", () => {
     expect(mocks.readArtifact).toHaveBeenCalledOnce();
   });
 
+  it("disables Float preview over chat on an idle server tab until a page loads", async () => {
+    setup();
+    mocks.idleServerTab = true;
+    await using screen = await render(view());
+    await expect
+      .element(page.getByRole("button", { name: "Float preview over chat" }))
+      .toBeDisabled();
+
+    mocks.idleServerTab = false;
+    mocks.streamedServerTab = true;
+    await screen.rerender(view());
+    await expect
+      .element(page.getByRole("button", { name: "Float preview over chat" }))
+      .toBeEnabled();
+  });
   it("reports a capture the chat's intake declines, and keeps that result past Copy path", async () => {
     setup();
     savedCapture("recording");
@@ -336,10 +372,9 @@ describe("PreviewView", () => {
       attachFilesToThread: async () => false,
       attachmentLimitFor: () => ({ maxBytes: 1024 }),
     } as unknown as Partial<ChatComposerHandle>);
-    using writeText = vi
-      .spyOn(navigator.clipboard, "writeText")
+    vi.mocked(writeTextToClipboard)
       .mockRejectedValueOnce(new Error("Clipboard write denied."))
-      .mockResolvedValue(undefined);
+      .mockResolvedValue(true);
     await userEvent.click(page.getByRole("button", { name: "Stop recording" }));
     await userEvent.click(page.getByRole("button", { name: "Attach to chat" }));
 
@@ -362,7 +397,7 @@ describe("PreviewView", () => {
     await expect
       .element(page.getByText("The chat isn't ready to accept input right now."))
       .toBeVisible();
-    expect(writeText).toHaveBeenCalledWith("/artifacts/clip.webm");
+    expect(writeTextToClipboard).toHaveBeenCalledWith("/artifacts/clip.webm");
   });
 
   it("rejects a recording over the chat's file limit without reading it", async () => {

@@ -3,7 +3,7 @@ import {
   pullRequestChecksRefreshIntervalMs,
   resolvePullRequestDetailChecks,
 } from "@drgloo/client-runtime/pull-request-checks";
-import type { PullRequestDetail } from "@drgloo/contracts";
+import type { PullRequestDetail } from "@drgloo/contracts/pullRequest";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { composerPullRequests } from "../../state/pull-requests";
 import { useEnvironmentQuery } from "../../state/query";

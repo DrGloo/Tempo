@@ -15,9 +15,11 @@ import {
   type AndroidNavigationStyle,
 } from "../../../lib/androidNavigationStyle";
 
-import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { RegistryContext } from "@effect/atom-react";
 import { runAtomCommand } from "@drgloo/client-runtime/state/runtime";
-import { Atom, AsyncResult } from "effect/reactivity";
 
 import { Uniwind } from "uniwind";
 

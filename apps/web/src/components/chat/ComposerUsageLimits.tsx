@@ -1,4 +1,5 @@
-import type { EnvironmentId, UsageLimitsReport } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { UsageLimitsReport } from "@drgloo/contracts/providerUsageLimits";
 import type { TimestampFormat } from "@drgloo/contracts/settings";
 import { limitsNotice } from "@drgloo/shared/usageLimitsCopy";
 import { msg, T, useGT } from "gt-react";

@@ -1,5 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { SourceControlProviderKind } from "@drgloo/contracts";
+import { SourceControlProviderKind } from "@drgloo/contracts/sourceControl";
 import { normalizeGitRemoteUrl } from "@drgloo/shared/git";
 import { SpawnExecutableResolution } from "@drgloo/shared/shell";
 import { refineUnknownRemoteProvider } from "@drgloo/source-control-core/server/discovery";
@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as TestSourceControlHost from "@drgloo/source-control-testing/TestSourceControlHost";
 import * as GitLabCli from "./GitLabCli.ts";

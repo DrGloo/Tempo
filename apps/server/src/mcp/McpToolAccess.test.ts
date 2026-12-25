@@ -6,27 +6,33 @@ import {
   EventId,
   MessageId,
   NodeId,
-  OrchestratorMcpEnvironmentTarget,
-  OrchestratorMcpFailure,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderInteractionMode,
   ProviderThreadId,
   RunId,
-  RuntimeMode,
   ThreadId,
   TurnItemId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/baseSchemas";
+import {
+  OrchestratorMcpEnvironmentTarget,
+  OrchestratorMcpFailure,
+} from "@drgloo/contracts/orchestratorMcp";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { ProviderInteractionMode, RuntimeMode } from "@drgloo/contracts/providerPolicy";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import { McpServer } from "effect/ai";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
+
+import * as ProviderContinuationRequests from "@drgloo/provider-core/server/ProviderContinuationRequests";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -79,7 +85,7 @@ const seedThread = (
 const seedRun = (
   projections: ProjectionStore.ProjectionStoreV2["Service"],
   threadId: ThreadId,
-  status: "running" | "completed",
+  status: "queued" | "running" | "completed",
 ) => {
   const runId = RunId.make(`run:${threadId}`);
   return projections.apply({
@@ -751,6 +757,40 @@ it.effect("an environment change refused for a client's approved access names th
     Effect.provide(McpToolAccess.HandlersLayer.layer(layerProbeHandlers)),
     Effect.provideService(McpInvocationContext.McpInvocationContext, clientCaller("auto")),
     Effect.provide(Layer.mock(ThreadManagement.ThreadManagementService)({})),
+  ),
+);
+
+it.effect("waits for the run of a turn that the agent started on its own", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const wakes = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+    yield* wakes.offer({
+      threadId: endedThreadId,
+      providerThreadId: ProviderThreadId.make("provider-thread:wake"),
+      driver: ProviderDriverKind.make("codex"),
+      detail: null,
+    });
+    const acting = yield* call("acts_as_caller", ended).pipe(
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    const { release, settle } = yield* wakes.take;
+    release();
+    const started = wakes.track!(endedThreadId);
+    yield* seedRun(projections, endedThreadId, "queued");
+    settle();
+    yield* call("reads", ended);
+    expect(acting.pollUnsafe()).toBeUndefined();
+    yield* seedRun(projections, endedThreadId, "running");
+    started();
+    expect(yield* Fiber.join(acting)).toBe("ran");
+    // The probe server's own queue is a stub.
+  }).pipe(
+    Effect.provide(
+      ProviderContinuationRequests.layer.pipe(
+        Layer.provideMerge(probeServer()),
+        Layer.provideMerge(makeSeededThreadsLayer()),
+      ),
+    ),
   ),
 );
 

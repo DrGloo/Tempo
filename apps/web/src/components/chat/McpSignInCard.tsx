@@ -1,4 +1,4 @@
-import type { EnvironmentId, ProviderThreadId, ThreadId } from "@drgloo/contracts";
+import type { EnvironmentId, ProviderThreadId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT } from "gt-react";
 import { useMessages } from "~/i18n/messages";
@@ -102,7 +102,9 @@ export function McpSignInCard({
             {gt("Sign in to {server}", { server })}
           </p>
           {listed?.summary ? (
-            <p className="truncate text-xs text-muted-foreground">{listed.summary}</p>
+            <p dir="auto" className="truncate text-xs text-muted-foreground">
+              {listed.summary}
+            </p>
           ) : null}
         </div>
         <Button type="button" size="xs" className="shrink-0" onClick={() => void begin()}>

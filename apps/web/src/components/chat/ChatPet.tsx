@@ -13,7 +13,7 @@ import {
   type ChatPetPose,
   type ChatPetReaction,
 } from "@drgloo/client-runtime/state/chat-pet";
-import type { ScopedThreadRef } from "@drgloo/contracts";
+import { type ScopedThreadRef } from "@drgloo/contracts/environment";
 import {
   ChatPetAccessory,
   ChatPetKind,

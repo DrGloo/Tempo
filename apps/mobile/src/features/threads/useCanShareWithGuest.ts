@@ -1,8 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@drgloo/contracts";
-
-import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { canShareWithGuest } from "./guestShareAvailability";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 
 /**
  * Whether this environment offers "Share with guest": the user may create links there, and its

@@ -6,7 +6,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { TEMPO_PROJECT_FILE_NAME, type TempoProjectFile } from "@drgloo/contracts";
+import { TEMPO_PROJECT_FILE_NAME, type TempoProjectFile } from "@drgloo/contracts/tempoProjectFile";
 import { TempoProjectFileFromJson } from "@drgloo/shared/tempoProjectFile";
 
 const decodeTempoProjectFileJson = Schema.decodeEffect(TempoProjectFileFromJson);

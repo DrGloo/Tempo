@@ -5,8 +5,9 @@ import type {
   SelectedLineRange,
 } from "@pierre/diffs";
 import { FileDiff } from "@pierre/diffs/react";
+import type { PullRequestReviewPosition } from "@drgloo/contracts/pullRequest";
+import type { PullRequestReviewGuideExcerpt } from "@drgloo/contracts/pullRequestReviewGuide";
 import { type MessageResolver } from "~/i18n/messages";
-import type { PullRequestReviewGuideExcerpt, PullRequestReviewPosition } from "@drgloo/contracts";
 import { ArrowUpRightIcon } from "lucide-react";
 import { useMessages, T, useGT, Var } from "gt-react";
 import { useState } from "react";
@@ -39,13 +40,10 @@ import { excerptRows, fileDiffRows, rowsToPatch } from "@drgloo/client-runtime/r
 import type { PullRequestCompletionScope } from "../PullRequestMarkdownTextarea";
 import { excerptLoader } from "./GuideExcerpt.logic";
 import { GuideNoteMarker } from "./GuideNotes";
+import guideExcerptCss from "./guideExcerpt.css?inline";
 import { GuideProse } from "./GuideProse";
 
-const EXCERPT_UNSAFE_CSS = `${DIFF_VIEW_UNSAFE_CSS}
-[data-code]::-webkit-scrollbar-thumb {
-  background-color: var(--diffs-bg-context);
-}
-`;
+const EXCERPT_UNSAFE_CSS = DIFF_VIEW_UNSAFE_CSS + "\n" + guideExcerptCss;
 
 export interface ExcerptNoteMarker {
   readonly line: number;

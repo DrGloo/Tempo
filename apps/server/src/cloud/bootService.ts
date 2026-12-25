@@ -1,4 +1,4 @@
-import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@drgloo/contracts";
+import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@drgloo/contracts/desktopBootstrap";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -10,6 +10,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Random from "effect/Random";
 import * as Schedule from "effect/Schedule";
 import { CliError } from "effect/cli";
 import { HttpClient } from "effect/http";
@@ -151,6 +152,13 @@ export function renderBootServiceUnit(plan: BootServicePlan): string {
 function escapeXmlText(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
+
+const LAUNCHD_HANDOFF_SCRIPT =
+  'plist=$1; target=$2; shift 2; "$@"; status=$?; rm -f "$plist"; launchctl bootout "$target" >/dev/null 2>&1 || true; exit "$status"';
+
+// Shell, not `tempo service restart`: the unit's launcher copy lacks the modules a CLI command loads.
+const LAUNCHD_RELOAD_SCRIPT =
+  'launchctl bootout --wait "$1"; launchctl enable "$1"; launchctl bootstrap "$2" "$3" || launchctl bootstrap "$2" "$3"';
 
 /** Launch agents cannot rely on the user's shell or PATH. */
 export function renderBootServicePlist(
@@ -852,9 +860,11 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   // Root under sudo must not reach or start a separate root service.
   const rootUnderSudo =
     uid === 0 && (yield* Config.String("SUDO_USER").pipe(Config.withDefault(""))) !== "";
-  const runningInsideService = [BOOT_SERVICE_UNIT_FILE, BOOT_SERVICE_TASK_FILE].includes(
-    yield* Config.String(SERVICE_UNIT_ENV).pipe(Config.withDefault("")),
-  );
+  const runningInsideService = [
+    BOOT_SERVICE_UNIT_FILE,
+    BOOT_SERVICE_PLIST_FILE,
+    BOOT_SERVICE_TASK_FILE,
+  ].includes(yield* Config.String(SERVICE_UNIT_ENV).pipe(Config.withDefault("")));
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const processRunner = yield* ProcessRunner.ProcessRunner;
@@ -1162,10 +1172,17 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     runner.run({ command, args, timeout: Duration.seconds(5) }).pipe(Effect.option);
   const succeeded = (result: Option.Option<ProcessRunner.ProcessRunOutput>) =>
     Option.isSome(result) && result.value.code === 0;
-  const launchdJobLoaded = probe("launchctl", [
+  const launchdJobState = probe("launchctl", [
     "print",
     `gui/${uid}/${BOOT_SERVICE_LAUNCHD_LABEL}`,
-  ]).pipe(Effect.map(succeeded));
+  ]).pipe(
+    Effect.map((result) => {
+      if (succeeded(result)) return "loaded";
+      // launchctl exits 113 when the service is absent from the gui domain.
+      return Option.isSome(result) && result.value.code === 113 ? "unloaded" : "unknown";
+    }),
+  );
+  const launchdJobLoaded = Effect.map(launchdJobState, (state) => state === "loaded");
   const readLaunchdProblems = Effect.fn("cloud.boot_service.read_launchd_problems")(function* () {
     const [loaded, disabled] = yield* Effect.all(
       [launchdJobLoaded, probe("launchctl", ["print-disabled", `gui/${uid}`])],
@@ -1310,6 +1327,80 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     );
   const handOffRestart = (handoff: BootServiceHandoff) =>
     runSteps(handoff.prepare).pipe(Effect.andThen(stopForRestart(handoff.restart, true)));
+  // `bootout` from inside the launch agent kills this process before `bootstrap` runs, so a
+  // one-shot agent runs the command outside that job. Only a reload picks up a rewritten plist.
+  const handOffToLaunchAgent = Effect.fn("cloud.boot_service.hand_off_to_launch_agent")(function* (
+    program: ReadonlyArray<string>,
+    run: typeof runSteps = runSteps,
+  ) {
+    const domainTarget = `gui/${uid}`;
+    const runtimeDir = path.join(input.baseDir, "runtime");
+    const id = (yield* Random.nextIntBetween(0, 0xffffffff)).toString(16).padStart(8, "0");
+    const label = `${BOOT_SERVICE_LAUNCHD_LABEL}.handoff.${id}`;
+    const plistPath = path.join(runtimeDir, `.handoff-${id}.plist`);
+    const plist = [
+      `<?xml version="1.0" encoding="UTF-8"?>`,
+      `<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">`,
+      `<plist version="1.0">`,
+      `<dict>`,
+      `  <key>Label</key>`,
+      `  <string>${label}</string>`,
+      `  <key>ProgramArguments</key>`,
+      `  <array>`,
+      ...[
+        "/bin/sh",
+        "-c",
+        LAUNCHD_HANDOFF_SCRIPT,
+        "_",
+        plistPath,
+        `${domainTarget}/${label}`,
+        ...program,
+      ].map((argument) => `    <string>${escapeXmlText(argument)}</string>`),
+      `  </array>`,
+      `  <key>EnvironmentVariables</key>`,
+      `  <dict>`,
+      `    <key>HOME</key>`,
+      `    <string>${escapeXmlText(homeDir)}</string>`,
+      `    <key>PATH</key>`,
+      `    <string>${escapeXmlText(environmentPath)}</string>`,
+      ...(installBinDir === undefined
+        ? []
+        : [
+            `    <key>TEMPO_INSTALL_BIN_DIR</key>`,
+            `    <string>${escapeXmlText(installBinDir)}</string>`,
+          ]),
+      `    <key>${SERVICE_UNIT_ENV}</key>`,
+      `    <string></string>`,
+      `  </dict>`,
+      `  <key>WorkingDirectory</key>`,
+      `  <string>${escapeXmlText(homeDir)}</string>`,
+      `  <key>RunAtLoad</key>`,
+      `  <true/>`,
+      `  <key>KeepAlive</key>`,
+      `  <false/>`,
+      `  <key>StandardOutPath</key>`,
+      `  <string>${escapeXmlText(logPath)}</string>`,
+      `  <key>StandardErrorPath</key>`,
+      `  <string>${escapeXmlText(logPath)}</string>`,
+      `</dict>`,
+      `</plist>`,
+      ``,
+    ].join("\n");
+    yield* fs.makeDirectory(runtimeDir, { recursive: true }).pipe(
+      Effect.andThen(fs.writeFileString(plistPath, plist, { mode: 0o600 })),
+      Effect.mapError((cause) => new BootServiceInstallError({ cause })),
+      Effect.andThen(
+        run([
+          {
+            step: "handing off to a one-shot launch agent",
+            command: "launchctl",
+            args: ["bootstrap", domainTarget, plistPath],
+          },
+        ]),
+      ),
+      Effect.onError(() => fs.remove(plistPath, { force: true }).pipe(Effect.ignore)),
+    );
+  });
 
   const install = Effect.fn("cloud.boot_service.install")(function* (options?: {
     readonly allowDowngrade?: boolean;
@@ -1425,6 +1516,26 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
         "--base-dir",
         // systemd expands $VAR in arguments (not in the executable path).
         input.baseDir.replaceAll("$", () => "$$"),
+        ...(options?.allowDowngrade === true ? ["--allow-downgrade"] : []),
+      ]);
+      const unit = yield* readUnit().pipe(
+        Effect.mapError((cause) => new BootServiceInstallError({ cause })),
+      );
+      return { ...planForUnit(unit), handedOff: true };
+    }
+    if (
+      installed &&
+      start &&
+      runningInsideService &&
+      manager.kind === "launchd" &&
+      (yield* launchdJobState) !== "unloaded"
+    ) {
+      yield* handOffToLaunchAgent([
+        runtimePaths.entryPath,
+        "service",
+        "install",
+        "--base-dir",
+        input.baseDir,
         ...(options?.allowDowngrade === true ? ["--allow-downgrade"] : []),
       ]);
       const unit = yield* readUnit().pipe(
@@ -1555,6 +1666,26 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     const installedBaseDir = bootServiceBaseDirOf(unit.value);
     if (installedBaseDir === undefined || !(yield* isThisHome(installedBaseDir))) {
       return "skipped" as const;
+    }
+    if (
+      runningInsideService &&
+      manager.kind === "launchd" &&
+      (yield* launchdJobState) !== "unloaded"
+    ) {
+      const domainTarget = `gui/${uid}`;
+      yield* handOffToLaunchAgent(
+        [
+          "/bin/sh",
+          "-c",
+          LAUNCHD_RELOAD_SCRIPT,
+          "_",
+          `${domainTarget}/${BOOT_SERVICE_LAUNCHD_LABEL}`,
+          domainTarget,
+          unitPath,
+        ],
+        (steps) => stopForRestart(steps, true),
+      );
+      return "queued" as const;
     }
     // Writes no state, and the launcher lets an update transition in flight
     // finish before the queued stop tears it down.

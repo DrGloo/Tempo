@@ -1,6 +1,5 @@
-import type { EnvironmentId, ProjectId } from "@drgloo/contracts";
-import { T, useGT } from "gt-react";
-import { useMessages } from "~/i18n/messages";
+import type { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import { T, useGT, useMessages } from "gt-react";
 import { reviewCommentRangeText } from "~/lib/composerContextRecords";
 import { isMacPlatform } from "~/lib/utils";
 import { MessageCircle, Trash2 } from "lucide-react";

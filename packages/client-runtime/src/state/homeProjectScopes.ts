@@ -1,10 +1,9 @@
+import type { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@drgloo/contracts/environment";
 import type {
-  EnvironmentId,
-  ProjectId,
-  ScopedProjectRef,
   SidebarProjectGroupingMode,
   SidebarProjectSortOrder,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/settings";
 import * as Arr from "effect/Array";
 import type { MessageResolver } from "@drgloo/shared/messageResolver";
 import * as Order from "effect/Order";
@@ -15,6 +14,7 @@ import {
   buildProjectGroups,
   memberIconFallbacks,
   pickableProjectGroups,
+  projectDisplayNamesByKey,
   resolveScratchProjectScopeKey,
 } from "./projectGrouping.ts";
 import { getThreadSortTimestamp, toSortableTimestamp } from "./threadSort.ts";
@@ -94,6 +94,20 @@ export function homeProjectIconFallbacksByKey(scopes: ReadonlyArray<HomeProjectS
   );
 }
 
+export function homeProjectDisplayNamesByKey(
+  projects: ReadonlyArray<EnvironmentProject>,
+  scopes: ReadonlyArray<HomeProjectScope>,
+) {
+  return projectDisplayNamesByKey(
+    projects,
+    scopes.map((scope) => ({
+      key: scope.key,
+      label: scope.title,
+      memberProjectRefs: scope.projectRefs,
+    })),
+  );
+}
+
 /** The scope the thread list's project filter shows; an archived or unknown key shows all projects. */
 export function resolveHomeProjectFilterScope(
   scopes: ReadonlyArray<HomeProjectScope>,
@@ -130,7 +144,7 @@ export function findHomeProjectScope(
   );
 }
 
-function sortHomeProjectScopes(input: {
+export function sortHomeProjectScopes(input: {
   readonly scopes: ReadonlyArray<HomeProjectScope>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly pendingTasks: ReadonlyArray<{
@@ -192,6 +206,34 @@ function sortHomeProjectScopes(input: {
       }),
     ),
   );
+}
+
+/** Home's project order across every environment, in the shape `sortProjectsByGroupOrder` takes. */
+export function homeProjectGroupOrder(
+  input: {
+    readonly projects: ReadonlyArray<EnvironmentProject>;
+    readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+    readonly projectGroupingMode: SidebarProjectGroupingMode;
+  },
+  resolve: MessageResolver = mFallback,
+) {
+  return sortHomeProjectScopes({
+    scopes: buildHomeProjectScopes(
+      {
+        projects: input.projects,
+        environmentId: null,
+        projectGroupingMode: input.projectGroupingMode,
+      },
+      resolve,
+    ),
+    threads: input.threads,
+    pendingTasks: [],
+    projectSortOrder: "updated_at",
+  }).map((scope) => ({
+    memberProjectRefs: scope.projectRefs,
+    pinned: scope.pinned,
+    archived: scope.archived,
+  }));
 }
 
 /** Boring-mode folder scopes in activity order with archived projects last. */

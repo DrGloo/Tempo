@@ -56,37 +56,6 @@ describe("OpenCode2Client authorization", () => {
   );
 });
 
-// Frames captured from OpenCode 2.1.4, which no longer sends `data.recent`.
-const COMPACTION_FRAMES = [
-  {
-    id: "evt_17fbf08bf0027kXxWvCuGCkaol",
-    created: 1793144588479,
-    type: "session.compaction.started",
-    location: { directory: "/tmp/proj" },
-    data: {
-      sessionID: "ses_e80415922ffetjml4RUW7tRPQL",
-      reason: "manual",
-      inputID: "msg_17fbf08b10019CxokkaEaAaZ8f",
-    },
-    durable: { aggregateID: "ses_e80415922ffetjml4RUW7tRPQL", seq: 16, version: 1 },
-  },
-  {
-    id: "evt_17fbf1179001YzrfiloDXDkGMV",
-    created: 1793144590713,
-    type: "session.compaction.ended",
-    location: { directory: "/tmp/proj" },
-    data: {
-      sessionID: "ses_e80415922ffetjml4RUW7tRPQL",
-      reason: "manual",
-      model: { id: "claude-haiku-5-5", providerID: "anthropic", variant: "default" },
-      text: "## Objective\n- (none)",
-      tokens: { input: 4, output: 140, reasoning: 0, cache: { read: 5113, write: 10821 } },
-      cost: 0.001474155,
-    },
-    durable: { aggregateID: "ses_e80415922ffetjml4RUW7tRPQL", seq: 18, version: 1 },
-  },
-];
-
 describe("OpenCode2Client event subscription", () => {
   it.effect("times out and cancels a subscription with no response headers", () =>
     Effect.gen(function* () {
@@ -116,18 +85,44 @@ describe("OpenCode2Client event subscription", () => {
     }),
   );
 
-  it.effect("delivers compaction events from OpenCode 2.1", () =>
+  it.effect("delivers compactions from OpenCode 2.1, which sends no recent", () =>
     Effect.gen(function* () {
+      const sessionID = "ses_e80415922ffetjml4RUW7tRPQL";
+      // Captured from OpenCode 2.1.4.
+      const frames = [
+        {
+          id: "evt_17fbf08bf0027kXxWvCuGCkaol",
+          created: 1793144588479,
+          type: "session.compaction.started",
+          location: { directory: "/tmp/proj" },
+          data: { sessionID, reason: "manual", inputID: "msg_17fbf08b10019CxokkaEaAaZ8f" },
+          durable: { aggregateID: sessionID, seq: 16, version: 1 },
+        },
+        {
+          id: "evt_17fbf1179001YzrfiloDXDkGMV",
+          created: 1793144590713,
+          type: "session.compaction.ended",
+          location: { directory: "/tmp/proj" },
+          data: {
+            sessionID,
+            reason: "manual",
+            model: { id: "claude-haiku-5-5", providerID: "anthropic", variant: "default" },
+            text: "## Objective\n- (none)",
+            tokens: { input: 4, output: 140, reasoning: 0, cache: { read: 5113, write: 10821 } },
+            cost: 0.001474155,
+          },
+          durable: { aggregateID: sessionID, seq: 18, version: 1 },
+        },
+      ];
       const transport = Layer.succeed(
         HttpClient.HttpClient,
         HttpClient.make((request) =>
           Effect.succeed(
             HttpClientResponse.fromWeb(
               request,
-              new Response(
-                COMPACTION_FRAMES.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join(""),
-                { headers: { "content-type": "text/event-stream" } },
-              ),
+              new Response(frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join(""), {
+                headers: { "content-type": "text/event-stream" },
+              }),
             ),
           ),
         ),
@@ -139,7 +134,9 @@ describe("OpenCode2Client event subscription", () => {
         baseUrl: "http://127.0.0.1:4096",
         password: "test-password",
       });
+
       const received = yield* Stream.runCollect(yield* events);
+
       assert.deepStrictEqual(
         received.map((event) => event.type),
         ["session.compaction.started", "session.compaction.ended"],
@@ -164,7 +161,7 @@ const compaction = (fields: Record<string, unknown>) => ({
   ...fields,
 });
 
-const listHistory = (messages: ReadonlyArray<unknown>) =>
+const listHistory = (messages: ReadonlyArray<unknown>, encode = JSON.stringify) =>
   Effect.gen(function* () {
     const transport = Layer.succeed(
       HttpClient.HttpClient,
@@ -173,7 +170,7 @@ const listHistory = (messages: ReadonlyArray<unknown>) =>
           assert.include(request.url, "/api/session/ses_repro/message");
           return HttpClientResponse.fromWeb(
             request,
-            new Response(JSON.stringify({ data: messages, cursor: {} }), {
+            new Response(encode({ data: messages, cursor: {} }), {
               headers: { "content-type": "application/json" },
             }),
           );
@@ -217,6 +214,15 @@ describe("OpenCode2Client message history", () => {
         recent:
           "metadata" in fields && "recent" in fields.metadata ? previous.id : (fields.recent ?? ""),
       });
+    }),
+  );
+  it.effect("fills a compaction whose type is written with a unicode escape", () =>
+    Effect.gen(function* () {
+      const history = yield* listHistory([previous, compaction({ status: "completed" })], (body) =>
+        JSON.stringify(body).replace('"compaction"', String.raw`"compactio\u006e"`),
+      );
+
+      assert.deepInclude(history.data[1], { type: "compaction", recent: "" });
     }),
   );
 

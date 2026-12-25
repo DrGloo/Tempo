@@ -1,6 +1,7 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
@@ -67,15 +68,19 @@ console.log(
   `Cached tests: ${files.length} files, ${groupSize} per task, concurrency ${concurrency}`,
 );
 const run = NodeCrypto.randomBytes(16).toString("hex");
-const env = {
-  ...process.env,
-  TEMPO_CACHED_TESTS: JSON.stringify({
+const requestDirectory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cached-tests-"));
+process.once("exit", () => NodeFS.rmSync(requestDirectory, { recursive: true, force: true }));
+const requestFile = NodePath.join(requestDirectory, "request.json");
+NodeFS.writeFileSync(
+  requestFile,
+  JSON.stringify({
     run,
     files,
     groupSize,
     uncached: values.uncached.map((file) => relativeTestPath(root, NodePath.resolve(file))),
   }),
-};
+);
+const env = { ...process.env, TEMPO_CACHED_TESTS_FILE: requestFile };
 const vp = NodeURL.fileURLToPath(import.meta.resolve("vite-plus/bin"));
 const runVp = (args: string[]) =>
   NodeChildProcess.spawnSync(process.execPath, [vp, ...args], {

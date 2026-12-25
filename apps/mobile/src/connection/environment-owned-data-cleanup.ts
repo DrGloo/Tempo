@@ -1,7 +1,7 @@
 import { safeErrorLogAttributes } from "@drgloo/client-runtime/errors";
 import { Persistence } from "@drgloo/client-runtime/platform";
 import { clearIssueCommentDraftsEnvironment } from "@drgloo/client-runtime/state/issues";
-import type { EnvironmentId } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";

@@ -1,6 +1,5 @@
-import type { ScopedThreadRef } from "@drgloo/contracts";
-import { msg } from "gt-react";
-import { useMessages } from "../../i18n/messages";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
+import { msg, useMessages } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
 import { DiscoveryListRow } from "../ui/discovery-list";

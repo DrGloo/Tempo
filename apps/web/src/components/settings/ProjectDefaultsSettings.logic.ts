@@ -1,4 +1,6 @@
-import type { ModelSelection, ProjectId, ServerProvider } from "@drgloo/contracts";
+import type { ProjectId } from "@drgloo/contracts/baseSchemas";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
+import type { ServerProvider } from "@drgloo/contracts/server";
 import { m } from "~/i18n/messages";
 import type { UnifiedSettings } from "@drgloo/contracts/settings";
 import { msg } from "gt-react";

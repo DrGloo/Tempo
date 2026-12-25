@@ -1,14 +1,9 @@
 import { presentThreadShell } from "@drgloo/client-runtime/state/shell";
+import type { EnvironmentId, ThreadId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
+import type { RuntimeMode, ProviderInteractionMode } from "@drgloo/contracts/providerPolicy";
 import { m } from "../../i18n/messages";
-import type {
-  EnvironmentId,
-  ThreadId,
-  ProjectId,
-  ModelRouting,
-  ModelSelection,
-  RuntimeMode,
-  ProviderInteractionMode,
-} from "@drgloo/contracts";
+import { type ModelRouting } from "@drgloo/contracts/autoRouting";
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react-native";
 

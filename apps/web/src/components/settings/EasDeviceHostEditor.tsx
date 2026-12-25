@@ -5,13 +5,9 @@ import { msg, T, useGT } from "gt-react";
 import { useId, useRef, useState } from "react";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
-import {
-  isSecretReference,
-  type DeviceEasAccount,
-  type EasDeviceHostConfig,
-  type EnvironmentId,
-  type SettingsSecretValue,
-} from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { DeviceEasAccount, EasDeviceHostConfig } from "@drgloo/contracts/device";
+import { isSecretReference, type SettingsSecretValue } from "@drgloo/contracts/settingsSecretValue";
 import { XIcon } from "lucide-react";
 
 import { deviceEasAccountCheck, deviceEnvironment } from "../../state/device";

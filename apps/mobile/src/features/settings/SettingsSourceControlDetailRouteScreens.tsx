@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import { useAtomValue } from "@effect/atom-react";
 import type { StaticScreenProps } from "@react-navigation/native";
 import {
@@ -6,16 +7,13 @@ import {
   issueTrackerSummary,
 } from "@drgloo/client-runtime/state/issue-trackers";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type SourceControlProviderKind,
-} from "@drgloo/contracts";
-import * as Option from "effect/Option";
+import { sourceControlProviderSummary } from "@drgloo/client-runtime/source-control-clients";
+import { AuthSettingsWriteScope } from "@drgloo/contracts/auth";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { SourceControlProviderKind } from "@drgloo/contracts/sourceControl";
 import { T, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
 import { AppText as Text } from "../../components/ui/AppText";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useEnvironments } from "../../state/environments";
@@ -33,7 +31,6 @@ import { SettingsSection } from "./components/SettingsSection";
 import {
   SourceControlHostFieldsForm,
   SourceControlTokenForm,
-  sourceControlProviderSummary,
 } from "./components/SourceControlProvidersSection";
 import { AppSignInRow } from "./components/SourceControlSignInSection";
 import type { SettingsTarget } from "./settings-environment-filter";

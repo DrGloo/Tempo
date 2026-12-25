@@ -1,4 +1,4 @@
-import type { UsageProviderKind } from "@drgloo/contracts";
+import type { UsageProviderKind } from "@drgloo/contracts/usage";
 import type { DailyTotals } from "@drgloo/shared/usageMerge";
 
 import { PROVIDER_ORDER } from "./usageProviders";

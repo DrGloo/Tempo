@@ -1,11 +1,8 @@
 import { mFallback, msg } from "gt-i18n";
-import type { MessageResolver } from "@drgloo/shared/messageResolver";
-
-import type {
-  AuthMcpClientAccess,
-  EnvironmentId,
-  OrchestrationV2TurnItem,
-} from "@drgloo/contracts";
+import type { AuthMcpClientAccess } from "@drgloo/contracts/auth";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { OrchestrationV2TurnItem } from "@drgloo/contracts/orchestrationV2";
+import { type MessageResolver } from "@drgloo/shared/messageResolver";
 
 import type { LinkableMachine } from "./linkRequest.ts";
 

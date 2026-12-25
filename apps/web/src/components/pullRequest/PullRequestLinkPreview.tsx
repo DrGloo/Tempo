@@ -3,7 +3,8 @@ import { isAtomCommandInterrupted } from "@drgloo/client-runtime/state/runtime";
 import { T, Var } from "gt-react";
 import { useMessages } from "~/i18n/messages";
 import { parsePullRequestAnchor, pullRequestLinkCommit } from "@drgloo/shared/pullRequestAnchor";
-import type { EnvironmentId, PullRequestRef } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { PullRequestRef } from "@drgloo/contracts/pullRequest";
 import {
   cloneElement,
   useRef,
@@ -228,7 +229,11 @@ function LinkedComment({
         ) : (
           <>
             {author}
-            <PullRequestReviewOutcomeBadge outcome={outcome} className="shrink-0" />
+            <PullRequestReviewOutcomeBadge
+              outcome={outcome}
+              historical={subject.approvalConfirmed === false}
+              className="shrink-0"
+            />
           </>
         )}
         <span aria-hidden>·</span>

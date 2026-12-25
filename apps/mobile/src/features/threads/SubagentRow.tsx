@@ -6,15 +6,14 @@ import {
 } from "@drgloo/client-runtime/state/provider-instance-display";
 import { resolveSubagentMetadata } from "@drgloo/client-runtime/state/subagent-display";
 import { formatSubagentEffort } from "@drgloo/client-runtime/state/thread-execution";
+import type { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import type { OrchestrationProjectShell } from "@drgloo/contracts/orchestrationProject";
 import type {
-  EnvironmentId,
-  OrchestrationProjectShell,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadShell,
-  ProjectId,
-  ProviderInstanceId,
-  ServerConfig,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { ServerConfig } from "@drgloo/contracts/server";
 import { msg, T, useMessages, Var } from "gt-react-native";
 import type { ComponentProps, ReactNode } from "react";
 import { View } from "react-native";

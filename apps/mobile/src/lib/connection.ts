@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { type EnvironmentConnectionPhase } from "@drgloo/client-runtime/connection";
 
 export interface SavedRemoteConnection {

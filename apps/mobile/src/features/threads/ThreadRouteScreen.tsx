@@ -1,10 +1,14 @@
-import { useMissingWorkspace } from "./useThreadWorkspace";
-import { msg } from "gt-react-native";
-import { type ThreadSyncError } from "@drgloo/client-runtime/state/threads";
-import { useSideChats } from "../../state/entities";
-import { useThreadShell } from "../../state/entities";
 import * as Dialog from "../../components/ui/Dialog";
-import { type EnvironmentConnectionPhase } from "@drgloo/client-runtime/connection";
+import * as Option from "effect/Option";
+import * as Atom from "effect/reactivity/Atom";
+import * as DateTime from "effect/DateTime";
+import { workspacePreparationRetryRunIds } from "@drgloo/client-runtime/state/turn-item-presentation";
+import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
+import { msg, useGT, useMessages } from "gt-react-native";
+import { type ThreadSyncError, threadErrorText } from "@drgloo/client-runtime/state/threads";
+import { useSideChats, useThreadShell, useProjects } from "../../state/entities";
+import { projectPanelPath } from "@drgloo/client-runtime/project-entry-path";
+import type { EnvironmentConnectionPhase } from "@drgloo/client-runtime/connection";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { useRememberThreadProject } from "./useRememberThreadProject";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
@@ -14,6 +18,10 @@ import { buildProjectThreadStartTurnInput } from "../../lib/projectThreadStartTu
 import { useWorktreeSetup } from "./use-worktree-setup";
 import { worktreeSetupAgentStarted } from "@drgloo/client-runtime/worktree-setup";
 import { AppBar, type AppBarMenu, type AppBarMenuItem } from "../../components/ui/AppBar";
+import {
+  backgroundWorkRefusedRunId,
+  isBackgroundWorkRefusal,
+} from "@drgloo/client-runtime/state/thread-execution";
 import { resolveThreadRequest } from "@drgloo/client-runtime/state/thread-status";
 import { threadHandoffClosesComposer } from "@drgloo/client-runtime/state/peerLinks";
 import {
@@ -33,23 +41,19 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type ComponentProps,
 } from "react";
 import { vcsActionLabelText } from "@drgloo/client-runtime/state/vcs";
-import { useGT, useMessages } from "gt-react-native";
-import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  isProviderNativeSubagentThread,
-  MessageId,
-  ThreadId,
-  type ProjectScript,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/auth";
+import { EnvironmentId, MessageId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { isProviderNativeSubagentThread } from "@drgloo/contracts/orchestrationV2";
+import type { ProjectScript } from "@drgloo/contracts/project";
+import { DEFAULT_SERVER_SETTINGS } from "@drgloo/contracts/settings";
 import {
   projectScriptCwd,
   projectScriptRuntimeEnv,
@@ -58,7 +62,7 @@ import {
 } from "@drgloo/shared/projectScripts";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { useConnectionsReady, workspaceConnections } from "../../state/workspace";
-import { useEnvironmentShellReadiness } from "../../state/shell";
+import { useEnvironmentShellReadiness, useShellRemovedThread } from "../../state/shell";
 import { restoredNewTaskDraftKey } from "../../state/new-task-draft-key";
 import { clearPendingThreadCreationOutcome } from "../../state/pending-thread-creation";
 import { recoverFailedThreadDraft } from "../../state/recover-failed-thread-draft";
@@ -79,7 +83,6 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useDelayedStatus } from "../../lib/useDelayedStatus";
 import { connectionRetryLabel } from "./floating-working-status";
 import { scopeThreadRef } from "@drgloo/client-runtime/environment";
-
 import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
 import { connectionTone } from "../connection/connectionTone";
 import { runtimeConnectionErrorText } from "../connection/environmentStatusText";
@@ -94,7 +97,9 @@ import {
 } from "@drgloo/client-runtime/state/runtime";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import {
-  useSelectedQuietThreadStructure,
+  useQuietVisibleTurnItemsValue,
+  useSelectedThreadOutline,
+  useThreadStructureValue,
   useSelectedThreadDetailError,
   useSelectedThreadDetailHistory,
   useSelectedThreadDetailStatus,
@@ -121,14 +126,19 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useSelectedThreadGitActions } from "../../state/use-selected-thread-git-actions";
 import { useSelectedThreadRequests } from "../../state/use-selected-thread-requests";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
+import { useMissingWorkspace } from "./useThreadWorkspace";
+import { threadComposerErrorsAtom } from "../../state/thread-composer-error";
 import { useThreadComposerState } from "../../state/use-thread-composer-state";
+import type {
+  ThreadStructure,
+  ThreadStructureVisibleTurnItem,
+} from "@drgloo/client-runtime/state/models";
 import { resolveMergeBackTargetThreadId } from "@drgloo/client-runtime/state/thread-relationships";
-import { SYNCING_SHOW_DELAY_MS } from "@drgloo/client-runtime/state/shell";
+import { resolveProjectDisplayTitle } from "@drgloo/client-runtime/state/project-grouping";
+import { scratchProjectDefaultLabel } from "@drgloo/client-runtime/state/scratch-project-title";
+import { type EnvironmentProject, SYNCING_SHOW_DELAY_MS } from "@drgloo/client-runtime/state/shell";
 import { resolveLatestMergeBackRun } from "@drgloo/client-runtime/state/thread-workflows";
 import { threadEnvironment, unconfirmedEnvironmentAtom } from "../../state/threads";
-import * as DateTime from "effect/DateTime";
-import { threadErrorText } from "@drgloo/client-runtime/state/threads";
-import { useProjects } from "../../state/entities";
 import {
   projectThreadContentPresentation,
   threadSyncStatusLabel,
@@ -146,6 +156,7 @@ import {
   threadRouteConnectionWait,
   threadRouteIsHydrating,
   threadRouteOpensDraft,
+  reopenedThreadOutcome,
   threadUnavailableReason,
   type ThreadUnavailableReason,
 } from "./thread-route-hydration";
@@ -163,6 +174,17 @@ import { useStartSideChat } from "./useStartSideChat";
 import { useThreadStatusAnnouncements } from "./useThreadStatusAnnouncements";
 import type { ThreadInspectorMode, ThreadInspectorTarget } from "./thread-inspector-navigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import {
+  forgetWorkspaceThread,
+  workspaceThreadReopening,
+} from "../layout/workspace/workspace-selection-store";
+
+const selectHasDeferredTurnWork = (rows: ReadonlyArray<ThreadStructureVisibleTurnItem>) =>
+  rows.some((row) => row.item.deferredWork?.deferredTurn === true);
+
+const selectRetryablePreparation = (structure: ThreadStructure | null) =>
+  structure !== null &&
+  workspacePreparationRetryRunIds(structure.runs, structure.turnItems).size > 0;
 
 function firstRouteParam(value: string | string[] | undefined): string | null {
   const first = Array.isArray(value) ? value[0] : value;
@@ -452,6 +474,26 @@ function ThreadConnectionWaitScreen(props: {
   );
 }
 
+/**
+ * A chat the workspace reopened by itself and that is archived or deleted: back to the list, for
+ * good. Render it only for the focused route: going back acts on the page in front.
+ */
+function ReopenedThreadClose(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+}) {
+  const goBack = useWorkspaceBackNavigation();
+  const close = useEffectEvent(() => {
+    forgetWorkspaceThread(props.environmentId, props.threadId);
+    goBack();
+  });
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- leaves this route for the list on mount: the workspace reopened the chat by itself and it is gone
+  useEffect(() => {
+    close();
+  }, []);
+  return <OpeningThreadLoadingScreen />;
+}
+
 /** A thread that can't load opens a new task in its environment instead of a dead end. */
 function UnavailableThreadDraftRedirect(props: { readonly environmentId: EnvironmentId }) {
   const navigation = useNavigation();
@@ -500,7 +542,7 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
   const gt = useGT();
   useAndroidWorkspaceBack();
   const connectionsReady = useConnectionsReady();
-  const { selectedThread } = useThreadSelection();
+  const { selectedThread, selectedThreadListed } = useThreadSelection();
   const params = props.route.params ?? {};
   const environmentIdRaw = firstRouteParam(params.environmentId);
   const threadIdRaw = firstRouteParam(params.threadId);
@@ -532,6 +574,28 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
     setErrorBeforeConnected(detailError);
   }
   const routeThreadShown = selectedThread !== null && selectedThreadKey === routeThreadKey;
+  const focused = useIsFocused();
+  const reopening =
+    routeName === "Thread" &&
+    !props.inspectorPresentation &&
+    environmentId !== null &&
+    threadIdRaw !== null
+      ? workspaceThreadReopening(environmentId, ThreadId.make(threadIdRaw))
+      : null;
+  const [provenReopening, setProvenReopening] = useState<number | null>(null);
+  if (
+    reopening !== null &&
+    selectedThreadListed &&
+    routeEnvironmentShellState.synced &&
+    provenReopening !== reopening
+  ) {
+    setProvenReopening(reopening);
+  }
+  const reopenedUnproven = reopening !== null && provenReopening !== reopening;
+  const removedByShell = useShellRemovedThread(
+    environmentId,
+    threadIdRaw === null ? null : ThreadId.make(threadIdRaw),
+  );
   const [shownThreadKey, setShownThreadKey] = useState<string | null>(null);
   // The screen is reused across threads, so a thread shown on an earlier visit doesn't count.
   const nextShownThreadKey =
@@ -584,6 +648,30 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
     return withInspectorHeader(<OpeningThreadLoadingScreen />);
   }
 
+  const detailHasError = threadDetailErrorIsCurrent({
+    connectionState: routeConnectionState,
+    error: detailError,
+    errorBeforeConnected,
+  });
+  const reopened = reopenedUnproven
+    ? reopenedThreadOutcome({
+        alone: focused && params.inspector === undefined,
+        removed: removedByShell,
+        isLoadingConnections: !connectionsReady,
+        environmentRegistered: routeEnvironmentRuntime !== null,
+        connectionState: routeConnectionState,
+        detailStatus,
+        detailHasError,
+        thread: routeThreadShown ? selectedThread : null,
+      })
+    : "keep";
+  if (reopened === "close") {
+    return (
+      <ReopenedThreadClose environmentId={environmentId} threadId={ThreadId.make(threadIdRaw)} />
+    );
+  }
+  if (reopened === "wait") return <OpeningThreadLoadingScreen />;
+
   if (routeThreadShown) {
     // ThreadRouteContent draws its own inspector header so it can show the sync status.
     return (
@@ -605,11 +693,7 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
     shellStatus: routeEnvironmentShellState.status,
     shellHasError: routeEnvironmentShellState.hasError,
     detailStatus,
-    detailHasError: threadDetailErrorIsCurrent({
-      connectionState: routeConnectionState,
-      error: detailError,
-      errorBeforeConnected,
-    }),
+    detailHasError,
   });
 
   // Once an attempt has failed, later attempts show on the wait screen instead of the loading screen.
@@ -660,6 +744,35 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
   );
 }
 
+function ThreadRouteHeader(
+  props: Omit<ComponentProps<typeof ThreadHeader>, "subtitle"> & {
+    readonly project: EnvironmentProject | null;
+    readonly statusLabel: string | null;
+    readonly statusAccent: boolean;
+    readonly environmentLabel: string | null;
+    readonly originLabel: string | null;
+  },
+) {
+  const m = useMessages();
+  const projects = useProjects();
+  const projectGroupingSettings = useMobileProjectGroupingSettings();
+  const { project, statusLabel, statusAccent, environmentLabel, originLabel, ...headerProps } =
+    props;
+  const projectTitle = project
+    ? (scratchProjectDefaultLabel(project, m) ??
+      resolveProjectDisplayTitle(project, projects, projectGroupingSettings))
+    : null;
+  const subtitle =
+    statusLabel ?? [projectTitle, environmentLabel, originLabel].filter(Boolean).join(" · ");
+  return (
+    <ThreadHeader
+      {...headerProps}
+      subtitle={subtitle}
+      subtitleAccent={statusLabel !== null && statusAccent}
+    />
+  );
+}
+
 function ThreadRouteContent(
   props: ThreadRouteScreenProps & {
     readonly detailStatus: ReturnType<typeof useSelectedThreadDetailStatus>;
@@ -691,7 +804,11 @@ function ThreadRouteContent(
     selectedThread?.environmentId ?? null,
     AuthTerminalOperateScope,
   );
-  const selectedThreadDetail = useSelectedQuietThreadStructure()?.projection ?? null;
+  const selectedThreadDetail = useSelectedThreadOutline()?.projection ?? null;
+  const retryablePreparation = useThreadStructureValue(
+    selectedThreadDetailRef,
+    selectRetryablePreparation,
+  );
   const detailHistory = useSelectedThreadDetailHistory();
   const missingWorkspace = useMissingWorkspace(selectedThread);
   const { selectedThreadCwd } = useSelectedThreadWorktree();
@@ -748,10 +865,10 @@ function ThreadRouteContent(
     label: "load earlier thread history",
     reportFailure: false,
   });
-  const hasDeferredTurnWork =
-    selectedThreadDetail?.visibleTurnItems.some(
-      (row) => row.item.deferredWork?.deferredTurn === true,
-    ) === true;
+  const hasDeferredTurnWork = useQuietVisibleTurnItemsValue(
+    selectedThreadDetailRef,
+    selectHasDeferredTurnWork,
+  );
   const historyControls = (() => {
     const history = detailHistory;
     if (!selectedThread) {
@@ -771,6 +888,7 @@ function ThreadRouteContent(
       loading: history.loading,
       error: history.error === null ? null : threadErrorText(history.error, m),
       gaps,
+      hasDeferredTurnWork,
       onLoadGap: (gapSeamItemId: string) =>
         loadEarlierHistory({
           environmentId: selectedThread.environmentId,
@@ -881,18 +999,13 @@ function ThreadRouteContent(
       : scopeThreadRef(delegatedFrom.environmentId, delegatedFrom.threadId);
   // The title it had at delegation, until this client sees the parent itself.
   const delegatedFromThread = useThreadShell(delegatedFromRef);
-  const headerSubtitle = [
-    selectedThreadProject?.title ?? null,
-    selectedEnvironmentConnection?.environmentLabel ?? null,
-    // A linked environment's delegated task names its parent; other linked work its origin.
+  // A linked environment's delegated task names its parent; other linked work its origin.
+  const headerOriginLabel =
     delegatedFrom !== null
       ? gt("Subagent of {title}", { title: delegatedFromThread?.title ?? delegatedFrom.title })
       : selectedThread?.linkOrigin
         ? gt("From {origin}", { origin: selectedThread.linkOrigin.label })
-        : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+        : null;
   const gitStatus = useEnvironmentQuery(
     feedLanded && selectedThread !== null && selectedThreadCwd !== null
       ? vcsEnvironment.status({
@@ -973,7 +1086,9 @@ function ThreadRouteContent(
     const params = {
       environmentId: String(selectedThread.environmentId),
       threadId: String(selectedThread.id),
-      path: path.split("/").filter((segment) => segment.length > 0),
+      path: projectPanelPath(path)
+        .split("/")
+        .filter((segment) => segment.length > 0),
     };
     navigation.navigate("ThreadFile", params);
   };
@@ -1093,12 +1208,18 @@ function ThreadRouteContent(
       startTurn: continueThreadRun,
       resumeQueue: resumeThreadQueue,
     });
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      const error = squashAtomCommandFailure(result);
-      Dialog.alert(
-        gt("Could not resume thread"),
-        errorDisplayMessage(error, m) ?? gt("Try again."),
-      );
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
+        if (isBackgroundWorkRefusal(error)) {
+          setActivity({ thread: routeThreadIdentity, kind: "background" });
+        }
+        Dialog.alert(
+          gt("Could not resume thread"),
+          errorDisplayMessage(error, m) ?? gt("Try again."),
+        );
+      }
+      return;
     }
   };
 
@@ -1292,8 +1413,7 @@ function ThreadRouteContent(
       (selectedThreadCreation?.message.creation?.workspaceMode === "worktree" &&
         selectedThreadCreation.outcome == null),
     hasWorktree: selectedThread?.worktreePath != null,
-    retryablePreparation:
-      selectedThreadDetail?.runs.some((run) => run.status === "preparing") ?? false,
+    retryablePreparation,
     runs: selectedThreadDetail?.runs ?? [],
     userMessages: worktreeUserMessages,
   });
@@ -1451,6 +1571,18 @@ function ThreadRouteContent(
   ) {
     setActivity(null);
   }
+  // A refused message says to press Stop, which only the background line has.
+  const composerError = useAtomValue(threadComposerErrorsAtom)[routeThreadIdentity ?? ""];
+  const refusal = !canShowBackground
+    ? null
+    : composerError?.blockedByBackgroundWork
+      ? composerError.messageId
+      : backgroundWorkRefusedRunId(selectedThread);
+  const [seenRefusal, setSeenRefusal] = useState<string | null>(null);
+  if (refusal !== seenRefusal) {
+    setSeenRefusal(refusal);
+    if (refusal !== null) setActivity({ thread: routeThreadIdentity, kind: "background" });
+  }
   const hideActivity = () => setActivity(null);
   const toggleActivity = (kind: "side-chats" | "background") =>
     setActivity((current) =>
@@ -1519,10 +1651,14 @@ function ThreadRouteContent(
         <ThreadScreenBinding
           header={
             props.inspectorPresentation ? null : (
-              <ThreadHeader
+              <ThreadRouteHeader
                 {...(selectedThreadListed ? { thread: selectedThread } : {})}
                 title={selectedThread.title}
-                subtitle={threadStatusLabel ?? headerSubtitle}
+                project={selectedThreadProject}
+                statusLabel={threadStatusLabel}
+                statusAccent={syncingMessages}
+                environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
+                originLabel={headerOriginLabel}
                 gitControls={threadGitControlProps}
                 hasThreadCwd={selectedThreadCwd !== null}
                 inspectorMode={inspectorMode}

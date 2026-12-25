@@ -1,4 +1,4 @@
-import { RunId } from "@drgloo/contracts";
+import { RunId } from "@drgloo/contracts/baseSchemas";
 import type { TimestampFormat } from "@drgloo/contracts/settings";
 import { USAGE_LIMIT_RETRY_DELAYS_MS } from "@drgloo/shared/usageLimits";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -17,6 +17,7 @@ function bannerItem(resetAt: Date, timestampFormat: TimestampFormat = "24-hour")
     requestPending: false,
     snoozedUntil: null,
     recovery: null,
+    isRetry: false,
     timestampFormat,
     onChange: async () => {},
   });
@@ -63,6 +64,7 @@ describe("usageLimitRecoveryBannerItem", () => {
         settled: false,
         requestPending: false,
         snoozedUntil: snoozedUntil.toISOString(),
+        isRetry: false,
         recovery: {
           runId,
           resetAt: resetAt.toISOString(),
@@ -97,6 +99,7 @@ describe("usageLimitRecoveryBannerItem", () => {
       settled: false,
       requestPending: false,
       snoozedUntil: null,
+      isRetry: false,
       recovery: {
         runId,
         resetAt,
@@ -130,6 +133,7 @@ describe("usageLimitRecoveryBannerItem", () => {
       settled: false,
       requestPending: false,
       snoozedUntil: null,
+      isRetry: false,
       recovery: {
         runId,
         resetAt,

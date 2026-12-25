@@ -1,4 +1,4 @@
-import { type AssistantCitation } from "@drgloo/contracts";
+import type { AssistantCitation } from "@drgloo/contracts/assistantCitations";
 
 import { MARKDOWN_CHROME_SELECTOR, mathWrapperOf } from "@drgloo/shared/markdownClipboard";
 

@@ -1,13 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  NodeId,
-  type OrchestrationV2CheckpointScope,
-  ProviderThreadId,
-  RunId,
-  ThreadId,
-} from "@drgloo/contracts";
+import { NodeId, ProviderThreadId, RunId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { type OrchestrationV2CheckpointScope } from "@drgloo/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -142,6 +137,7 @@ const revertFiles = Effect.fn("revertFiles")(function* (input: {
       path,
       projections: {
         getShellSnapshot: () => Effect.succeed({ threads: [], archivedThreads: [] }),
+        getRestoreIsolationThreads: () => Effect.succeed({ threads: [], peers: [] }),
         getCheckpointScopeCwds: () => Effect.succeed(new Map()),
         getLiveSessionCwds: () => Effect.succeed(new Map()),
       } as never,

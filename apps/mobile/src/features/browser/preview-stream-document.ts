@@ -1,5 +1,5 @@
 import type { DeviceHubAccess } from "@drgloo/client-runtime/device/hub-access";
-import type { PreviewStreamHostSetup } from "@drgloo/contracts";
+import type { PreviewStreamHostSetup } from "@drgloo/contracts/preview";
 import type {
   PreviewStreamControl,
   PreviewStreamDownload,

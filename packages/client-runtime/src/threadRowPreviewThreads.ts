@@ -3,14 +3,14 @@ import type { MessageResolver } from "@drgloo/shared/messageResolver";
 import type { EnvironmentThreadShell } from "./state/shell.ts";
 import {
   type EnvironmentId,
-  IssueTrackerKind,
-  type OrchestrationV2ThreadShell,
   ProjectId,
-  type ProviderInstanceId,
   RunId,
   RuntimeRequestId,
   ThreadId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/baseSchemas";
+import { IssueTrackerKind } from "@drgloo/contracts/issue";
+import type { OrchestrationV2ThreadShell } from "@drgloo/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import { mFallback, msg } from "gt-i18n";
 

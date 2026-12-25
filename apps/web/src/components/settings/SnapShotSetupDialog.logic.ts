@@ -1,6 +1,6 @@
-import type { DesktopSnapShotState } from "@drgloo/contracts";
-import { m } from "~/i18n/messages";
+import type { DesktopSnapShotState } from "@drgloo/contracts/ipc";
 import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 
 import type { MessageResolver } from "../../i18n/messages";
 

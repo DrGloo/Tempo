@@ -1,18 +1,20 @@
+import { PROVIDER_DISPLAY_NAMES } from "@drgloo/contracts/model";
 import {
-  PROVIDER_DISPLAY_NAMES,
-  providerInstanceConfigEnabledFlag,
   ProviderInstanceId,
   type ProviderInstanceConfig,
   type ProviderInstanceConfigMap,
   type ProviderInstanceEnvironment,
   type ProviderDriverKind,
   type ResolvedProviderInstanceEnvironment,
-  type SecretReference,
+} from "@drgloo/contracts/providerInstance";
+import type { SecretReference } from "@drgloo/contracts/secretReference";
+import type { ServerProvider } from "@drgloo/contracts/server";
+import { providerInstanceConfigEnabledFlag } from "@drgloo/contracts/settings";
+import {
   secretReferencesInSettings,
-  type ServerProvider,
-  type SettingsSecretSlot,
   withSettingsSecrets,
-} from "@drgloo/contracts";
+  type SettingsSecretSlot,
+} from "@drgloo/contracts/settingsSecretValue";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

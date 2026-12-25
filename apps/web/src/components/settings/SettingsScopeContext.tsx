@@ -1,13 +1,10 @@
-import {
-  type EnvironmentId,
-  TEMPO_PROJECT_FILE_NAME,
-  type TempoProjectFile,
-} from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { TEMPO_PROJECT_FILE_NAME, type TempoProjectFile } from "@drgloo/contracts/tempoProjectFile";
 import { parseTempoProjectFile } from "@drgloo/shared/tempoProjectFile";
 import { useMessages } from "../../i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult, Atom } from "effect/reactivity";
-
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { createContext, type ReactNode, useContext } from "react";
 
 import { environmentCatalog } from "../../connection/catalog";

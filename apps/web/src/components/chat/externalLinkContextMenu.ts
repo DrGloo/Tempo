@@ -1,6 +1,6 @@
-import type { ContextMenuItem } from "@drgloo/contracts";
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { ContextMenuItem } from "@drgloo/contracts/ipc";
 import { msg } from "gt-react";
+import { m, type MessageResolver } from "~/i18n/messages";
 
 type ExternalLinkContextMenuAction =
   | "open-in-preview"

@@ -34,6 +34,7 @@ describe("DesktopTelemetryReceiver", () => {
         type: "shellEnvironment",
         platform: "darwin",
         discovered: true,
+        profileKnown: true,
         environment: { NODE_EXTRA_CA_CERTS: certificatePath },
       } as const;
       const fingerprints = (certificates: ReadonlyArray<string>) =>
@@ -90,17 +91,20 @@ describe("DesktopTelemetryReceiver", () => {
   );
 
   it.effect.each([
-    { platform: "darwin", discovered: true, applied: true },
-    { platform: "darwin", discovered: false, applied: true },
-    { platform: "win32", discovered: true, applied: false },
+    { platform: "darwin", discovered: true, profileKnown: true, applied: true, pending: false },
+    // A fallback shell's PATH does not rule out an opt-out in the user's own profile.
+    { platform: "darwin", discovered: true, profileKnown: false, applied: true, pending: true },
+    { platform: "darwin", discovered: false, profileKnown: false, applied: true, pending: true },
+    { platform: "win32", discovered: true, applied: false, pending: true },
   ])(
-    "applies platform=$platform discovered=$discovered with applied=$applied",
-    ({ platform, discovered, applied }) =>
+    "applies platform=$platform discovered=$discovered profileKnown=$profileKnown with pending=$pending",
+    ({ platform, discovered, profileKnown, applied, pending }) =>
       Effect.gen(function* () {
         const environment: NodeJS.ProcessEnv = {
           PATH: "/old/bin",
           JAVA_HOME: "/old/java",
           UNRELATED: "keep",
+          TEMPO_DESKTOP_SHELL_DISCOVERY_PENDING: "1",
         };
         yield* makeApplyDesktopShellEnvironmentSnapshot(
           environment,
@@ -110,12 +114,14 @@ describe("DesktopTelemetryReceiver", () => {
           type: "shellEnvironment",
           platform,
           discovered,
+          ...(profileKnown === undefined ? {} : { profileKnown }),
           environment: { PATH: "/fresh/bin", JAVA_HOME: null },
         });
         expect(environment).toEqual({
           PATH: applied ? "/fresh/bin" : "/old/bin",
           ...(applied ? {} : { JAVA_HOME: "/old/java" }),
           UNRELATED: "keep",
+          ...(pending ? { TEMPO_DESKTOP_SHELL_DISCOVERY_PENDING: "1" } : {}),
         });
       }).pipe(Effect.provide(NodeServices.layer)),
   );

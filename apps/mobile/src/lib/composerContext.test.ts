@@ -1,11 +1,9 @@
+import { EnvironmentId, MessageId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import {
   ComposerContextId,
-  EnvironmentId,
-  MessageId,
-  ThreadId,
   type OrchestrationMessageContext,
-  type ServerProviderSkill,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/composerContext";
+import type { ServerProviderSkill } from "@drgloo/contracts/server";
 import { collectComposerInlineTokens } from "@drgloo/shared/composerInlineTokens";
 import { markdownMathRanges } from "@drgloo/shared/markdownMath";
 import { serializeAssistantCitation } from "@drgloo/shared/assistantCitations";

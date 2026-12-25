@@ -1,4 +1,5 @@
-import { DEFAULT_SERVER_SETTINGS, EnvironmentId, ProjectId } from "@drgloo/contracts";
+import { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import { DEFAULT_SERVER_SETTINGS } from "@drgloo/contracts/settings";
 import { resolveProjectSettings } from "@drgloo/shared/projectSettings";
 import { describe, expect, it } from "vite-plus/test";
 

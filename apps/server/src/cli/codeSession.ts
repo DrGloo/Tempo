@@ -5,21 +5,22 @@ import {
   CommandId,
   GitRefName,
   MessageId,
-  ORCHESTRATION_V2_WS_METHODS,
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
-  WS_METHODS,
-  type ModelSelection,
+  type RuntimeRequestId,
+} from "@drgloo/contracts/baseSchemas";
+import { type ModelSelection } from "@drgloo/contracts/modelSelection";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadStreamItem,
   type OrchestrationV2UserInputQuestion,
-  type ProviderApprovalDecision,
-  type RuntimeMode,
-  type RuntimeRequestId,
-  type ServerProvider,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/orchestrationV2";
+import { type ProviderApprovalDecision, type RuntimeMode } from "@drgloo/contracts/providerPolicy";
+import { WS_METHODS } from "@drgloo/contracts/rpc";
+import { type ServerProvider } from "@drgloo/contracts/server";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

@@ -1,4 +1,4 @@
-import type { DeviceServiceState } from "@drgloo/contracts";
+import type { DeviceServiceState } from "@drgloo/contracts/device";
 import { describe, expect, it } from "vite-plus/test";
 
 import { deviceHubReadiness, platformSetupStatus } from "./DeviceSetup";

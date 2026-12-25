@@ -1,4 +1,4 @@
-import type { OrchestrationV2ProviderCapabilities } from "@drgloo/contracts";
+import type { OrchestrationV2ProviderCapabilities } from "@drgloo/contracts/orchestrationV2";
 import { AcpProviderCapabilities } from "@drgloo/provider-acp/server/capabilities";
 import type { AcpSessionModeState } from "@drgloo/provider-acp/server/sessionConfig";
 import type * as EffectAcpSchema from "effect-acp/compat";

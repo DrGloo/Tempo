@@ -4,18 +4,18 @@ import {
   type AutoRouteInput,
   type AutoRouteResult,
   type AutoRoutingReasonCode,
-  type EnvironmentId,
   type ModelRouting,
+  type RoutingDecision,
+} from "@drgloo/contracts/autoRouting";
+import { type EnvironmentId, type ProjectId } from "@drgloo/contracts/baseSchemas";
+import {
   type OrchestrationV2Run,
   type OrchestrationV2ThreadProjection,
-  type ProjectId,
-  type ProviderInstanceId,
-  type ProviderInteractionMode,
-  type RoutingDecision,
-  type RuntimeMode,
-  type ServerProvider,
-  resolveProjectAutoModePolicy,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/orchestrationV2";
+import { type ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { type ProviderInteractionMode, type RuntimeMode } from "@drgloo/contracts/providerPolicy";
+import { type ServerProvider } from "@drgloo/contracts/server";
+import { resolveProjectAutoModePolicy } from "@drgloo/contracts/settings";
 import { settleAutoReviewPlan } from "@drgloo/shared/autoReview";
 import { autoLeadDemandForPolicy, routeAuto } from "@drgloo/shared/autoRouting";
 import { AUTO_ROUTING_REASON_COPY, AUTO_ROUTING_ROLE_COPY } from "@drgloo/shared/autoRoutingCopy";

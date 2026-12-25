@@ -1,9 +1,9 @@
 import { PrimaryConnectionTarget } from "@drgloo/client-runtime/connection";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import {
   DEFAULT_READ_ALOUD_SETTINGS,
   EMPTY_SPEECH_SYNTHESIS_CATALOG,
-  EnvironmentId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/readAloud";
 import * as Option from "effect/Option";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

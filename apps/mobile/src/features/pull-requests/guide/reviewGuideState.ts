@@ -1,21 +1,10 @@
-import { m } from "../../../i18n/messages";
-import type { PullRequestReviewGuideResult } from "@drgloo/contracts";
+import { reviewGuideState } from "@drgloo/client-runtime/review-guide-tour";
+import type { PullRequestReviewGuideResult } from "@drgloo/contracts/pullRequestReviewGuide";
 import { msg } from "gt-react-native";
 
-import type { MessageResolver } from "../../../i18n/messages";
+import { m, type MessageResolver } from "../../../i18n/messages";
 
-export function reviewGuideState(data: PullRequestReviewGuideResult | null) {
-  const guide = data?.guide ?? null;
-  return {
-    guide,
-    running: data?.run?._tag === "Running",
-    stale: guide !== null && data?.currentHeadSha != null && guide.headSha !== data.currentHeadSha,
-    failure:
-      data?.run?._tag === "Failed" && data.run.headSha === data.currentHeadSha
-        ? data.run.detail
-        : null,
-  };
-}
+export { reviewGuideState };
 
 export function guideNoticeState(
   state: {

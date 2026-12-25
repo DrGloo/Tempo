@@ -1,11 +1,7 @@
-import {
-  ProjectId,
-  resolveProviderInstanceEnabled,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ServerSettings,
-} from "@drgloo/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { ServerProvider } from "@drgloo/contracts/server";
+import { ProjectId } from "@drgloo/contracts/baseSchemas";
+import { resolveProviderInstanceEnabled, type ServerSettings } from "@drgloo/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import { groupWelcomeAgents, turnedOnInstance } from "./welcomePage.logic";

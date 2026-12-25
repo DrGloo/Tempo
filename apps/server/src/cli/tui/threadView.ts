@@ -1,10 +1,10 @@
 // What the TUI shows of the followed thread: transcript, active runs, and pending requests.
-import type {
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadStreamItem,
-  OrchestrationV2TurnItem,
-} from "@drgloo/contracts";
+import {
+  type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadStreamItem,
+  type OrchestrationV2TurnItem,
+} from "@drgloo/contracts/orchestrationV2";
 
 import { applyDeltaFrame, isTerminalRunStatus, type FrameSignal } from "../codeSession.ts";
 import type { TuiTranscriptEntry } from "./layout.ts";

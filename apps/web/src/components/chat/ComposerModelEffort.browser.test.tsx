@@ -1,9 +1,6 @@
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ProviderOptionSelection,
-  type ServerProviderModel,
-} from "@drgloo/contracts";
+import type { ProviderOptionSelection } from "@drgloo/contracts/model";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { ServerProviderModel } from "@drgloo/contracts/server";
 import { createModelCapabilities } from "@drgloo/shared/model";
 import { useState } from "react";
 import { createPortal } from "react-dom";

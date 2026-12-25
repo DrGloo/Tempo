@@ -1,8 +1,7 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { useMessages } from "../i18n/messages";
-import type { EnvironmentId } from "@drgloo/contracts";
-import { AsyncResult } from "effect/reactivity";
-
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { useMessages } from "gt-react";
 import { useContext } from "react";
 
 import { agentSessionScan } from "../state/agentSessions";

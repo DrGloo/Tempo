@@ -1,6 +1,6 @@
-import type { ServerEventLoopStall } from "@drgloo/contracts";
+import type { ServerEventLoopStall } from "@drgloo/contracts/server";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { type MFunctionType } from "gt-i18n/types";
 
 export interface HostFreezeNotice {
   readonly title: string;

@@ -2,7 +2,7 @@ export { unofferedIssueFilters } from "@drgloo/client-runtime/issue-list";
 export { issueSearchQuery } from "@drgloo/client-runtime/issue-list";
 import type { IssueProjectFilter } from "@drgloo/client-runtime/issue-list";
 
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 export interface IssueListFilters {
   readonly labels: ReadonlyArray<string>;

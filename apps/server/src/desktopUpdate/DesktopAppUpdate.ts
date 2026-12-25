@@ -1,10 +1,10 @@
+import type { DesktopUpdateState } from "@drgloo/contracts/ipc";
+import type { DesktopUpdateStatusReport } from "@drgloo/contracts/resourceTelemetry";
 import {
   ServerSelfUpdateError,
-  type DesktopUpdateState,
-  type DesktopUpdateStatusReport,
   type ServerSelfUpdateProgressStage,
   type ServerSelfUpdateResult,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/server";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";

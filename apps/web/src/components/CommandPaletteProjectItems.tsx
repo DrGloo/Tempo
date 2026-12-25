@@ -1,4 +1,5 @@
-import type { EnvironmentId, EnvironmentMachineKind } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@drgloo/contracts/environment";
 import { m } from "~/i18n/messages";
 import { groupIconFallbacks } from "@drgloo/client-runtime/state/project-grouping";
 import { projectSearchPathTerm } from "@drgloo/shared/paletteSearch";
@@ -161,7 +162,9 @@ function ProjectLocationDescription(props: {
         </span>
       </span>
       <CommandPaletteMetaDot />
-      <span className="min-w-0 flex-1 truncate">{props.workspaceRoot}</span>
+      <span dir="ltr" className="min-w-0 flex-1 truncate">
+        {props.workspaceRoot}
+      </span>
     </span>
   );
 }

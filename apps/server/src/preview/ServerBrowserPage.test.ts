@@ -1,4 +1,4 @@
-import { PreviewAutomationEvaluateInput } from "@drgloo/contracts";
+import { PreviewAutomationEvaluateInput } from "@drgloo/contracts/previewAutomation";
 import * as Schema from "effect/Schema";
 import {
   chromium,
@@ -17,9 +17,7 @@ import {
   it,
   vi,
 } from "vite-plus/test";
-
 import * as NodeVM from "node:vm";
-
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
 import { SessionControl } from "./SessionControl.ts";
 
@@ -381,16 +379,16 @@ describe("server browser element refs", () => {
     const absent = await failure(".definitely-no-such-tempo-target");
     expect(absent.tag).toBe("PreviewAutomationTimeoutError");
     expect(absent.message).toBe(
-      'The click may have happened and removed its target or navigated; check the page before retrying. No element matches ".definitely-no-such-tempo-target" after the timeout; take a fresh snapshot and use its locator.',
+      "Click dispatch is unknown. Check the page before retrying. No elements matched after the timeout. Take a fresh snapshot and use its locator. Playwright was waiting for the locator to match.",
     );
     expect(absent.cause).toMatchObject({ name: "TimeoutError" });
     const longEmoji = await failure(`text=x${"🎉".repeat(150)}`);
-    expect(longEmoji.message).toContain(`${"🎉".repeat(96)}...`);
+    expect(longEmoji.message).toBe(absent.message);
     expect(longEmoji.message.isWellFormed()).toBe(true);
     const hidden = await failure("button");
     expect(hidden.tag).toBe("PreviewAutomationTimeoutError");
     expect(hidden.message).toBe(
-      'The click may have happened; check the page before retrying. "button" still matches an element after the timeout. Playwright last saw: element is not visible.',
+      "Click dispatch is unknown. Check the page before retrying. After the timeout, 1 element matched. Playwright last saw: element is not visible.",
     );
   });
 
@@ -446,23 +444,37 @@ describe("server browser element refs", () => {
     expect(await page.getByRole("textbox", { name: "parent" }).inputValue()).toBe("");
   });
 
-  it("types after a click by coordinates into a shadow-root field, and refuses a field inside an editable frame", async () => {
-    await page.setContent(
-      `<div id="host"></div><div contenteditable="true"><iframe srcdoc="<input id=inner>"></iframe></div><script>document.getElementById("host").attachShadow({mode:"open"}).innerHTML = "<input id=field>";</script>`,
+  it("types into a cross-site iframe editor after a click and through its paragraph, not after it loses focus", async () => {
+    await page.route("http://widget.example/**", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: `<div role=textbox aria-label=Ask contenteditable><p><br></p></div><output></output>
+          <script>document.querySelector("div").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();document.querySelector("output").textContent=e.target.innerText.trim()}}</script>`,
+      }),
     );
-    const field = page.locator("#host #field");
-    const box = (await field.boundingBox())!;
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    await ServerBrowserPage.type(page, { text: "shadow" });
-    expect(await field.inputValue()).toBe("shadow");
+    await page.route("http://parent.test/**", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: '<iframe src="http://widget.example/"></iframe>',
+      }),
+    );
+    await page.goto("http://parent.test/");
+    const widget = page.frameLocator("iframe");
+    await widget.getByRole("textbox").waitFor();
+    const tree = String((await takeSnapshot()).accessibilityTree).split("\n");
+    const paragraph = locators(tree.find((line) => line.includes("paragraph")))[0]!;
 
-    // Refused for now: focus inside a frame cannot be checked from the top document.
-    const inner = page.frameLocator("iframe").locator("#inner");
-    await inner.click();
-    await expect(ServerBrowserPage.type(page, { text: "frame" })).rejects.toMatchObject({
-      tag: "PreviewAutomationTargetNotEditableError",
-    });
-    expect(await inner.inputValue()).toBe("");
+    await widget.locator("p").click();
+    await ServerBrowserPage.type(page, { text: "hello" });
+    await ServerBrowserPage.type(page, { locator: paragraph, text: " world" });
+    await ServerBrowserPage.press(page, { key: "Enter" });
+    expect(await widget.locator("output").textContent()).toBe("hello world");
+
+    // Once the frame loses focus, typing without a target must not reach back into it.
+    await page.locator("iframe").blur();
+    await expect(ServerBrowserPage.type(page, { text: "!" })).rejects.toThrow(
+      "not an enabled text field",
+    );
   });
 
   it("types into a field that builds its value from keydown, with and without clear", async () => {
@@ -501,6 +513,16 @@ describe("server browser element refs", () => {
     expect(await page.locator("p").allTextContents()).toEqual(["new", "keep"]);
     await ServerBrowserPage.type(page, { locator: "input", clear: true, text: "inside" });
     expect(await page.locator("input").inputValue()).toBe("inside");
+  });
+
+  it.each([
+    { caret: "in another paragraph", focusFirst: true },
+    { caret: "outside the editor", focusFirst: false },
+  ])("types into the targeted paragraph when the caret starts $caret", async ({ focusFirst }) => {
+    await page.setContent("<div contenteditable><p id=a>first</p><p id=b>second</p></div>");
+    if (focusFirst) await page.locator("#a").click();
+    await ServerBrowserPage.type(page, { locator: "#b", text: "X" });
+    expect(await page.locator("p").allTextContents()).toEqual(["first", "secondX"]);
   });
 
   it("stops typing when clearing the target or typing a character moves focus", async () => {
@@ -771,6 +793,25 @@ describe("server browser element refs", () => {
       5_000,
     );
     expect(result).toEqual({ clicked: true });
+  });
+
+  it("types after a click by coordinates into a shadow-root field, and refuses a field inside an editable frame", async () => {
+    await page.setContent(
+      `<div id="host"></div><div contenteditable="true"><iframe srcdoc="<input id=inner>"></iframe></div><script>document.getElementById("host").attachShadow({mode:"open"}).innerHTML = "<input id=field>";</script>`,
+    );
+    const field = page.locator("#host #field");
+    const box = (await field.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await ServerBrowserPage.type(page, { text: "shadow" });
+    expect(await field.inputValue()).toBe("shadow");
+
+    // Refused for now: focus inside a frame cannot be checked from the top document.
+    const inner = page.frameLocator("iframe").locator("#inner");
+    await inner.click();
+    await expect(ServerBrowserPage.type(page, { text: "frame" })).rejects.toMatchObject({
+      tag: "PreviewAutomationTargetNotEditableError",
+    });
+    expect(await inner.inputValue()).toBe("");
   });
 });
 
@@ -1196,7 +1237,7 @@ describe("server browser type", () => {
       const hung = {
         locator: () => ({
           evaluateHandle: async () => ({
-            ...handle(null, { fill }),
+            ...handle(null, { fill, ownerFrame: async () => null }),
             evaluate: () => new Promise(() => {}),
           }),
         }),
