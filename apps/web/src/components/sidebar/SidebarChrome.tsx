@@ -17,7 +17,7 @@ import { hasMcpFailuresAtom } from "../../state/presentation";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
-import { TempoWordmark } from "../TempoWordmark";
+import { TempoSidebarMark } from "../TempoWordmark";
 import {
   resolveEnvironmentIdentificationPillLabel,
   resolveSidebarStageBackdropVariant,
@@ -182,15 +182,15 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
       )}
       to="/"
     >
-      <SidebarBrandMark />
+      <SidebarBrandMark onBackdrop={onBackdrop} />
     </Link>
   );
 }
 
-function SidebarBrandMark() {
+function SidebarBrandMark({ onBackdrop = false }: { onBackdrop?: boolean }) {
   return (
     <span className="inline-flex min-w-0 items-center text-sm">
-      <TempoWordmark aria-label="Tempo" className="size-6 shrink-0" />
+      <TempoSidebarMark aria-label="Tempo" className="size-6 shrink-0" onBackdrop={onBackdrop} />
     </span>
   );
 }

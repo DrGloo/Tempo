@@ -1,4 +1,4 @@
-import { useEffect, type SVGProps } from "react";
+import { useEffect, type CSSProperties, type SVGProps } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { environmentThreadShells } from "../state/threads";
@@ -9,7 +9,7 @@ import {
   scoutPath,
   type ScoutFace,
 } from "@drgloo/shared/scout";
-import { isMacPlatform } from "../lib/utils";
+import { cn, isMacPlatform } from "../lib/utils";
 import { useClientSettings, useClientSettingsHydrated } from "../hooks/useSettings";
 
 export function ScoutIcon({
@@ -38,6 +38,32 @@ export function TempoWordmark(props: SVGProps<SVGSVGElement>) {
   const palette = useClientSettings((s) => s.scoutColor);
   const expression = useScoutFace();
   return <ScoutIcon {...props} palette={palette} expression={expression} />;
+}
+
+// Has no tile, so glass, wallpapers, and theme colors show through behind the face.
+export function TempoSidebarMark({
+  onBackdrop = false,
+  className,
+  ...props
+}: SVGProps<SVGSVGElement> & { onBackdrop?: boolean }) {
+  const palette = useClientSettings((s) => s.scoutColor);
+  const expression = useScoutFace();
+  const { background, ink } = scoutColors[palette];
+  const [light, dark] = palette === "midnight" ? [ink, background] : [background, ink];
+  return (
+    <svg
+      {...props}
+      viewBox="6 6 88 88"
+      xmlns="http://www.w3.org/2000/svg"
+      className={cn(
+        onBackdrop ? "text-(--scout-light)" : "text-(--scout-dark) dark:text-(--scout-light)",
+        className,
+      )}
+      style={{ "--scout-light": light, "--scout-dark": dark } as CSSProperties}
+    >
+      <path fill="currentColor" fillRule="evenodd" d={scoutPath(expression)} />
+    </svg>
+  );
 }
 
 // Apple's continuous corner, so drawn icons share the packaged icon's silhouette.
