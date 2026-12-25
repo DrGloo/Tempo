@@ -260,6 +260,7 @@ export function useUpdateEverything(
               serverOutcome.status === "failed" ? serverOutcome.message : providerFailure,
               {
                 serverUpdated: serverOutcome.status !== "failed",
+                retryable: serverOutcome.status !== "failed" || serverOutcome.retryable,
                 providerFailure,
               },
             );

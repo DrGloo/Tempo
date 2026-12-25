@@ -4045,6 +4045,7 @@
   "dddfe3741f379a11": "Läser in transkriberingsmodeller…",
   "5e7930d71a5c7f7c": "Ange en giltig API-nyckel.",
   "7d8a206fd3f67264": "Använder API-nyckeln som sparats i den här miljön. Modellvalet gäller bara den här enheten.",
+  "0a9e4d44c145cd07": "Alla med åtkomst till diktering på {environment} kan orsaka kostnader på den här nyckeln.",
   "df7658221f3e8971": "Uppdaterar {company}-nyckeln på {environment}. Ditt mål för diktering förblir detsamma.",
   "3b6beb383ea00420": "Värde",
   "ce0caffa98249445": "Referens till {provider}-API-nyckel",

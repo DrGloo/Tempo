@@ -4045,6 +4045,7 @@
   "dddfe3741f379a11": "Wczytywanie modeli transkrypcji…",
   "5e7930d71a5c7f7c": "Wprowadź prawidłowy klucz API.",
   "7d8a206fd3f67264": "Używa klucza API zapisanego na tym środowisku. Wybór modelu dotyczy tylko tego urządzenia.",
+  "0a9e4d44c145cd07": "Każdy, kto ma dostęp do dyktowania na {environment}, może generować koszty na tym kluczu.",
   "df7658221f3e8971": "Aktualizuje klucz {company} na {environment}. Twoje miejsce docelowe dyktowania pozostaje bez zmian.",
   "3b6beb383ea00420": "Wartość",
   "ce0caffa98249445": "Nazwa klucza API {provider}",

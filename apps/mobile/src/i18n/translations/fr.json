@@ -4045,6 +4045,7 @@
   "dddfe3741f379a11": "Chargement des modèles de transcription…",
   "5e7930d71a5c7f7c": "Saisissez une clé d’API valide.",
   "7d8a206fd3f67264": "Utilise la clé d’API enregistrée dans cet environnement. Le choix du modèle ne s’applique qu’à cet appareil.",
+  "0a9e4d44c145cd07": "Toute personne ayant accès à la dictée sur {environment} peut générer des frais sur cette clé.",
   "df7658221f3e8971": "Met à jour la clé {company} sur {environment}. Votre destination de dictée reste la même.",
   "3b6beb383ea00420": "Valeur",
   "ce0caffa98249445": "Référence de la clé d’API {provider}",

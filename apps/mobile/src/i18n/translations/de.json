@@ -4045,6 +4045,7 @@
   "dddfe3741f379a11": "Transkriptionsmodelle werden geladen…",
   "5e7930d71a5c7f7c": "Gib einen gültigen API-Schlüssel ein.",
   "7d8a206fd3f67264": "Verwendet den in dieser Umgebung gespeicherten API-Schlüssel. Die Modellwahl gilt nur für dieses Gerät.",
+  "0a9e4d44c145cd07": "Wer auf {environment} Diktierzugriff hat, kann Kosten über diesen Schlüssel verursachen.",
   "df7658221f3e8971": "Aktualisiert den {company}-Schlüssel auf {environment}. Dein Diktierziel bleibt gleich.",
   "3b6beb383ea00420": "Wert",
   "ce0caffa98249445": "Referenz für {provider}-API-Schlüssel",

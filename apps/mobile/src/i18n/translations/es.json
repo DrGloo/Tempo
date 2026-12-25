@@ -4045,6 +4045,7 @@
   "dddfe3741f379a11": "Cargando modelos de transcripción…",
   "5e7930d71a5c7f7c": "Introduce una clave de API válida.",
   "7d8a206fd3f67264": "Usa la clave de API guardada en este entorno. La elección de modelo solo se aplica a este dispositivo.",
+  "0a9e4d44c145cd07": "Cualquiera con acceso al dictado en {environment} puede generar cargos en esta clave.",
   "df7658221f3e8971": "Actualiza la clave de {company} en {environment}. El destino de tu dictado no cambia.",
   "3b6beb383ea00420": "Valor",
   "ce0caffa98249445": "Referencia de la clave de API de {provider}",

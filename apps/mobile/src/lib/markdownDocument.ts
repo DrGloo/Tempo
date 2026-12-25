@@ -31,10 +31,10 @@ function parse(markdown: string): Root {
   return lastParse.tree;
 }
 
-const MAX_MARKDOWN_CACHE_ENTRIES = 256;
-const MAX_CACHED_MARKDOWN_LENGTH = 65_536;
+export const MAX_MARKDOWN_CACHE_ENTRIES = 256;
+export const MAX_CACHED_MARKDOWN_LENGTH = 65_536;
 
-function createBoundedLruCache<V>(maxEntries: number) {
+export function createBoundedLruCache<V>(maxEntries: number) {
   const entries = new Map<string, V>();
   return {
     get(key: string): V | undefined {

@@ -1,8 +1,11 @@
 import { mayShareUnfinishedHtmlTag } from "@drgloo/shared/markdownNativeAutolinks";
 import { createMarkdownBlockFold } from "@drgloo/shared/markdownStreamBlocks";
 import {
+  createBoundedLruCache,
   type FileLinkChecks,
   fileLinkChecks,
+  MAX_CACHED_MARKDOWN_LENGTH,
+  MAX_MARKDOWN_CACHE_ENTRIES,
   markdownForNativeParsing,
   markdownForNativeRendering,
   markdownHasHtml,
@@ -135,6 +138,20 @@ function streamedNativeMarkdown(options: NativeMarkdownOptions) {
   };
 }
 
+/** Keeps whole messages too, so reopening a thread or scrolling back does not parse them again. */
+function rememberedNativeMarkdown(options: NativeMarkdownOptions) {
+  const prepare = streamedNativeMarkdown(options);
+  const cache = createBoundedLruCache<NativeMarkdown>(MAX_MARKDOWN_CACHE_ENTRIES);
+  return (markdown: string): NativeMarkdown => {
+    if (markdown.length > MAX_CACHED_MARKDOWN_LENGTH) return prepare(markdown);
+    const known = cache.get(markdown);
+    if (known !== undefined) return known;
+    const prepared = prepare(markdown);
+    cache.set(markdown, prepared);
+    return prepared;
+  };
+}
+
 // Threads open side by side each have their own embed labels.
 const MAX_OPTION_SETS = 8;
 const preparers: Array<{
@@ -155,7 +172,7 @@ export function nativeMarkdown(markdown: string, options: NativeMarkdownOptions)
   );
   if (preparer === undefined) {
     if (preparers.length >= MAX_OPTION_SETS) preparers.shift();
-    preparer = { options, prepare: streamedNativeMarkdown(options) };
+    preparer = { options, prepare: rememberedNativeMarkdown(options) };
     preparers.push(preparer);
   }
   return preparer.prepare(markdown);

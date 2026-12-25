@@ -273,7 +273,12 @@ export function CloudVoiceSheet({ environment, active, onClose }: Props & { onCl
                   key={provider}
                   label={label}
                   leading={
-                    <ProviderIcon provider={provider === "openai" ? "codex" : provider} size={20} />
+                    <ProviderIcon
+                      provider={
+                        provider === "openai" ? "codex" : provider === "xai" ? "grok" : provider
+                      }
+                      size={20}
+                    />
                   }
                   selected={isActive}
                   separated={index > 0}
@@ -376,9 +381,13 @@ export function CloudVoiceSheet({ environment, active, onClose }: Props & { onCl
             ? gt(
                 "Uses the API key saved on this environment. The model choice applies only to this device.",
               )
-            : undefined
+            : gt("Anyone with dictation access to {environment} can bill this key.", {
+                environment: environment.label,
+              })
           : editing.enable
-            ? undefined
+            ? gt("Anyone with dictation access to {environment} can bill this key.", {
+                environment: environment.label,
+              })
             : gt(
                 "Updates the {company} key on {environment}. Your dictation destination stays the same.",
                 { company, environment: environment.label },

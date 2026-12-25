@@ -4045,6 +4045,7 @@
   "dddfe3741f379a11": "Loading transcription models…",
   "5e7930d71a5c7f7c": "Enter a valid API key.",
   "7d8a206fd3f67264": "Uses the API key saved on this environment. The model choice applies only to this device.",
+  "0a9e4d44c145cd07": "Anyone with dictation access to {environment} can bill this key.",
   "df7658221f3e8971": "Updates the {company} key on {environment}. Your dictation destination stays the same.",
   "3b6beb383ea00420": "Value",
   "ce0caffa98249445": "{provider} API key reference",

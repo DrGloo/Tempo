@@ -4045,6 +4045,7 @@
   "dddfe3741f379a11": "Carregando modelos de transcrição…",
   "5e7930d71a5c7f7c": "Informe uma chave de API válida.",
   "7d8a206fd3f67264": "Usa a chave de API salva neste ambiente. A escolha do modelo vale só para este dispositivo.",
+  "0a9e4d44c145cd07": "Qualquer pessoa com acesso ao ditado em {environment} pode gerar cobranças nesta chave.",
   "df7658221f3e8971": "Atualiza a chave da {company} em {environment}. O destino do seu ditado continua o mesmo.",
   "3b6beb383ea00420": "Valor",
   "ce0caffa98249445": "Referência da chave de API do {provider}",
