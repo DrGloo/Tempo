@@ -54,7 +54,10 @@ import { useSearchableSetting, sourceControlHostSettingsSearchId } from "./setti
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { sourceControlInstallHintText } from "@drgloo/client-runtime/contract-labels";
 import { isSourceControlProviderOffered } from "@drgloo/client-runtime/operations/projects";
-import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
+import {
+  sourceControlClients,
+  sourceControlProviderName,
+} from "@drgloo/client-runtime/source-control-clients";
 import { sourceControlIcon } from "~/sourceControlPresentation";
 
 const EMPTY_DISCOVERY_RESULT: SourceControlDiscoveryResult = {
@@ -168,12 +171,13 @@ function itemSummary({
   readonly authAccount: string | null;
   readonly resolve: MessageResolver;
 }) {
+  const name = sourceControlProviderName(item.kind, item.label);
   const installHint = sourceControlInstallHintText(item.installHint, resolve);
   if (isVcsNotReady(item)) {
     return (
       <span>
         <T>
-          Support for <Var>{item.label}</Var> is coming soon.
+          Support for <Var>{name}</Var> is coming soon.
         </T>
       </span>
     );
@@ -228,7 +232,7 @@ function itemSummary({
         <span>
           {optionLabel(auth.detail) ?? (
             <T>
-              Every <Var>{item.label}</Var> host is turned off.
+              Every <Var>{name}</Var> host is turned off.
             </T>
           )}
         </span>
@@ -239,8 +243,8 @@ function itemSummary({
       return (
         <span>
           <T>
-            <Var>{item.label}</Var> is not authenticated on this server. Sign in or configure
-            credentials using the{" "}
+            <Var>{name}</Var> is not authenticated on this server. Sign in or configure credentials
+            using the{" "}
             <code className="rounded bg-muted px-1 py-px text-2xs">
               <Var>{item.executable}</Var>
             </code>{" "}
@@ -253,7 +257,7 @@ function itemSummary({
     return (
       <span>
         <T>
-          Could not verify <Var>{item.label}</Var>. <Var>{authDetail ?? installHint}</Var>
+          Could not verify <Var>{name}</Var>. <Var>{authDetail ?? installHint}</Var>
         </T>
       </span>
     );
@@ -282,6 +286,7 @@ function DiscoveryItemRow({
 }) {
   const messages = useMessages();
   const gt = useGT();
+  const name = sourceControlProviderName(item.kind, item.label);
   const version = optionLabel(item.version);
   const auth = isProviderDiscoveryItem(item) ? item.auth : null;
   const authStatus = auth ? authPresentation(auth, messages) : null;
@@ -308,7 +313,7 @@ function DiscoveryItemRow({
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <SourceControlItemMark item={item} />
-              <span className="truncate text-sm font-medium text-foreground">{item.label}</span>
+              <span className="truncate text-sm font-medium text-foreground">{name}</span>
               {version ? <code className="text-xs text-muted-foreground">{version}</code> : null}
               {isVcsNotReady(item) ? (
                 <Badge variant="warning" size="sm">
@@ -332,7 +337,7 @@ function DiscoveryItemRow({
                 variant="ghost-muted"
                 onClick={() => setIsExpanded((open) => !open)}
                 aria-expanded={isExpanded}
-                aria-label={gt("Toggle {label} details", { label: item.label })}
+                aria-label={gt("Toggle {label} details", { label: name })}
               >
                 <ChevronDownIcon
                   className={cn("size-3.5 transition-transform", isExpanded && "rotate-180")}
@@ -348,7 +353,7 @@ function DiscoveryItemRow({
                       disabled={offered.disabled}
                       onCheckedChange={offered.onChange}
                       aria-label={gt("Offer {label} when adding or publishing a project", {
-                        label: item.label,
+                        label: name,
                       })}
                     />
                   }
@@ -361,7 +366,7 @@ function DiscoveryItemRow({
               <Switch
                 checked={item.status === "available"}
                 disabled
-                aria-label={gt("{label} availability", { label: item.label })}
+                aria-label={gt("{label} availability", { label: name })}
               />
             ) : null}
           </div>

@@ -1,7 +1,6 @@
 import { formatDiffCount } from "@drgloo/client-runtime/diff-count";
 import type { PullRequestChangeBreakdown } from "@drgloo/contracts/pullRequest";
 import { msg, useGT, useMessages } from "gt-react";
-type Msg = string;
 
 const KIND_LABELS = {
   code: msg("Code", { $context: "kind of changed file" }),
@@ -9,7 +8,7 @@ const KIND_LABELS = {
   mocks: msg("Mocks", { $context: "kind of changed file" }),
   generated: msg("Generated", { $context: "kind of changed file" }),
   docs: msg("Docs", { $context: "kind of changed file" }),
-} satisfies Record<keyof NonNullable<PullRequestChangeBreakdown>, string | Msg>;
+} satisfies Record<keyof NonNullable<PullRequestChangeBreakdown>, string>;
 
 type DiffTotals = { additions: number; deletions: number };
 

@@ -23,7 +23,7 @@ import { msg } from "gt-react";
 import { APP_VERSION } from "~/branding";
 import { environmentCatalog } from "~/connection/catalog";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { desktopUpdateStateAtom } from "~/state/desktopUpdate";
+import { desktopUpdateStateAtom, readRunningAppVersion } from "~/state/desktopUpdate";
 import { serverEnvironment } from "~/state/server";
 import { resolveVersionMismatch } from "~/versionSkew";
 import {
@@ -329,15 +329,19 @@ function formatUpdateEverythingToastDescription(text: string) {
 export function showUpdateEverythingResult(
   result: UpdateEverythingResult,
   m: MessageResolver,
+  appVersion: string = APP_VERSION,
 ): void {
-  const view = getUpdateEverythingToastView(result, APP_VERSION, m);
+  const view = getUpdateEverythingToastView(result, appVersion, m);
   if (!view) return;
   toastManager.add(
     stackedThreadToast({
       type: view.type,
       title: view.title,
       ...(view.description
-        ? { description: formatUpdateEverythingToastDescription(view.description) }
+        ? {
+            description: formatUpdateEverythingToastDescription(view.description),
+            data: { copyText: view.description },
+          }
         : {}),
     }),
   );
@@ -471,9 +475,12 @@ export function startDesktopUpdateLaunchNotice(m: MessageResolver = defaultMessa
   const saved = takeSavedUpdateEverythingResult();
   if (saved) {
     const handedOff = saved.handedOff ?? [];
-    showUpdateEverythingResult(
-      { ...saved, restarting: handedOff.map((server) => server.label) },
-      m,
+    void readRunningAppVersion(window.desktopBridge).then((appVersion) =>
+      showUpdateEverythingResult(
+        { ...saved, restarting: handedOff.map((server) => server.label) },
+        m,
+        appVersion,
+      ),
     );
     followHandedOffServers(handedOff, saved.trackSwitch === true, m);
   }
@@ -482,9 +489,14 @@ export function startDesktopUpdateLaunchNotice(m: MessageResolver = defaultMessa
   return appAtomRegistry.subscribe(
     desktopUpdateStateAtom,
     (result) => {
-      const notAppliedVersion =
-        AsyncResult.getOrElse(result, () => null)?.notAppliedVersion ?? null;
-      if (notAppliedVersion === null || notifiedNotAppliedVersion === notAppliedVersion) return;
+      const state = AsyncResult.getOrElse(result, () => null);
+      const notAppliedVersion = state?.notAppliedVersion ?? null;
+      if (
+        state === null ||
+        notAppliedVersion === null ||
+        notifiedNotAppliedVersion === notAppliedVersion
+      )
+        return;
       notifiedNotAppliedVersion = notAppliedVersion;
       toastManager.add(
         stackedThreadToast({
@@ -492,7 +504,7 @@ export function startDesktopUpdateLaunchNotice(m: MessageResolver = defaultMessa
           title: m(msg("Update did not apply")),
           description: m(
             msg("Tempo is still on {current}. Install {version} again from the update button.", {
-              current: APP_VERSION,
+              current: state.currentVersion,
               version: notAppliedVersion,
             }),
           ),

@@ -6,6 +6,7 @@ import {
   type SourceControlAppSignIn,
   type SourceControlDefinition,
 } from "@drgloo/source-control-core/shared/definition";
+import type { RepositoryIdentity } from "@drgloo/contracts/environment";
 import { PullRequestUnavailableError } from "@drgloo/contracts/pullRequest";
 import type { ServerSettings } from "@drgloo/contracts/settings";
 import type {
@@ -37,6 +38,61 @@ export {
 } from "@drgloo/source-control-core/shared/definition";
 
 export const sourceControlClients = builtInSourceControlDefinitions;
+
+/**
+ * What a forge is called where someone chooses or sets it up. Older servers report "Bitbucket" for
+ * one of its two products; a sentence about a repository keeps the definition's `label`.
+ */
+export function sourceControlProviderName(kind: string, reported?: string): string {
+  const definition = sourceControlClients.find(kind);
+  return definition?.edition === undefined
+    ? (reported ?? sourceControlClients.get(kind).label)
+    : definition.pickerLabel;
+}
+
+/** A project's `owner/name` on its forge host, for a project on that forge. */
+export function projectRepositoryOn(
+  kind: SourceControlProviderKind,
+  identity: RepositoryIdentity | null | undefined,
+): { readonly host: string; readonly owner: string; readonly repository: string } | null {
+  const owner = identity?.owner?.trim();
+  const name = identity?.name?.trim();
+  if (!identity || identity.provider !== kind || !owner || !name) return null;
+  return {
+    host: sourceControlClients.changeRequestHost(identity, kind),
+    owner,
+    repository: `${owner}/${name}`,
+  };
+}
+
+/** Display spellings by account rule key, which is lower-case. */
+export interface AccountRuleLabels {
+  readonly owners: ReadonlyMap<string, string>;
+  readonly repositories: ReadonlyMap<string, string>;
+}
+
+/** How the projects on `host` spell their owners and repositories. */
+export function accountRuleLabels(
+  kind: SourceControlProviderKind,
+  host: string,
+  identities: ReadonlyArray<RepositoryIdentity | null | undefined>,
+): AccountRuleLabels {
+  const owners = new Map<string, string>();
+  const repositories = new Map<string, string>();
+  // Remotes can differ only by case; the lowest spelling wins so project order cannot change it.
+  const add = (labels: Map<string, string>, name: string) => {
+    const key = name.toLowerCase();
+    const current = labels.get(key);
+    if (current === undefined || name < current) labels.set(key, name);
+  };
+  for (const identity of identities) {
+    const project = projectRepositoryOn(kind, identity);
+    if (project?.host !== host) continue;
+    add(owners, project.owner);
+    add(repositories, project.repository);
+  }
+  return { owners, repositories };
+}
 
 const isPullRequestUnavailable = Schema.is(PullRequestUnavailableError);
 
@@ -93,9 +149,6 @@ export function appSignInTargetForRemote(remoteUrl: string): {
   };
 }
 
-export const sourceControlProviderReady = (item: SourceControlProviderDiscoveryItem) =>
-  item.status === "available" && item.auth.status === "authenticated";
-
 /** The line under a provider's name: whether it works on this server, and what to do if not. */
 export function sourceControlProviderSummary(
   item: SourceControlProviderDiscoveryItem,
@@ -118,7 +171,12 @@ export function sourceControlProviderSummary(
     if (!item.executable) return resolve(msg("Available. {hint}", { hint: installHint }));
     if (auth.accounts?.some((entry) => entry.authenticated))
       return (
-        detail ?? resolve(msg("Every {provider} host is turned off.", { provider: item.label }))
+        detail ??
+        resolve(
+          msg("Every {provider} host is turned off.", {
+            provider: sourceControlProviderName(item.kind, item.label),
+          }),
+        )
       );
     return resolve(
       msg(
@@ -129,34 +187,8 @@ export function sourceControlProviderSummary(
   }
   return resolve(
     msg("Could not verify {provider}. {detail}", {
-      provider: item.label,
+      provider: sourceControlProviderName(item.kind, item.label),
       detail: detail ?? installHint,
     }),
   );
-}
-
-export type SourceControlHostSettings = NonNullable<SourceControlDefinition["settings"]>;
-
-/** The fields a host declares, in its own order, with what its schema says about each. */
-export function sourceControlHostSettingsFields(settings: SourceControlHostSettings) {
-  const order = Schema.resolveAnnotations(settings)?.providerSettingsFormSchema?.order ?? [];
-  const position = (key: string) => (order.includes(key) ? order.indexOf(key) : order.length);
-  return Object.keys(settings.fields)
-    .sort((left, right) => position(left) - position(right))
-    .flatMap((key) => {
-      const field = settings.fields[key]!;
-      const annotations = Schema.resolveAnnotationsKey(field) ?? Schema.resolveAnnotations(field);
-      const form = annotations?.providerSettingsForm ?? {};
-      if (form.hidden) return [];
-      return [
-        {
-          key,
-          label: typeof annotations?.title === "string" ? annotations.title : key,
-          description:
-            typeof annotations?.description === "string" ? annotations.description : undefined,
-          placeholder: form.placeholder,
-          secret: form.control === "password",
-        },
-      ];
-    });
 }

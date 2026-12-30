@@ -21,6 +21,7 @@ import {
 import { McpServerIconsProvider } from "./McpServerIconsContext";
 import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet";
 import { resolveLatestForkTarget } from "@drgloo/client-runtime/state/threads";
+import { leadingBoundary } from "@drgloo/client-runtime/composer-editor/inline-context-references";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
@@ -53,14 +54,14 @@ import {
   effectiveSnoozed,
   threadWokeAt,
   isThreadWokeUnseen,
-  snoozeWakeLabel,
+  snoozeRemainingLabel,
 } from "@drgloo/client-runtime/state/thread-settled";
 import type { WorktreeSetupCardProps } from "./worktree-setup-card";
 import type { ComposerTextPaste } from "../../native/TempoComposerEditor.types";
 import { type EnvironmentConnectionPhase } from "@drgloo/client-runtime/connection";
 import type { ThreadStructureVisibleTurnItem } from "@drgloo/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
-import type { HandoffEndpoints } from "@drgloo/client-runtime/handoff";
+import { cutOffRun } from "@drgloo/client-runtime/state/thread-history-merge";
 import { hasPendingMergeBack } from "@drgloo/client-runtime/state/thread-workflows";
 import { queuedRunEditBlockedReason } from "@drgloo/client-runtime/queued-run-edit";
 import { childThreadInputsTitle } from "@drgloo/client-runtime/state/threads";
@@ -85,12 +86,13 @@ import type {
 import type { ScopedThreadRef } from "@drgloo/contracts/environment";
 import {
   isProviderNativeSubagentThread,
+  type OrchestrationV2PromptSuggestion,
   type OrchestrationV2ProviderSession,
 } from "@drgloo/contracts/orchestrationV2";
 import type { UsageLimitsReport } from "@drgloo/contracts/providerUsageLimits";
 import type { ServerConfig as TempoServerConfig } from "@drgloo/contracts/server";
 import {
-  appendCodexArtifactTemplateUsePrompt,
+  codexArtifactTemplatePromptToAppend,
   type CodexArtifactTemplate,
 } from "@drgloo/shared/codexArtifactTemplates";
 import {
@@ -308,7 +310,6 @@ export interface ThreadDetailScreenProps {
   readonly pendingCreationMessage?: QueuedThreadMessage | null;
   readonly missingWorkspace?: ReturnType<typeof useMissingWorkspace>;
   readonly onAttachPreviewFile?: AttachPreviewFile;
-  readonly pendingHandoff?: HandoffEndpoints | null;
   readonly activityRun: ThreadFeedLatestRun | null;
   readonly activeWorkStartedAt: string | null;
   readonly runlessWorkActive?: boolean;
@@ -348,7 +349,7 @@ export interface ThreadDetailScreenProps {
   readonly threadCwd: string | null;
   readonly selectedThreadQueueCount: number;
   /** The provider's predicted next prompt, offered while the composer is empty. */
-  readonly promptSuggestion?: string | null;
+  readonly promptSuggestion?: OrchestrationV2PromptSuggestion;
   readonly queuedMessages: ReadonlyArray<QueuedThreadMessage>;
   readonly dispatchingMessageId: MessageId | null;
   readonly serverConfig: TempoServerConfig | null;
@@ -525,7 +526,17 @@ function ThreadTimelineFeed(
     feedProps.queuedMessages.length === 0 &&
     pendingAcknowledgments.length === 0 &&
     hasPendingMergeBack(feedProps.threadId, structure?.projection.contextTransfers);
-  return <ThreadFeed {...feedProps} feed={feed} mergeBackPending={mergeBackPending} />;
+  return (
+    <ThreadFeed
+      {...feedProps}
+      feed={feed}
+      cutOffRun={cutOffRun(
+        feedProps.historyControls?.hasMoreHistory ? timelineVisibleTurnItems[0]?.item : undefined,
+        structure?.projection.runs ?? [],
+      )}
+      mergeBackPending={mergeBackPending}
+    />
+  );
 }
 
 export function ThreadDetailScreen(props: ThreadDetailScreenProps) {
@@ -670,6 +681,8 @@ function ThreadDetailBody(
   const toolCallVisibility = AsyncResult.isSuccess(preferences)
     ? (preferences.value.toolCallVisibility ?? "showAll")
     : "showAll";
+  const foldBackgroundUpdates =
+    AsyncResult.isSuccess(preferences) && preferences.value.foldBackgroundUpdates === true;
   const openAtLastUserMessage = AsyncResult.isSuccess(preferences)
     ? preferences.value.openThreadsAtLastUserMessage === true
     : false;
@@ -938,19 +951,12 @@ function ThreadDetailBody(
       : settled
         ? gt("Un-settle", { $context: "verb, thread action" })
         : gt("Dismiss");
-    const wake =
-      lifecycleSnoozed &&
-      snoozedUntil !== null &&
-      Date.parse(snoozedUntil) > Date.parse(lifecycleNow)
-        ? snoozeWakeLabel(snoozedUntil, { now: lifecycleNow }, messages)
-        : null;
     return {
       key: "lifecycle",
       icon: settled && !lifecycleSnoozed ? "checkmark.circle" : "alarm",
       label: lifecycleSnoozed
-        ? wake === null
-          ? gt("Snoozed", { $context: "thread state" })
-          : gt("Snoozed, {time} left", { time: wake })
+        ? (snoozeRemainingLabel(snoozedUntil, { now: lifecycleNow }, messages) ??
+          gt("Snoozed", { $context: "thread state" }))
         : settled
           ? gt("Settled", { $context: "thread state" })
           : gt("Woke from snooze"),
@@ -1734,7 +1740,11 @@ function ThreadDetailBody(
   const handleUseArtifactTemplate = useStableCallback((template: CodexArtifactTemplate) => {
     const draftMessage =
       props.composerDraftKey === null ? "" : getComposerDraftSnapshot(props.composerDraftKey).text;
-    const nextDraft = appendCodexArtifactTemplateUsePrompt(draftMessage, template);
+    const prompt = codexArtifactTemplatePromptToAppend(draftMessage, template);
+    const nextDraft =
+      prompt === null
+        ? draftMessage
+        : `${draftMessage}${leadingBoundary(draftMessage, draftMessage.length)}${prompt}`;
     if (nextDraft !== draftMessage) props.onChangeDraftMessage(nextDraft);
     requestAnimationFrame(() => {
       composerEditorRef.current?.focus();
@@ -1822,6 +1832,7 @@ function ThreadDetailBody(
 
   const feedProps = {
     toolCallVisibility,
+    foldBackgroundUpdates,
     windowsHost: props.serverConfig?.environment.platform.os === "windows",
     environmentId: props.environmentId,
     threadId: props.selectedThread.id,
@@ -1841,7 +1852,6 @@ function ThreadDetailBody(
           });
         }
       : undefined,
-    pendingHandoff: props.pendingHandoff,
     statusLines,
     footer: props.missingWorkspace ? (
       <MissingWorkspaceCard thread={props.selectedThread} workspace={props.missingWorkspace} />
@@ -2321,6 +2331,7 @@ function ThreadDetailBody(
                           providerSubagentProvider?.models,
                           reportedModelSelection,
                         )}
+                        environmentId={props.environmentId}
                         status={props.providerSubagentStatus ?? null}
                         inspect={
                           providerSubagentProvider?.driver === "antigravity"

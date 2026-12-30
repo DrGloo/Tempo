@@ -30,6 +30,7 @@ describe("tailClaudeTaskOutput", () => {
         const chunks = yield* Queue.unbounded<string>();
         yield* tailClaudeTaskOutput({
           root,
+          fallbackRoots: Effect.succeed([]),
           sessionId: SESSION_ID,
           taskId: TASK_ID,
           stop: yield* Deferred.make<void>(),
@@ -73,6 +74,7 @@ describe("tailClaudeTaskOutput", () => {
         yield* tailClaudeTaskOutput({
           ...ids,
           root,
+          fallbackRoots: Effect.succeed([]),
           stop,
           onChunk: (chunk) => Effect.sync(() => chunks.push(chunk)),
         });
@@ -95,6 +97,7 @@ describe("tailClaudeTaskOutput", () => {
           root,
           sessionId: SESSION_ID,
           taskId: TASK_ID,
+          fallbackRoots: Effect.succeed([]),
           stop,
           onChunk: (chunk) => Queue.offer(chunks, chunk),
         }).pipe(Effect.forkScoped);
@@ -117,6 +120,7 @@ describe("tailClaudeTaskOutput", () => {
         const chunks = yield* Queue.unbounded<string>();
         yield* tailClaudeTaskOutput({
           root,
+          fallbackRoots: Effect.die("settings are read only when the file is missing"),
           sessionId: SESSION_ID,
           taskId: TASK_ID,
           stop: yield* Deferred.make<void>(),
@@ -147,6 +151,7 @@ describe("tailClaudeTaskOutput", () => {
         root,
         sessionId: SESSION_ID,
         taskId: TASK_ID,
+        fallbackRoots: Effect.succeed([]),
         stop,
         onChunk: (chunk) =>
           Effect.sync(() => chunks.push(chunk)).pipe(
@@ -184,6 +189,7 @@ describe("tailClaudeTaskOutput", () => {
           yield* tailClaudeTaskOutput({
             root,
             ...ids,
+            fallbackRoots: Effect.succeed([]),
             stop,
             onChunk: (chunk) => Effect.sync(() => chunks.push(chunk)),
           });

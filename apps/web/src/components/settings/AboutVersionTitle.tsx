@@ -1,8 +1,8 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 
-import { APP_VERSION } from "../../branding";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { useRunningAppVersion } from "../../state/desktopUpdate";
 import { InlineButton } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -10,6 +10,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 export function AboutVersionTitle() {
   const gt = useGT();
   const messages = useMessages();
+  const version = useRunningAppVersion();
   const { copyToClipboard } = useCopyToClipboard<void>({
     target: {
       target: "version",
@@ -38,10 +39,10 @@ export function AboutVersionTitle() {
             render={
               <InlineButton
                 tone="muted"
-                aria-label={gt("Copy version {version}", { version: APP_VERSION })}
-                onClick={() => copyToClipboard(APP_VERSION, undefined)}
+                aria-label={gt("Copy version {version}", { version })}
+                onClick={() => copyToClipboard(version, undefined)}
               >
-                {APP_VERSION}
+                {version}
               </InlineButton>
             }
           />

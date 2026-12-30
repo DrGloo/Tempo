@@ -20,7 +20,7 @@ curl -fsSL https://tempo.codes/install.sh | sh
 irm https://tempo.codes/install.ps1 | iex
 ```
 
-Set `TEMPO_CHANNEL=nightly` for nightly builds or `TEMPO_VERSION=<ver>` to pin a version. To try once without installing, run `npx tempo@latest` (requires Node.js; always runs the latest stable release).
+Set `TEMPO_CHANNEL=nightly` for nightly builds or `TEMPO_VERSION=<ver>` to pin a version. On macOS and Linux, if the desktop app already set up a newer `tempo`, the script keeps it unless you set one of these. To try once without installing, run `npx tempo@latest` (requires Node.js; always runs the latest stable release).
 
 | Task                          | Command                                                                    |
 | ----------------------------- | -------------------------------------------------------------------------- |
@@ -114,19 +114,20 @@ TEMPO_CODEX_PROBE_TIMEOUT_MS=60000 TEMPO_CLAUDE_PROBE_TIMEOUT_MS=60000 tempo ser
 
 Set these on the machine running the Tempo server (`service.env`, systemd override, or launcher). Provider instances can also set overrides in **Settings → Providers**. Values are whole milliseconds up to 2147483647.
 
-| Provider     | Environment variable                  |
-| ------------ | ------------------------------------- |
-| Codex        | `TEMPO_CODEX_PROBE_TIMEOUT_MS`        |
-| Claude       | `TEMPO_CLAUDE_PROBE_TIMEOUT_MS`       |
-| Cursor       | `TEMPO_CURSOR_PROBE_TIMEOUT_MS`       |
-| Grok Build   | `TEMPO_CURSOR_PROBE_TIMEOUT_MS`       |
-| Antigravity  | `TEMPO_ANTIGRAVITY_PROBE_TIMEOUT_MS`  |
-| Kiro         | `TEMPO_KIRO_PROBE_TIMEOUT_MS`         |
-| fx           | `TEMPO_FX_PROBE_TIMEOUT_MS`           |
-| Pi           | `TEMPO_PI_PROBE_TIMEOUT_MS`           |
-| Muse Code    | `TEMPO_MUSE_PROBE_TIMEOUT_MS`         |
-| OpenCode     | `TEMPO_OPENCODE_PROBE_TIMEOUT_MS`     |
-| ACP Registry | `TEMPO_ACP_REGISTRY_PROBE_TIMEOUT_MS` |
+| Provider       | Environment variable                  |
+| -------------- | ------------------------------------- |
+| Codex          | `TEMPO_CODEX_PROBE_TIMEOUT_MS`        |
+| Claude         | `TEMPO_CLAUDE_PROBE_TIMEOUT_MS`       |
+| Cursor         | `TEMPO_CURSOR_PROBE_TIMEOUT_MS`       |
+| Grok Build     | `TEMPO_CURSOR_PROBE_TIMEOUT_MS`       |
+| Antigravity    | `TEMPO_ANTIGRAVITY_PROBE_TIMEOUT_MS`  |
+| Kiro           | `TEMPO_KIRO_PROBE_TIMEOUT_MS`         |
+| fx             | `TEMPO_FX_PROBE_TIMEOUT_MS`           |
+| Pi             | `TEMPO_PI_PROBE_TIMEOUT_MS`           |
+| Muse Code      | `TEMPO_MUSE_PROBE_TIMEOUT_MS`         |
+| OpenCode       | `TEMPO_OPENCODE_PROBE_TIMEOUT_MS`     |
+| GitHub Copilot | `TEMPO_COPILOT_PROBE_TIMEOUT_MS`      |
+| ACP Registry   | `TEMPO_ACP_REGISTRY_PROBE_TIMEOUT_MS` |
 
 Longer deadlines also take longer to report a stalled check. These overrides cover readiness and discovery, including OpenCode server startup.
 

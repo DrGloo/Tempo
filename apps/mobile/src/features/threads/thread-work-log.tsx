@@ -1012,7 +1012,7 @@ function WorkspacePreparationRetryButton(props: {
   readonly runId: RunId;
 }) {
   const retryable = useAtomValue(
-    environmentThreadDetails.threadAtom(scopeThreadRef(props.environmentId, props.threadId)),
+    environmentThreadDetails.quietThreadAtom(scopeThreadRef(props.environmentId, props.threadId)),
     (thread) => {
       const run = thread?.projection.runs.find((candidate) => candidate.id === props.runId);
       return (
@@ -1609,7 +1609,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
             ) : (
               <WorkLogLabel
                 tone={isUsageLimit ? "warning" : iconIsDestructive ? "danger" : "default"}
-                wrap={expandedRetry}
+                wrap={expandedRetry || notifiedSubagentThreadId !== undefined}
               >
                 {displayText}
               </WorkLogLabel>
@@ -1630,7 +1630,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
                   ? "text-adaptive-emerald-600-400"
                   : mcpTurnedOff
                     ? "text-foreground-muted"
-                    : "text-primary",
+                    : "text-primary-text",
               )}
             >
               {mcpSignedIn ? <T>Signed in</T> : mcpTurnedOff ? <T>Turned off</T> : <T>Sign in</T>}

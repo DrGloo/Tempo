@@ -1,13 +1,17 @@
+import {
+  ENVIRONMENT_MACHINE_KIND_LABELS,
+  environmentIconLock,
+} from "@drgloo/client-runtime/environment-identity";
 import { AuthSettingsWriteScope } from "@drgloo/contracts/auth";
 import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { ENVIRONMENT_MACHINE_KINDS, isEnvironmentMachineKind } from "@drgloo/contracts/environment";
 import { resolveEnvironmentMachineKind, type ServerConfig } from "@drgloo/contracts/server";
-import { mFallback, msg, T, useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 
-import { useMessages, type MessageResolver } from "../../i18n/messages";
+import { useMessages } from "../../i18n/messages";
 import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { useEnvironmentScope } from "../../state/session";
-import { ENVIRONMENT_MACHINE_KIND_LABELS, EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import {
   MenuItem,
   MenuRadioGroup,
@@ -17,22 +21,6 @@ import {
   MenuSubPopup,
   MenuSubTrigger,
 } from "../ui/menu";
-
-function resolveEnvironmentIconPickerLock(
-  input: {
-    readonly serverConfig: Pick<ServerConfig, "environment"> | null;
-    readonly operateAccess: "granted" | "denied" | "pending";
-  },
-  resolve: MessageResolver = mFallback,
-): string | null {
-  if (input.serverConfig === null) {
-    return resolve(msg("Connect to this environment to change its icon."));
-  }
-  if (input.operateAccess !== "granted") {
-    return resolve(msg("Your session on this environment cannot change its settings."));
-  }
-  return null;
-}
 
 export function EnvironmentIconMenu({
   environmentId,
@@ -44,10 +32,11 @@ export function EnvironmentIconMenu({
   const gt = useGT();
   const resolve = useMessages();
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
-  const operateAccess = useEnvironmentScope(environmentId, AuthSettingsWriteScope)
-    ? "granted"
-    : "denied";
-  const lock = resolveEnvironmentIconPickerLock({ serverConfig, operateAccess }, resolve);
+  const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const lock = environmentIconLock(
+    { environment: serverConfig?.environment ?? null, canWriteSettings },
+    resolve,
+  );
   const detected = serverConfig?.environment.platform.machine ?? "server";
   const resolved = resolveEnvironmentMachineKind(serverConfig);
 

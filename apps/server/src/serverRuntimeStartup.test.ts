@@ -1,4 +1,3 @@
-import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as ProjectSetupScriptRunner from "./project/ProjectSetupScriptRunner.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
@@ -15,6 +14,7 @@ import {
 } from "@drgloo/contracts/baseSchemas";
 import { GitCommandError } from "@drgloo/contracts/git";
 import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { ServerProvider } from "@drgloo/contracts/server";
 import { DEFAULT_SERVER_SETTINGS } from "@drgloo/contracts/settings";
 import { VcsProcessSpawnError } from "@drgloo/contracts/vcs";
 import * as McpProviderSessions from "@drgloo/provider-core/server/McpProviderSessions";
@@ -68,7 +68,9 @@ import * as PreviewAgentActivity from "./preview/PreviewAgentActivity.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
+import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as ProjectService from "./project/ProjectService.ts";
+import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import { ServerActivation } from "./serverActivation.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
@@ -194,6 +196,7 @@ const layerStartupDependencies = (options: {
   ) => Effect.Effect<ProjectService.ProjectService["Service"]>;
   readonly launchThread?: ThreadLaunch.ThreadLaunchService["Service"]["launch"];
   readonly launcherClient?: ServiceLauncherClient.ServiceLauncherClient["Service"];
+  readonly providers?: ReadonlyArray<ServerProvider>;
 }) => {
   const layerDatabase = Sqlite.layerMemory;
   const layerConfig = Layer.effect(
@@ -362,6 +365,17 @@ const layerStartupDependencies = (options: {
   return Layer.mergeAll(
     layerCoreBase,
     layerProjectService,
+    Layer.effect(
+      ProviderRegistry.ProviderRegistry,
+      Effect.map(ProviderRegistry.ProviderRegistry, (registry) => ({
+        ...registry,
+        getProviders: Effect.succeed(options.providers ?? []),
+      })),
+    ).pipe(Layer.provide(ProviderRegistry.layerEmpty)),
+    ManagedProjectFolders.layer.pipe(
+      Layer.provide(Layer.mergeAll(layerProjectService, layerWorkflow, layerGit)),
+      Layer.provide(layerCoreBase),
+    ),
     layerAuth,
     layerServerEnvironment,
     ServerLifecycleEvents.layer,
@@ -535,6 +549,63 @@ it.effect.each([
       ),
       Effect.provideService(ServerActivation, Effect.never),
     );
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("starts the bootstrap thread on a visible model when the default is hidden", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-startup-hidden-default-" });
+    const instanceId = ProviderInstanceId.make("codex");
+    const launched: Array<ThreadLaunch.ThreadLaunchInput["modelSelection"]> = [];
+    const dependencies = layerStartupDependencies({
+      cwd,
+      config: { autoBootstrapProjectFromCwd: true },
+      settings: {
+        defaultModelSelection: { instanceId, model: "hidden" },
+        providerModelPreferences: { [instanceId]: { hiddenModels: ["hidden"], modelOrder: [] } },
+      },
+      providers: [
+        {
+          instanceId,
+          driver: ProviderDriverKind.make("codex"),
+          enabled: true,
+          installed: true,
+          status: "ready",
+          version: null,
+          auth: { status: "authenticated" },
+          checkedAt: "2026-01-01T00:00:00Z",
+          models: ["hidden", "shown"].map((slug) => ({
+            slug,
+            name: slug,
+            isCustom: false,
+            capabilities: null,
+          })),
+          slashCommands: [],
+          skills: [],
+        },
+      ],
+      launchThread: (input) => {
+        launched.push(input.modelSelection);
+        return Effect.fail(
+          new ThreadManagement.ThreadManagementProviderInstanceDisabledError({
+            projectId: input.projectId,
+            instanceId,
+          }),
+        );
+      },
+    });
+    yield* Effect.gen(function* () {
+      const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
+      yield* startup.markHttpListening;
+      yield* startup.awaitCommandReady;
+    }).pipe(
+      Effect.provide(
+        ServerRuntimeStartup.layerWithOptions().pipe(Layer.provideMerge(dependencies)),
+      ),
+      Effect.provideService(ServerActivation, Effect.never),
+    );
+    assert.deepEqual(launched, [{ instanceId, model: "shown" }]);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 

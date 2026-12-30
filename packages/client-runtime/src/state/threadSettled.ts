@@ -6,7 +6,7 @@ import {
   type SnoozePresetSetting,
 } from "@drgloo/contracts/settings";
 
-import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
+import type { EnvironmentThreadShell, PendingSubagentRequest, ThreadRunSummary } from "./models.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
@@ -213,7 +213,7 @@ const WEEKDAY_INDEX = {
   saturday: 6,
 } as const;
 
-export function isIndefiniteSnooze(snoozedUntil: string): boolean {
+function isIndefiniteSnooze(snoozedUntil: string): boolean {
   return Date.parse(snoozedUntil) >= Date.parse(INDEFINITE_SNOOZE_UNTIL);
 }
 
@@ -438,13 +438,45 @@ export function snoozeWakeLabel(
   const now = () => resolve(msg("now", { $context: "a snoozed thread wakes now" }));
   if (Number.isNaN(wakeMs) || Number.isNaN(nowMs)) return now();
   if (wakeMs <= nowMs) return now();
+  return snoozeTimeLeft(wakeMs, nowMs, resolve).remaining;
+}
+
+function snoozeTimeLeft(wakeMs: number, nowMs: number, resolve: MFunctionType) {
   // Count clock minutes: callers pass a minute-floored or live `now`, and durations keep seconds.
   const minutes = Math.max(1, Math.floor(wakeMs / 60_000) - Math.floor(nowMs / 60_000));
-  if (minutes < 60) return resolve(msg("{minutes}m", { minutes: String(minutes) }));
+  if (minutes < 60)
+    return { minutes, remaining: resolve(msg("{minutes}m", { minutes: String(minutes) })) };
   if (minutes < 24 * 60) {
-    return resolve(msg("{hours}h", { hours: String(Math.ceil(minutes / 60)) }));
+    const hours = Math.ceil(minutes / 60);
+    return { hours, remaining: resolve(msg("{hours}h", { hours: String(hours) })) };
   }
-  return resolve(msg("{days}d", { days: String(Math.ceil(minutes / (24 * 60))) }));
+  const days = Math.ceil(minutes / (24 * 60));
+  return { days, remaining: resolve(msg("{days}d", { days: String(days) })) };
+}
+
+/**
+ * "Snoozed, 3h left", or null without a set wake time ahead. The unit picks the message because
+ * languages such as Polish and Russian agree the verb with its gender as well as the count.
+ */
+export function snoozeRemainingLabel(
+  snoozedUntil: string | null,
+  options: { readonly now: string },
+  resolve: MFunctionType = mFallback,
+): string | null {
+  if (snoozedUntil === null || isIndefiniteSnooze(snoozedUntil)) return null;
+  const wakeMs = Date.parse(snoozedUntil);
+  const nowMs = Date.parse(options.now);
+  if (!(wakeMs > nowMs)) return null;
+  const { minutes, hours, days, remaining } = snoozeTimeLeft(wakeMs, nowMs, resolve);
+  if (minutes !== undefined) {
+    return resolve(
+      msg("Snoozed, {minutes, plural, other {{remaining} left}}", { minutes, remaining }),
+    );
+  }
+  if (hours !== undefined) {
+    return resolve(msg("Snoozed, {hours, plural, other {{remaining} left}}", { hours, remaining }));
+  }
+  return resolve(msg("Snoozed, {days, plural, other {{remaining} left}}", { days, remaining }));
 }
 
 export type CustomSnoozeInput =
@@ -519,4 +551,15 @@ export function hasUnseenRunFailure(
   const lastVisitedAtMs = Date.parse(thread.lastVisitedAt);
   if (Number.isNaN(failedAtMs) || Number.isNaN(lastVisitedAtMs)) return true;
   return failedAtMs > lastVisitedAtMs;
+}
+
+/** The latest run ended on tool calls the provider blocked, and the user has not opened it since. */
+export function hasUnseenPermissionDenial(thread: {
+  readonly latestRun: Pick<ThreadRunSummary, "completedAt"> | null;
+  readonly lastVisitedAt?: string | null | undefined;
+  readonly source?: Pick<EnvironmentThreadShell["source"], "latestRunPermissionDenied"> | undefined;
+}): boolean {
+  if (thread.source?.latestRunPermissionDenied !== true) return false;
+  const endedAtMs = Date.parse(thread.latestRun?.completedAt ?? "");
+  return !(Date.parse(thread.lastVisitedAt ?? "") >= endedAtMs);
 }

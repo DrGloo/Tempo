@@ -7,6 +7,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
@@ -181,7 +182,11 @@ export const make = Effect.gen(function* () {
   // Starts now so the first client does not wait for its timeout.
   if (config.privateNetworkOnly) yield* Effect.forkDetach(onCloudVm);
 
-  const servedEndpoint = yield* Ref.make<Option.Option<string>>(Option.none());
+  const serveState = yield* Ref.make<{
+    readonly servedUrl: Option.Option<string>;
+    readonly httpsOwnsPort: boolean;
+    readonly tailnetIpv4Addresses: ReadonlyArray<string>;
+  }>({ servedUrl: Option.none(), httpsOwnsPort: false, tailnetIpv4Addresses: [] });
   let boundCaptureSeq = 0;
   let latestBoundCapture: {
     readonly seq: number;
@@ -215,32 +220,47 @@ export const make = Effect.gen(function* () {
 
   const resolveAvailable = Effect.fn("DirectEndpoints.resolveAvailable")(function* () {
     const endpoints = yield* resolveBound(config.host);
-    const servedUrl = yield* Ref.get(servedEndpoint);
-    return Option.isSome(servedUrl)
-      ? [...endpoints, { kind: "tailnet" as const, httpBaseUrl: servedUrl.value }]
+    const { servedUrl, httpsOwnsPort, tailnetIpv4Addresses } = yield* Ref.get(serveState);
+    // Serve answers plain HTTP on its HTTPS port with a 400, so those addresses cannot connect.
+    const usable = httpsOwnsPort
+      ? endpoints.filter(
+          (endpoint) =>
+            endpoint.kind !== "tailnet" &&
+            !tailnetIpv4Addresses.includes(new URL(endpoint.httpBaseUrl).hostname),
+        )
       : endpoints;
+    return Option.isSome(servedUrl)
+      ? [...usable, { kind: "tailnet" as const, httpBaseUrl: servedUrl.value }]
+      : usable;
   });
 
   const resolve = Effect.gen(function* () {
     // Serve setup can fail without stopping startup; advertise only after it answers as this server.
     if (config.tailscaleServeEnabled) {
-      const servedUrl = yield* readTailnet.pipe(
-        Effect.map((tailnet) => tailnet?.magicDnsName ?? null),
-        Effect.flatMap((magicDnsName) => {
-          if (magicDnsName === null) return Effect.succeed(null);
+      const discovered = yield* readTailnet.pipe(
+        Effect.flatMap((tailnet) => {
+          if (tailnet === null) return Effect.succeed(Option.none());
+          const { magicDnsName, ipv4Addresses: tailnetIpv4Addresses } = tailnet;
           const httpBaseUrl = buildTailscaleHttpsBaseUrl({
             magicDnsName,
             servePort: config.tailscaleServePort,
           });
           return probeTailscaleHttpsEndpoint({ baseUrl: httpBaseUrl, environmentId }).pipe(
-            Effect.map((reachable) => (reachable ? httpBaseUrl : null)),
+            Effect.map((result) => ({
+              servedUrl: result === "matched" ? Option.some(httpBaseUrl) : Option.none<string>(),
+              httpsOwnsPort: result !== "unreachable" && config.tailscaleServePort === config.port,
+              tailnetIpv4Addresses,
+            })),
+            Effect.map(Option.some),
           );
         }),
-        Effect.map(Option.fromNullishOr),
-        Effect.orElseSucceed(() => Option.none<string>()),
+        Effect.orElseSucceed(() => Option.none()),
         Effect.provideService(HttpClient.HttpClient, httpClient),
       );
-      yield* Ref.set(servedEndpoint, servedUrl);
+      // No answer does not show that Serve released the port, so only the unverified URL goes.
+      yield* Ref.update(serveState, (current) =>
+        Option.getOrElse(discovered, () => ({ ...current, servedUrl: Option.none<string>() })),
+      );
     }
     return yield* resolveAvailable();
   });
@@ -258,7 +278,7 @@ export const layer = Layer.effect(DirectEndpoints, make);
 /**
  * Starts one full discovery in the caller's scope for a config subscription.
  * `initial` feeds the first snapshot: the settled result, else whichever of it
- * and a fresh bound scan ends first. `settled` delivers the full result later.
+ * and a fresh bound scan ends first. `updates` delivers the full result later.
  */
 export const startDiscovery = Effect.fn("DirectEndpoints.startDiscovery")(function* (
   service: DirectEndpoints["Service"],
@@ -273,6 +293,6 @@ export const startDiscovery = Effect.fn("DirectEndpoints.startDiscovery")(functi
       if (settled?._tag === "Success") return Effect.succeed(settled.value);
       return Effect.race(Fiber.join(discovery), service.resolveAvailable());
     }),
-    settled: Fiber.join(discovery),
+    updates: Stream.fromEffect(Fiber.join(discovery)),
   };
 });

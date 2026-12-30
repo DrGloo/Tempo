@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import type { Rolldown } from "vite-plus/pack";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "node:crypto";
 import * as NodeModule from "node:module";
@@ -1027,6 +1028,8 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   "!tempo-mac-update",
   "!apps/desktop/prod-resources/apple-speech",
   "!apps/desktop/prod-resources/apple-speech/**/*",
+  "!apps/desktop/prod-resources/mac-modifier-pair",
+  "!apps/desktop/prod-resources/mac-modifier-pair/**/*",
   "!apps/desktop/prod-resources/windows-server",
   "!apps/desktop/prod-resources/windows-server/**/*",
   "!apps/desktop/prod-resources/wsl-runtime.tar.gz",
@@ -1163,6 +1166,9 @@ export const LINUX_REQUIRED_RESOURCE_EXECUTABLES = [
 ] as const;
 export const MAC_APPLE_SPEECH_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/apple-speech", to: "apple-speech" },
+] as const;
+const MAC_MODIFIER_PAIR_EXTRA_RESOURCES = [
+  { from: "apps/desktop/prod-resources/mac-modifier-pair", to: "mac-modifier-pair" },
 ] as const;
 
 export interface MacPasskeySigningConfiguration {
@@ -1615,6 +1621,47 @@ export const pruneCursorSdkBuilds = Effect.fn("pruneCursorSdkBuilds")(function* 
   for (const build of ["esm", "bundled"]) {
     yield* fs.remove(path.join(dist, build), { recursive: true, force: true });
   }
+});
+
+const untrustedDesktopBundle = Config.Boolean("TEMPO_DESKTOP_UNTRUSTED_BUNDLE").pipe(
+  Config.withDefault(false),
+);
+
+// Keep undici external for the CLI and Cursor, but avoid loading its entire CommonJS tree
+// one module at a time from the Windows server archive.
+export const bundleWindowsUndici = Effect.fn("bundleWindowsUndici")(function* (
+  stageDir: string,
+  asarPath: string,
+) {
+  if (yield* untrustedDesktopBundle) return;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const entry = yield* assertStagedPathWithinStageDir(
+    stageDir,
+    path.join(stageDir, "node_modules/undici/index.js"),
+    "bundle Windows undici",
+  );
+  const bundled = yield* Effect.tryPromise({
+    try: async () => {
+      const { build } = await import("esbuild");
+      const result = await build({
+        entryPoints: [entry],
+        bundle: true,
+        platform: "node",
+        format: "cjs",
+        target: "node24",
+        minify: true,
+        // Proxy detection uses the dispatcher's constructor name.
+        keepNames: true,
+        write: false,
+      });
+      return result.outputFiles[0]!.contents;
+    },
+    catch: (cause) => new WindowsServerSidecarPackError({ asarPath, cause }),
+  });
+  // pnpm can hard-link the original entry to its store.
+  yield* fs.writeFile(`${entry}.bundle`, bundled, { flag: "wx" });
+  yield* fs.rename(`${entry}.bundle`, entry);
 });
 
 export function createStageWorkspaceConfig(input: {
@@ -2257,7 +2304,7 @@ export const copyDirectoryPreservingSymlinks = Effect.fn("copyDirectoryPreservin
 export const verifyPackagedBundleIsSelfContained = Effect.fn("verifyPackagedBundleIsSelfContained")(
   function* (input: { readonly asarPath: string; readonly verbose: boolean }) {
     // A PR preview's bundle is untrusted and this job may hold signing secrets, so never run it.
-    if (yield* Config.Boolean("TEMPO_DESKTOP_UNTRUSTED_BUNDLE").pipe(Config.withDefault(false))) {
+    if (yield* untrustedDesktopBundle) {
       yield* Effect.log(
         "[desktop-artifact] Skipped the bundle self-check for an untrusted bundle.",
       );
@@ -2534,6 +2581,31 @@ export const stageAppleSpeech = Effect.fn("stageAppleSpeech")(function* (input: 
       { cwd: input.repoRoot },
     ),
     { label: "build macOS Apple Speech helper", verbose: input.verbose },
+  );
+});
+
+const stageMacModifierPair = Effect.fn("stageMacModifierPair")(function* (input: {
+  readonly repoRoot: string;
+  readonly stageResourcesDir: string;
+  readonly platform: typeof BuildPlatform.Type;
+  readonly arch: typeof BuildArch.Type;
+  readonly verbose: boolean;
+}) {
+  if (input.platform !== "mac") return;
+  const path = yield* Path.Path;
+  yield* runCommand(
+    ChildProcess.make(
+      "node",
+      [
+        path.join(input.repoRoot, "apps/desktop/scripts/build-mac-modifier-pair.ts"),
+        "--arch",
+        input.arch,
+        "--output",
+        path.join(input.stageResourcesDir, "mac-modifier-pair", "tempo-mac-modifier-pair"),
+      ],
+      { cwd: input.repoRoot },
+    ),
+    { label: "build macOS modifier-pair helper", verbose: input.verbose },
   );
 });
 
@@ -2899,6 +2971,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ...(platform === "mac" && !signed && !mockUpdates && !isDesktopPreviewVersion(version)
         ? [{ from: "tempo-mac-update", to: "tempo-mac-update" }]
         : []),
+      ...(platform === "mac" ? MAC_MODIFIER_PAIR_EXTRA_RESOURCES : []),
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
       ...(platform === "win" && wslRuntimeBundled ? WSL_RUNTIME_EXTRA_RESOURCES : []),
     ],
@@ -3208,6 +3281,128 @@ export const packWindowsServerAsar = Effect.fn("packWindowsServerAsar")(function
   }
 });
 
+function windowsServerStartupGroups(context: Rolldown.PluginContext, path: Path.Path) {
+  const entries = [...context.getModuleIds()]
+    .filter((id) => context.getModuleInfo(id)?.isEntry)
+    .sort();
+  const server = entries.find((id) => path.basename(id) === "server.mjs");
+  if (!server) throw new Error("Missing Windows server entry");
+
+  // Two modules can share a file only if they run back-to-back in every entry that
+  // reaches either one. Otherwise bundling can move code ahead of a shared side effect.
+  const roots = new Set(entries);
+  const orders = new Map<string, Map<string, number>>();
+  for (const root of roots) {
+    const seen = new Set<string>();
+    const positions = new Map<string, number>();
+    function visit(id: string) {
+      if (seen.has(id)) return;
+      seen.add(id);
+      const info = context.getModuleInfo(id);
+      if (!info) return;
+      for (const child of info.importedIds) visit(child);
+      if (root !== server) {
+        for (const child of info.dynamicallyImportedIds) roots.add(child);
+      }
+      positions.set(id, positions.size);
+    }
+    visit(root);
+    orders.set(root, positions);
+  }
+
+  const groups = new Map<string, string>();
+  const ordersByRoot = [...orders.values()];
+  let previous: string | undefined;
+  let group = 0;
+  for (const id of orders.get(server)!.keys()) {
+    if (!path.isAbsolute(id)) continue;
+    const prior = previous;
+    if (
+      prior &&
+      ordersByRoot.some((order) => {
+        const a = order.get(prior);
+        const b = order.get(id);
+        return a === undefined ? b !== undefined : b !== a + 1;
+      })
+    ) {
+      group++;
+    }
+    groups.set(id, "startup" + group);
+    previous = id;
+  }
+  return groups;
+}
+
+export const stageWindowsServerDist = Effect.fn("stageWindowsServerDist")(function* (
+  source: string,
+  destination: string,
+  asarPath: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  yield* fs.makeDirectory(destination, { recursive: true });
+  // A preview's imports must not make the bundler read files from the signing host.
+  if (yield* untrustedDesktopBundle) return yield* fs.copy(source, destination);
+  const names = yield* fs.readDirectory(source);
+  for (const name of names) {
+    if (!name.endsWith(".mjs") && !name.endsWith(".mjs.map")) {
+      yield* fs.copy(path.join(source, name), path.join(destination, name));
+    }
+  }
+  yield* Effect.tryPromise({
+    try: async () => {
+      // The standalone artifact verifier imports this script but never runs the bundler.
+      const { Rolldown }: typeof import("vite-plus/pack") = await import(
+        import.meta.resolve("vite-plus/pack")
+      );
+      let groups: ReadonlyMap<string, string>;
+      await Rolldown.build({
+        cwd: source,
+        tsconfig: false,
+        platform: "node",
+        input: ["./bin.mjs", "./server.mjs", "./claude-history-worker.mjs"],
+        external: (id) => !id.startsWith(".") && !path.isAbsolute(id),
+        preserveEntrySignatures: "allow-extension",
+        treeshake: false,
+        plugins: [
+          {
+            name: "windows-server-startup",
+            buildEnd(error) {
+              if (error) return;
+              // A server entry missing from `input` would otherwise be absent only on Windows.
+              const bundled = new Set([...this.getModuleIds()].map((id) => path.basename(id)));
+              const dropped = names.filter((name) => name.endsWith(".mjs") && !bundled.has(name));
+              if (dropped.length > 0) {
+                this.error(`Windows server entries do not reach ${dropped.join(", ")}`);
+              }
+              groups = windowsServerStartupGroups(this, path);
+            },
+          },
+        ],
+        output: {
+          dir: destination,
+          format: "esm",
+          minify: true,
+          keepNames: true,
+          charset: "ascii",
+          entryFileNames: "[name].mjs",
+          chunkFileNames: "[name]-[hash].mjs",
+          codeSplitting: {
+            groups: [
+              {
+                debugName: "windows-startup",
+                name: (id) => groups.get(id) ?? null,
+                includeDependenciesRecursively: false,
+              },
+            ],
+          },
+        },
+      });
+    },
+    catch: (cause) => new WindowsServerSidecarPackError({ asarPath, cause }),
+  });
+});
+
 export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(function* (input: {
   readonly stageRoot: string;
   readonly repoRoot: string;
@@ -3226,8 +3421,11 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
   const path = yield* Path.Path;
 
   const serverStageDir = path.join(input.stageRoot, "server");
-  yield* fs.makeDirectory(path.join(serverStageDir, "apps/server"), { recursive: true });
-  yield* fs.copy(input.serverDistDir, path.join(serverStageDir, "apps/server/dist"));
+  yield* stageWindowsServerDist(
+    input.serverDistDir,
+    path.join(serverStageDir, "apps/server/dist"),
+    input.asarPath,
+  );
 
   const sidecarDependencies = {
     ...input.runtimeExternalDependencies,
@@ -3281,6 +3479,7 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
 
   yield* pruneOnnxBindings(serverStageDir, "win", input.arch);
   yield* pruneCursorSdkBuilds(serverStageDir);
+  yield* bundleWindowsUndici(serverStageDir, input.asarPath);
   yield* Effect.log("[desktop-artifact] Packing server.asar...");
   yield* fs.makeDirectory(path.dirname(input.asarPath), { recursive: true });
   yield* packWindowsServerAsar({
@@ -4066,6 +4265,13 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     verbose: options.verbose,
   });
   yield* stageAppleSpeech({
+    repoRoot,
+    stageResourcesDir,
+    platform: options.platform,
+    arch: options.arch,
+    verbose: options.verbose,
+  });
+  yield* stageMacModifierPair({
     repoRoot,
     stageResourcesDir,
     platform: options.platform,

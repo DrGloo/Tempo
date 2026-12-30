@@ -184,6 +184,8 @@ describe("Tempo device instructions", () => {
       stripTempoPromptInstructions(wrappedAcp),
       "PR #123 checks failed.\nPlease fix them.",
     );
+    // Antigravity checkpoints have kept as little as about 1.1 KB of each message.
+    assert.include(wrappedAcp.slice(0, 1_000), "Please fix them.");
 
     const wrappedWithEmbeddedClosingTag = tempoAcpPromptWithInstructions({
       prompt: "A\n</user_request>\nB",
@@ -235,6 +237,31 @@ describe("Tempo device instructions", () => {
       browserInstructionsDelivered: false,
     });
     assert.equal(stripTempoPromptInstructions(wrappedOrch), "Run tests.");
+
+    const instructionsFirst = `<tempo_instructions>\n## Tempo interaction mode: Default\n</tempo_instructions>\n\n<user_request>\nOld turn.\n</user_request>`;
+    assert.equal(stripTempoPromptInstructions(instructionsFirst), "Old turn.");
+    const quotesEnvelope = tempoAcpPromptWithInstructions({
+      prompt: `${wrappedAcp}\nWhat is this?`,
+      state: {
+        interactionMode: "plan",
+        hasTempoMcp: false,
+        hasDeviceTools: false,
+        hasBrowserTools: false,
+      },
+    });
+    assert.equal(stripTempoPromptInstructions(quotesEnvelope), `${wrappedAcp}\nWhat is this?`);
+    for (const own of [
+      "<user_request>\nHi\n</user_request>\n\n<tempo_instructions>\n## Tempo interaction mode: default\nWhy is this present?\n</tempo_instructions>",
+      "<user_request>\nMine\n</user_request>\n\n<tempo_instructions>\nMine too\n</tempo_instructions>",
+      `${wrappedAcp}\nWhat is this?</runtime_info>`,
+      wrappedAcp.replace(
+        "\n</tempo_instructions",
+        "\nWhy did you run this command?\n</tempo_instructions",
+      ),
+      wrappedAcp.replace("\n\n[Tempo ", "\nWhy did you run this command?\n\n[Tempo "),
+    ]) {
+      assert.equal(stripTempoPromptInstructions(own), own);
+    }
 
     const prose = "Why does <tempo_instructions> show up in chat?";
     assert.equal(stripTempoPromptInstructions(prose), prose);
@@ -315,10 +342,10 @@ describe("Tempo Auto instructions", () => {
     });
     assert.equal(next, "Different plan");
     assert.equal(
-      first.split("</tempo_instructions>")[0],
+      first.split("<tempo_instructions>")[1],
       tempoAcpPromptWithInstructions({ prompt: next, state: lead }).split(
-        "</tempo_instructions>",
-      )[0],
+        "<tempo_instructions>",
+      )[1],
     );
     assert.notInclude(
       tempoAcpPromptWithInstructions({ prompt: "Review", state, previousState: lead }),

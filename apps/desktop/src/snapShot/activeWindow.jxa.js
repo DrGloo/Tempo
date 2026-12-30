@@ -4,7 +4,7 @@ ObjC.import("AppKit");
 function run() {
   const app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
   if (app.isNil()) return "";
-  const pid = app.processIdentifier;
+  let pid = app.processIdentifier;
   const appName = String(app.localizedName.js || "");
   let ownerName = appName;
   const list = $.CGWindowListCopyWindowInfo(
@@ -19,8 +19,15 @@ function run() {
     if (w.objectForKey("kCGWindowLayer").js !== 0) continue;
     const windowPid = w.objectForKey("kCGWindowOwnerPID").js;
     const windowOwnerName = String(ObjC.unwrap(w.objectForKey("kCGWindowOwnerName")) || "");
-    // Nested apps such as Device Hub can be frontmost while NSWorkspace reports PID -1.
-    if (pid > 0 ? windowPid !== pid : !appName || windowOwnerName !== appName) continue;
+    if (pid > 0) {
+      if (windowPid !== pid) continue;
+    } else {
+      // Nested apps such as Device Hub can be frontmost while NSWorkspace reports PID -1.
+      const owner = $.NSRunningApplication.runningApplicationWithProcessIdentifier(windowPid);
+      const sameApp = !owner.isNil() && owner.isEqual(app);
+      if (!sameApp && (!appName || windowOwnerName !== appName)) continue;
+      pid = windowPid;
+    }
     if (!ownerName) ownerName = windowOwnerName;
     const b = ObjC.deepUnwrap(w.objectForKey("kCGWindowBounds"));
     windows.push({

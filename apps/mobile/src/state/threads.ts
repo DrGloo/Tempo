@@ -9,7 +9,11 @@ import {
   createThreadEnvironmentAtoms,
   createThreadFamilyAtoms,
 } from "@drgloo/client-runtime/state/threads";
-import { createSteadyShellAtoms } from "@drgloo/client-runtime/state/shell";
+import {
+  createAppReturningAtom,
+  createShownConnectionPhaseAtom,
+  createSteadyShellAtoms,
+} from "@drgloo/client-runtime/state/shell";
 import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -49,9 +53,19 @@ export const foregroundReturnsAtom = Atom.make(0).pipe(
   Atom.keepAlive,
   Atom.withLabel("mobile-foreground-returns"),
 );
+/** When the app was last opened: null in the background, 0 since its launch. `App.tsx` sets it. */
+export const appOpenedAtAtom = Atom.make<number | null>(0).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("mobile-app-opened-at"),
+);
+export const appReturningAtom = createAppReturningAtom(appOpenedAtAtom);
+export const shownConnectionPhaseAtom = createShownConnectionPhaseAtom({
+  connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
+  appReturningAtom,
+});
 export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
-  connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
+  connectionPhaseAtom: shownConnectionPhaseAtom,
   snapshotAtom: threadEnvironment.snapshotAtom,
   shellStateAtom: environmentShell.stateValueAtom,
   threadFamilyAtom: threadFamilies.familyAtom,
@@ -82,17 +96,21 @@ const steadyShells = createSteadyShellAtoms({
   connectionStateAtom: environmentCatalog.stateAtom,
   serverConfigValueAtom: serverEnvironment.configValueAtom,
   foregroundAtom: foregroundReturnsAtom,
+  appOpenedAtAtom,
   onScreenAtom: threadListOnScreenAtom,
 });
 /**
- * The threads that lists arrange. Rows wait while their environment synchronizes, so a list
- * changes once when environments connect, not once per environment.
+ * True while lists show older rows than the client holds. After the app returns or an
+ * environment reconnects, rows wait briefly so that environments that answer close together
+ * change a list in one update. Requests and removals do not wait.
  */
 export const steadyShellsHoldingAtom = steadyShells.holdingAtom;
 /** Environments whose listed rows may be out of date, after a short delay; see client-runtime. */
 export const staleThreadRowEnvironmentIdsAtom = steadyShells.staleRowEnvironmentIdsAtom;
 /** The same, for hosts checking in rather than retrying: the header's syncing status. */
 export const syncingThreadsEnvironmentIdsAtom = steadyShells.syncingEnvironmentIdsAtom;
+/** A connected environment still syncs, but the list does not wait for it; see client-runtime. */
+export const quietThreadSyncAtom = steadyShells.quietSyncAtom;
 /** The environment's socket has not answered since the app came back. */
 export const unconfirmedEnvironmentAtom = steadyShells.unconfirmedAtom;
 
@@ -111,7 +129,7 @@ export function useThreadListOnScreen(visible: boolean) {
 
 const steadyNavigationShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
-  connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
+  connectionPhaseAtom: shownConnectionPhaseAtom,
   snapshotAtom: steadyShells.snapshotAtom,
   shellStateAtom: environmentShell.stateValueAtom,
   threadFamilyAtom: threadFamilies.familyAtom,

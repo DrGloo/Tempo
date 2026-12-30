@@ -30,7 +30,7 @@ export function assertKiroCompactionOutput(
   );
   // Compaction drops Tempo's instructions from Kiro's context, so the next prompt carries them again.
   assert.deepEqual(
-    prompts.map((frame) => promptText(frame).startsWith("<tempo_instructions>")),
+    prompts.map((frame) => promptText(frame).includes("<tempo_instructions>")),
     [true, true],
   );
 

@@ -1,8 +1,7 @@
 import {
-  normalizeProviderAccentColor,
+  createProviderInstanceBadgeResolver,
+  type ProviderInstanceBadge,
   resolveProviderInstanceDisplayName,
-  resolveProviderInstanceInitials,
-  shouldShowInstanceBadge,
 } from "@drgloo/client-runtime/state/provider-instance-display";
 import { msg } from "gt-react-native";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -18,6 +17,7 @@ import type { ServerConfig as TempoServerConfig } from "@drgloo/contracts/server
 import { resolveReportedProviderEnabled } from "@drgloo/contracts/settings";
 import { type ServerProvider } from "@drgloo/contracts/server";
 import { normalizeSelectionOptions } from "@drgloo/shared/model";
+import { withStoredModelOptions } from "@drgloo/client-runtime/model-option-memory";
 import { resolveModelShortName } from "@drgloo/client-runtime/provider-clients";
 import { resolveProvidersForCwd } from "@drgloo/client-runtime/providerSkills";
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/models";
@@ -68,12 +68,7 @@ export type ModelOption = {
   readonly supportsAudioInput?: boolean;
   readonly supportedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   readonly providerIconUrl?: string | undefined;
-  readonly providerBadge?: {
-    readonly displayName: string;
-    readonly accentColor?: string;
-    readonly showBadge: boolean;
-    readonly initials: string;
-  };
+  readonly providerBadge?: ProviderInstanceBadge;
   readonly isDefault: boolean;
   readonly isLegacy: boolean;
   readonly notice?: string;
@@ -370,14 +365,11 @@ export function withStoredThreadModelOptions(
   option: ModelOption,
   stored: ModelSelection,
 ): ModelSelection {
-  const { selection } = option;
-  const pick =
-    !selection.options?.length &&
-    selection.instanceId === stored.instanceId &&
-    selection.model === stored.model
-      ? stored
-      : selection;
-  return normalizeSelectionOptions(pick, option.providerDriver, option.capabilities);
+  return normalizeSelectionOptions(
+    withStoredModelOptions(option.selection, stored),
+    option.providerDriver,
+    option.capabilities,
+  );
 }
 
 // A config is replaced, never changed, when the server pushes one. Thread screens, drafts and
@@ -443,49 +435,7 @@ function computeModelOptions(
     if (groupKey) return provider.continuation?.groupKey === groupKey;
     return provider.driver !== "antigravity";
   };
-  const registryAgentId = (instanceId: ModelSelection["instanceId"]) => {
-    const configValue = config?.settings?.providerInstances[instanceId]?.config;
-    if (configValue === null || typeof configValue !== "object") return undefined;
-    const agentId = "agentId" in configValue ? configValue.agentId : undefined;
-    return "source" in configValue && configValue.source === "local"
-      ? undefined
-      : typeof agentId === "string"
-        ? agentId.trim() || undefined
-        : undefined;
-  };
-  const badgeEntries = (config?.providers ?? []).map((provider) => ({
-    instanceId: provider.instanceId,
-    displayName: resolveProviderInstanceDisplayName(provider),
-    driverKind: provider.driver,
-    enabled: provider.enabled,
-    acpRegistryAgentId: registryAgentId(provider.instanceId),
-  }));
-  const providerBadgeFor = (instanceId: ModelSelection["instanceId"]) => {
-    const snapshot = config?.providers.find((provider) => provider.instanceId === instanceId);
-    const instance = config?.settings?.providerInstances[instanceId];
-    const driver = snapshot?.driver ?? instance?.driver;
-    if (!driver) return undefined;
-    const accentColor = normalizeProviderAccentColor(
-      snapshot?.accentColor ?? instance?.accentColor,
-    );
-    const entry = {
-      instanceId,
-      displayName: resolveProviderInstanceDisplayName({
-        instanceId,
-        driver,
-        displayName: snapshot?.displayName ?? instance?.displayName,
-      }),
-      driverKind: driver,
-      acpRegistryAgentId: registryAgentId(instanceId),
-      enabled: snapshot?.enabled ?? instance?.enabled ?? false,
-    };
-    return {
-      displayName: entry.displayName,
-      ...(accentColor ? { accentColor } : {}),
-      showBadge: shouldShowInstanceBadge({ ...entry, accentColor }, badgeEntries),
-      initials: resolveProviderInstanceInitials(entry, badgeEntries),
-    };
-  };
+  const providerBadgeFor = createProviderInstanceBadgeResolver(config);
 
   for (const provider of config?.providers ?? []) {
     if (

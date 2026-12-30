@@ -101,7 +101,10 @@ function DeviceHostEditorForm({
     ? gt("Checking environments…")
     : results
       ? failed
-        ? gt("{failed} of {total} failed", { failed, total: targets.length })
+        ? gt("{failed, plural, other {{failed} of {total} failed}}", {
+            failed,
+            total: targets.length,
+          })
         : gt("Connection checks passed")
       : gt("Check access before saving");
   return (

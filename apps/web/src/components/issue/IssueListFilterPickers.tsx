@@ -1,4 +1,6 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { IssueCandidatesTarget } from "@drgloo/client-runtime/state/issues";
+import { selectProjectGroupingSettings } from "@drgloo/client-runtime/state/project-grouping";
 import type { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
 import {
   ISSUE_CANDIDATES_QUERY_MAX_LENGTH,
@@ -24,7 +26,9 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "~/components/ui/menu";
+import { useClientSettings } from "~/hooks/useSettings";
 import { useIssueFilterCandidates } from "~/state/issues";
+import { projectIconFallbacksByKeyAtom } from "~/state/projects";
 import { useDebouncedValue } from "~/state/queries";
 import { textDirection } from "~/textDirection";
 
@@ -164,6 +168,8 @@ function ProjectChoices(props: {
   onChange: (hidden: ReadonlyArray<readonly [EnvironmentId, ProjectId]>) => void;
 }) {
   const gt = useGT();
+  const groupingSettings = useClientSettings(selectProjectGroupingSettings);
+  const iconFallbacksByKey = useAtomValue(projectIconFallbacksByKeyAtom(groupingSettings));
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
   const visible = props.projects.filter((project) =>
@@ -212,7 +218,13 @@ function ProjectChoices(props: {
             }}
           >
             <span className="flex min-w-0 items-center gap-2">
-              <ProjectFavicon project={project} className="size-3.5" />
+              <ProjectFavicon
+                project={project}
+                fallbackProjects={
+                  iconFallbacksByKey.get(`${project.environmentId}:${project.id}`) ?? []
+                }
+                className="size-3.5"
+              />
               <span className="min-w-0 flex-1 truncate" dir={textDirection(project.title)}>
                 {project.title}
               </span>

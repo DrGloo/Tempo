@@ -123,3 +123,22 @@ describe("GitCafe issue URLs", () => {
     }
   });
 });
+
+describe("GitCafe repository page URLs", () => {
+  const repositoryUrl = (url: string) => definition.repositoryUrlFromPage?.(new URL(url)) ?? null;
+
+  it("reads repository URLs from commits, releases and list pages but not reserved paths", () => {
+    for (const [pageUrl, expected] of [
+      ["https://git.cafe/drgloo/tempo/commits/main", "https://git.cafe/drgloo/tempo"],
+      ["https://git.cafe/drgloo/tempo/releases", "https://git.cafe/drgloo/tempo"],
+      ["https://git.cafe/drgloo/tempo#install", "https://git.cafe/drgloo/tempo"],
+      [
+        "https://alice:tok@staging.git.cafe:8443/drgloo/tempo/pulls/?state=open#top",
+        "https://alice:tok@staging.git.cafe:8443/drgloo/tempo",
+      ],
+    ] as const) {
+      expect(repositoryUrl(pageUrl), pageUrl).toBe(expected);
+    }
+    expect(repositoryUrl("https://git.cafe/SETTINGS/tokens/releases")).toBeNull();
+  });
+});

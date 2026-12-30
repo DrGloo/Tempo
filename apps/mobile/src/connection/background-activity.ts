@@ -1,4 +1,4 @@
-import { EnvironmentRegistry } from "@drgloo/client-runtime/connection";
+import { EnvironmentRegistry, type Wakeups } from "@drgloo/client-runtime/connection";
 import { EnvironmentRpcSubscriptionObserver, request } from "@drgloo/client-runtime/rpc";
 import { type BackgroundScope, type ClientActivityReportInput } from "@drgloo/contracts/background";
 import { type EnvironmentId } from "@drgloo/contracts/baseSchemas";
@@ -19,6 +19,14 @@ import {
   onRetainedMobileBackgroundScopesChange,
   retainedMobileBackgroundScopes,
 } from "./background-activity-scopes";
+
+export const appState: NonNullable<Wakeups.ConnectionWakeups["Service"]["appState"]> = {
+  current: () => AppState.currentState,
+  onChange: (listener) => {
+    const subscription = AppState.addEventListener("change", listener);
+    return () => subscription.remove();
+  },
+};
 
 const REPORT_INTERVAL_MS = 25_000;
 // Shorter than the interval, so a report that never settles cannot hold up the next one.

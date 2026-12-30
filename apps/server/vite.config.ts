@@ -18,14 +18,17 @@ import {
 export { shouldBundleCliDependency };
 
 const sourceDir = NodePath.join(import.meta.dirname, "src");
-const serverAssets = Object.fromEntries(
-  NodeFS.globSync("**/*.raw.{html,js,mjs,cjs}", { cwd: sourceDir })
-    .sort()
-    .map((file) => [
-      file.replaceAll("\\", "/"),
-      NodeFS.readFileSync(NodePath.join(sourceDir, file), "utf8"),
-    ]),
-);
+// Vitest also loads this config. Walking src here makes every cached test task
+// depend on unrelated files. Read the embedded assets only when packing the CLI.
+const readServerAssets = () =>
+  Object.fromEntries(
+    NodeFS.globSync("**/*.raw.{html,js,mjs,cjs}", { cwd: sourceDir })
+      .sort()
+      .map((file) => [
+        file.replaceAll("\\", "/"),
+        NodeFS.readFileSync(NodePath.join(sourceDir, file), "utf8"),
+      ]),
+  );
 
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
 // The desktop packager passes APP_VERSION; it can equal the manifest at a commit tagged otherwise.
@@ -189,13 +192,17 @@ export default mergeConfig(
         js: "#!/usr/bin/env node\n",
       },
       define: {
-        __TEMPO_SERVER_ASSETS__: JSON.stringify(serverAssets),
-        __TEMPO_PI_MCP_EXTENSION__: JSON.stringify(
-          NodeFS.readFileSync(
-            new URL("../../packages/provider-pi/src/server/mcpExtension.ts", import.meta.url),
-            "utf8",
-          ),
-        ),
+        get __TEMPO_SERVER_ASSETS__() {
+          return JSON.stringify(readServerAssets());
+        },
+        get __TEMPO_PI_MCP_EXTENSION__() {
+          return JSON.stringify(
+            NodeFS.readFileSync(
+              new URL("../../packages/provider-pi/src/server/mcpExtension.ts", import.meta.url),
+              "utf8",
+            ),
+          );
+        },
         __TEMPO_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),
         __TEMPO_TELEMETRY_CHANNEL__: JSON.stringify(telemetryChannel),
       },

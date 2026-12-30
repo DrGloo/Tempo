@@ -45,6 +45,7 @@ export interface ConnectionDiagnosisInput {
     "status" | "endpointFailure" | "endpointStatus" | "offlineReason"
   > | null;
   readonly clientVersion?: string | undefined;
+  /** From the last connection; the host may have been updated since. */
   readonly serverVersion?: string | null | undefined;
 }
 
@@ -552,7 +553,7 @@ export function presentConnectionDiagnosis(
     relayPath ? "Tempo Connect" : resolve(msg("Direct", { $context: "connection route" })),
   );
   add(resolve(msg("App version")), input.clientVersion);
-  add(resolve(msg("Host version")), input.serverVersion);
+  add(resolve(msg("Last known host version")), input.serverVersion);
   add(resolve(msg("Error", { $context: "diagnostics field label" })), failure?.detail);
   add(resolve(msg("Trace ID")), failure?.traceId);
 

@@ -220,7 +220,7 @@ export const loadCaller = Effect.fn("mcp.loadCaller")(function* () {
   }
   const caller = yield* threads
     .getThreadShell(scope.thread.threadId)
-    .pipe(Effect.mapError(unavailable));
+    .pipe(Effect.mapError(() => unavailable()));
   if (caller === null || caller.deletedAt !== null) {
     return yield* new OrchestratorMcpFailure({
       code: "thread_not_found",

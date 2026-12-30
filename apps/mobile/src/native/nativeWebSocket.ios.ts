@@ -184,11 +184,11 @@ export class Connection implements WebSocketWithUpgradeStatus {
       protocols === undefined ? [] : typeof protocols === "string" ? [protocols] : protocols;
     const native = sockets.native;
     let claim: EarlyConnectionClaim | null = null;
-    if (headers === undefined) {
+    if (headers === undefined || Object.keys(headers).length === 0) {
       this.#id = native.connect(url, protocolList);
     } else if (native.connectWithHeaders !== undefined) {
       claim = sockets.claimEarly(url, protocolList, headers);
-      this.#id = claim?.id ?? native.connectWithHeaders(url, protocolList, headers);
+      this.#id = claim?.id ?? native.connectWithHeaders(url, protocolList, { ...headers });
     } else {
       throw new TypeError("This build's native WebSocket cannot send upgrade headers");
     }
@@ -571,6 +571,8 @@ export function forgetRelayLaunchHint(): void {
 export function earlyConnectionStatus(): EarlyConnectionStatus | undefined {
   return native?.earlyConnectionStatus?.();
 }
+
+export const supportsHeaders = typeof native?.connectWithHeaders === "function";
 
 // A dev client built before this module shipped still has SocketRocket.
 export const layer: Layer.Layer<Socket.WebSocketConstructor> =

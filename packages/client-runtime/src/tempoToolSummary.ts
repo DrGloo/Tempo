@@ -70,6 +70,55 @@ export function tempoToolResultIndicatesFailure(output: unknown): boolean {
   return readResult(output).failed;
 }
 
+// A row's static past-tense verb ("Opened a pull request") is wrong when the call reports another outcome.
+export function tempoToolOutcomeLabel(
+  action: TempoMcpToolSummaryAction,
+  call: TempoToolSummaryCall,
+  resolve: MFunctionType = mFallback,
+  changeRequest?: { readonly label: string; readonly number: number },
+): string | undefined {
+  if (
+    action !== "watch-pr" &&
+    action !== "create-pr" &&
+    action !== "merge-pr" &&
+    action !== "write-pr-guides" &&
+    action !== "ci-rerun"
+  ) {
+    return undefined;
+  }
+  const output = readResult(call.output).data;
+  if (action === "watch-pr" && output?.watching === false && changeRequest !== undefined) {
+    const { label } = changeRequest;
+    const number = String(changeRequest.number);
+    if (output.state === "merged") {
+      return resolve(
+        msg("{changeRequest} #{number} already merged", { changeRequest: label, number }),
+      );
+    }
+    if (output.state === "closed") {
+      return resolve(
+        msg("{changeRequest} #{number} already closed", { changeRequest: label, number }),
+      );
+    }
+  }
+  const contradicted =
+    action === "watch-pr"
+      ? output?.watching === false
+      : action === "create-pr"
+        ? output?.created === false
+        : action === "merge-pr"
+          ? output?.state === undefined
+            ? readInput(call.input)?.auto === true
+            : output.state !== "merged"
+          : action === "write-pr-guides"
+            ? Array.isArray(output?.guides) &&
+              output.guides.some((guide) => asRecord(guide)?.outcome === "failed")
+            : Array.isArray(output?.checks) &&
+              (output.checks.length === 0 ||
+                output.checks.some((check) => asRecord(check)?.rerun !== true));
+  return contradicted ? summarizeTempoToolCalls(action, [call], resolve).label : undefined;
+}
+
 function countEntities(ids: ReadonlyArray<string | undefined>): number {
   return (
     new Set(ids.filter((value) => value !== undefined)).size +
@@ -631,20 +680,36 @@ export function summarizeTempoToolCalls(
       break;
     }
     case "watch-pr": {
-      const count = selected.length;
-      label = done
+      // No watch starts on a pull request that already merged or closed.
+      const unwatched = selected.filter((call) => call.output?.watching === false).length;
+      const watching = selected.length - unwatched;
+      label = !done
         ? resolve(
             msg(
-              "{count, plural, one {Watching {count} pull request} other {Watching {count} pull requests}}",
-              { count },
+              "{count, plural, one {Tried to watch {count} pull request} other {Tried to watch {count} pull requests}}",
+              { count: selected.length },
             ),
           )
-        : resolve(
-            msg(
-              "{count, plural, one {Tried to watch {count} pull request} other {Tried to watch {count} pull requests}}",
-              { count },
-            ),
-          );
+        : watching === 0
+          ? resolve(
+              msg(
+                "{count, plural, one {Did not watch {count} pull request} other {Did not watch {count} pull requests}}",
+                { count: unwatched },
+              ),
+            )
+          : unwatched === 0
+            ? resolve(
+                msg(
+                  "{count, plural, one {Watching {count} pull request} other {Watching {count} pull requests}}",
+                  { count: watching },
+                ),
+              )
+            : resolve(
+                msg(
+                  "{watching, plural, one {Watching {watching} pull request, {unwatched} not watched} other {Watching {watching} pull requests, {unwatched} not watched}}",
+                  { watching, unwatched },
+                ),
+              );
       break;
     }
     case "unwatch-pr": {

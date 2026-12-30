@@ -21,6 +21,8 @@ export const TEMPO_PI_AUTO_MODE_ENV = "TEMPO_PI_AUTO_MODE";
 export const TEMPO_PI_RESUMED_STARTUP_ENV = "TEMPO_PI_RESUMED_STARTUP";
 export const TEMPO_PI_MCP_EXTENSION_PATH_ENV = "TEMPO_PI_MCP_EXTENSION_PATH";
 export const PI_TEMPO_SERVICE_TIER_COMMAND = "tempo-service-tier";
+// Tells the extension how much of the next prompt is handed-off history: "<history length> <prompt length>".
+export const PI_TEMPO_INLINE_CONTEXT_COMMAND = "tempo-inline-context";
 export const PI_TEMPO_ADMIT_COMMAND = "tempo-admit";
 export const PI_TEMPO_PREPARED_COMPACTION_COMMAND = "tempo-prepared-compaction";
 // Pi reports no compaction settings over RPC, so the extension reports its model's compaction
@@ -114,6 +116,7 @@ export const piMcpConfig = {
   DELEGATE_ONLY_INSTRUCTIONS: tempoOrchestrationSections(false).join("\n\n"),
   PULL_REQUEST_LINKING_INSTRUCTIONS,
   SERVICE_TIER_COMMAND: PI_TEMPO_SERVICE_TIER_COMMAND,
+  INLINE_CONTEXT_COMMAND: PI_TEMPO_INLINE_CONTEXT_COMMAND,
   PREPARED_COMPACTION_COMMAND: PI_TEMPO_PREPARED_COMPACTION_COMMAND,
   COMPACTION_POINT_STATUS: PI_TEMPO_COMPACTION_POINT_STATUS,
   COMPACTION_POINT_COMMAND: PI_TEMPO_COMPACTION_POINT_COMMAND,
@@ -146,6 +149,7 @@ const AUTO_MODE_ENV = ${JSON.stringify(TEMPO_PI_AUTO_MODE_ENV)};
 const AUTO_ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(TEMPO_AUTO_ORCHESTRATION_SECTION)};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_TEMPO_SERVICE_TIER_COMMAND)};
+const INLINE_CONTEXT_COMMAND = ${JSON.stringify(PI_TEMPO_INLINE_CONTEXT_COMMAND)};
 const ADMIT_COMMAND = ${JSON.stringify(PI_TEMPO_ADMIT_COMMAND)};
 const PREPARED_COMPACTION_COMMAND = ${JSON.stringify(PI_TEMPO_PREPARED_COMPACTION_COMMAND)};
 const COMPACTION_POINT_STATUS = ${JSON.stringify(PI_TEMPO_COMPACTION_POINT_STATUS)};
@@ -482,15 +486,30 @@ export default async function tempoMcpExtension(pi: ExtensionAPI) {
     );
   });
 
+  // Mentions in inline handoff history are history, not this turn's skill. The boundary is for the
+  // next input only, and only if no other extension changed its length, or it could hide a skill.
+  let inlineContext: { length: number; promptLength: number } | undefined;
+  pi.registerCommand(INLINE_CONTEXT_COMMAND, {
+    description: "Tell Tempo's skill loader how much of the next prompt is earlier conversation",
+    handler: async (args) => {
+      const [length = 0, promptLength = 0] = args.trim().split(" ").map(Number);
+      inlineContext = { length, promptLength };
+    },
+  });
+
   // Keep skill chips in the request. Pi expands only one leading /skill:
   // command, so use its own frontmatter loader for every selected chip here.
   pi.on("input", async (event, ctx) => {
-    if (!/\\p{Sc}/u.test(event.text)) return;
+    const context = inlineContext;
+    inlineContext = undefined;
+    const ownText =
+      context?.promptLength === event.text.length ? event.text.slice(context.length) : event.text;
+    if (!/\\p{Sc}/u.test(ownText)) return;
     const commands = pi.getCommands().filter((command) => command.source === "skill");
     const nativeSkill = /^\\/skill:([^ ]+)(?: |$)/.exec(event.text)?.[1];
     const seen = new Set<string>(nativeSkill === undefined ? [] : [nativeSkill]);
     const blocks: string[] = [];
-    for (const match of event.text.matchAll(PI_SKILL_MENTION_PATTERN)) {
+    for (const match of ownText.matchAll(PI_SKILL_MENTION_PATTERN)) {
       // Trim prose punctuation in one pass; a regex boundary here rescans long punctuation runs.
       const token = match[1] ?? "";
       let end = token.length;

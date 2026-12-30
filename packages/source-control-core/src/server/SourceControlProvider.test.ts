@@ -21,6 +21,8 @@ it.each([
   ["github.com:/DrGloo/tempo.git", "DrGloo/tempo"],
   ["gitlab.com:DrGloo/platform/tempo", "DrGloo/platform/tempo"],
   ["hg::user@host:Owner/Repo.git", null],
+  ["ssh://git@git.example.test/team#1/spec#2026.git", "team#1/spec#2026"],
+  ["git://git.example.test/team#1/spec#2026.git", "team#1/spec#2026"],
   ["https://github.com/DrGloo/tempo.git", "DrGloo/tempo"],
   ["https://github.com/DrGloo/tempo.git?view=compact", "DrGloo/tempo"],
   ["https://github.com/DrGloo/tempo.git#section", "DrGloo/tempo"],

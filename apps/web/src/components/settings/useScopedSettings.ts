@@ -1,3 +1,4 @@
+import { scopedSettingsAreMixed } from "@drgloo/client-runtime/scoped-settings";
 import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@drgloo/contracts/auth";
 import type { AutoModePolicy } from "@drgloo/contracts/autoRouting";
 import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
@@ -29,7 +30,6 @@ import {
   planProjectOverridesClear,
   planScopedSettingsClear,
   planScopedSettingsPatch,
-  scopedSettingsAreMixed,
   scopedSettingsSource,
   settlePendingScopedWrites,
   type ProjectOverrideEntry,

@@ -183,7 +183,7 @@ const measureOnce = Effect.fn("mobileMetrics.measureOnce")(function* (options: M
       ? SCROLL_HOME_THREAD_COUNT
       : 0,
     checkout: options.checkout,
-    metroEnv: options.renders ? { EXPO_PUBLIC_T3_RENDER_COUNTER: "1" } : {},
+    metroEnv: options.renders ? { EXPO_PUBLIC_TEMPO_RENDER_COUNTER: "1" } : {},
     build: options.build,
     releaseMinify: options.releaseMinify,
     ...(options.releaseBytecodeCachePath

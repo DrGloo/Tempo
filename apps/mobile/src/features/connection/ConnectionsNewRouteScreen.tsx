@@ -99,6 +99,7 @@ function PairingForm({ routePairingUrl, routeFor, linked }: PairingFormProps) {
     };
   }, []);
   const [scannerLocked, setScannerLocked] = useState(false);
+  const addsRoute = routeFor !== undefined && linked === null;
   // Park the camera after a good scan.
   const [scannerPaused, setScannerPaused] = useState(false);
   const cameraActive = cameraPermission?.granted === true && screenFocused && !scannerPaused;
@@ -112,19 +113,22 @@ function PairingForm({ routePairingUrl, routeFor, linked }: PairingFormProps) {
     setOwnAttempt(true);
   };
 
-  const handleHostChange = (value: string) => {
+  // A pasted pairing link fills both fields, whichever one it lands in.
+  const fillFromPairingLink = (value: string): boolean => {
     const pairing = parsePairingUrl(value);
-    if (pairing.code) {
-      setHostInput(pairing.host);
-      setCodeInput(pairing.code);
-    } else {
-      setHostInput(value);
-    }
+    if (!pairing.code) return false;
+    setHostInput(pairing.host);
+    setCodeInput(pairing.code);
+    return true;
+  };
+
+  const handleHostChange = (value: string) => {
+    if (!fillFromPairingLink(value)) setHostInput(value);
     clearError();
   };
 
   const handleCodeChange = (value: string) => {
-    setCodeInput(value);
+    if (!fillFromPairingLink(value)) setCodeInput(value);
     clearError();
   };
 
@@ -206,13 +210,17 @@ function PairingForm({ routePairingUrl, routeFor, linked }: PairingFormProps) {
       title={
         linked
           ? gt("Connect to {environment}", { environment: linked.label })
-          : gt("Add environment")
+          : addsRoute
+            ? gt("Add route")
+            : gt("Add environment")
       }
       actions={[
         {
           accessibilityLabel: connecting
             ? gt("Connecting", { $context: "connection status" })
-            : gt("Add environment"),
+            : addsRoute
+              ? gt("Add route")
+              : gt("Add environment"),
           loading: connecting,
           icon: "checkmark",
           tintColor: headerIconColor,

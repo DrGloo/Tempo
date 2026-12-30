@@ -3,6 +3,7 @@ import { StackActions, useNavigation, type StaticScreenProps } from "@react-navi
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { scopeProjectRef } from "@drgloo/client-runtime/environment";
 import { threadCanStartHandoff } from "@drgloo/client-runtime/state/peerLinks";
+import { isMoveThreadTarget } from "@drgloo/client-runtime/state/project-grouping";
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
 import { squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
 import type { EnvironmentId, ProjectId, ThreadId } from "@drgloo/contracts/baseSchemas";
@@ -24,6 +25,7 @@ import { projectEnvironment } from "../../state/projects";
 import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useMissingWorkspace, useCanMoveThreadWorkspace } from "./useThreadWorkspace";
+import { useProjectsInSidebarOrder } from "../home/projects-in-sidebar-order";
 
 type WorkspaceTarget = {
   readonly environmentId: EnvironmentId;
@@ -96,12 +98,10 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
     environmentThreadShells.threadWorkspaceAtom({ environmentId, threadId }),
   );
   const current = useProject(thread ? scopeProjectRef(environmentId, thread.projectId) : null);
-  const projects = useProjects().filter(
-    (project) =>
-      project.environmentId === environmentId &&
-      project.archivedAt == null &&
-      !project.isScratch &&
-      (project.id !== thread?.projectId || thread.worktreePath !== null),
+  const projects = useProjectsInSidebarOrder(
+    useProjects().filter(
+      (project) => !project.isScratch && isMoveThreadTarget(project, environmentId, thread),
+    ),
   );
   const move = useAtomCommand(projectEnvironment.moveThreadWorkspace, { reportFailure: false });
   const [selection, setSelection] = useState<ProjectId | "scratch" | null>(null);

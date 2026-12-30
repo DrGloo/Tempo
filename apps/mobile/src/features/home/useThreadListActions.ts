@@ -1,5 +1,6 @@
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { type MessageResolver } from "../../i18n/messages";
+import { atomCommandFailureMessage } from "@drgloo/client-runtime/state/runtime";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
 import { getThreadListOrderedSection } from "@drgloo/client-runtime/state/thread-list";
@@ -944,7 +945,7 @@ export function useThreadListActions(): {
             input: { threadId: thread.id, ...(orderKey === undefined ? {} : { orderKey }) },
           });
           if (result._tag === "Failure") {
-            Dialog.alert(m(msg("Could not pin thread")), String(Cause.squash(result.cause)));
+            Dialog.alert(m(msg("Could not pin thread")), atomCommandFailureMessage(result, m));
             return false;
           }
         } else {

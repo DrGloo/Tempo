@@ -104,7 +104,7 @@ describe("default model Auto choice", () => {
   it("makes Auto the default for new threads", async () => {
     setup();
     await using _screen = await render(<ProjectDefaultsSettings category="general" />);
-    await page.getByRole("button", { name: "Claude Sonnet" }).click();
+    await page.getByRole("button", { name: "Default model: Claude Sonnet" }).click();
     await page.getByRole("option", { name: /^Auto/ }).click();
     expect(state.updateSettings).toHaveBeenLastCalledWith({
       defaultModelRouting: { mode: "auto" },
@@ -114,7 +114,7 @@ describe("default model Auto choice", () => {
   it("shows Auto's pick and leaves Auto when a model is chosen", async () => {
     setup({ defaultModelRouting: { mode: "auto" } });
     await using _screen = await render(<ProjectDefaultsSettings category="general" />);
-    await page.getByRole("button", { name: "Auto · Claude Opus" }).click();
+    await page.getByRole("button", { name: "Default model: Auto · Claude Opus" }).click();
     await page.getByRole("option", { name: /^Claude Sonnet/ }).click();
     expect(state.updateSettings).toHaveBeenLastCalledWith({
       defaultModelSelection: { instanceId: claude, model: "sonnet" },
@@ -125,7 +125,7 @@ describe("default model Auto choice", () => {
   it("keeps a manual pick's write unchanged", async () => {
     setup();
     await using _screen = await render(<ProjectDefaultsSettings category="general" />);
-    await page.getByRole("button", { name: "Claude Sonnet" }).click();
+    await page.getByRole("button", { name: "Default model: Claude Sonnet" }).click();
     await page.getByRole("option", { name: /^Claude Opus/ }).click();
     expect(state.updateSettings).toHaveBeenLastCalledWith({
       defaultModelSelection: { instanceId: claude, model: "opus" },
@@ -135,7 +135,7 @@ describe("default model Auto choice", () => {
   it("offers no Auto on a host that does not advertise it, and shows the manual model", async () => {
     setup({ defaultModelRouting: { mode: "auto" } }, null);
     await using _screen = await render(<ProjectDefaultsSettings category="general" />);
-    await page.getByRole("button", { name: "Claude Sonnet" }).click();
+    await page.getByRole("button", { name: "Default model: Claude Sonnet" }).click();
     await expect.element(page.getByRole("option", { name: /^Claude Opus/ })).toBeVisible();
     expect(page.getByRole("option", { name: /^Auto/ }).elements()).toHaveLength(0);
   });

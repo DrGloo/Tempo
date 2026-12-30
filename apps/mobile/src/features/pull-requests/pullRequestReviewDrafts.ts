@@ -2,7 +2,10 @@ import { pullRequestReviewKey } from "@drgloo/client-runtime/pull-request-review
 export { EMPTY_REVIEW_DRAFT } from "@drgloo/client-runtime/pull-request-review-drafts";
 export { reviewDraftReplacement } from "@drgloo/client-runtime/pull-request-review-drafts";
 export { clearSubmittedReview } from "@drgloo/client-runtime/pull-request-review-drafts";
-export { decodeReviewDrafts } from "@drgloo/client-runtime/pull-request-review-drafts";
+export {
+  decodeReviewDrafts,
+  mergeRestoredReviewDrafts,
+} from "@drgloo/client-runtime/pull-request-review-drafts";
 import { type PullRequestReviewCommentDraft } from "@drgloo/contracts/pullRequest";
 import * as Schema from "effect/Schema";
 import { PullRequestReviewCommentDraft as CommentSchema } from "@drgloo/contracts/pullRequest";

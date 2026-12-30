@@ -1,4 +1,5 @@
 import { useProjects, useVisibleThreadShells } from "../../state/entities";
+import { leadingBoundary } from "@drgloo/client-runtime/composer-editor/inline-context-references";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/TempoComposerEditor.types";
@@ -13,7 +14,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { clampFileAttachmentUploadBytes } from "@drgloo/client-runtime/state/attachments";
 import { pastedTextDisposition, replaceTextSelection } from "@drgloo/client-runtime/text-paste";
 import { AuthOrchestrationOperateScope } from "@drgloo/contracts/auth";
-import type { EnvironmentId, MessageId } from "@drgloo/contracts/baseSchemas";
+import type { EnvironmentId, MessageId, RunId } from "@drgloo/contracts/baseSchemas";
+import type { OrchestrationV2PromptSuggestion } from "@drgloo/contracts/orchestrationV2";
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
@@ -178,7 +180,7 @@ export interface ThreadComposerProps {
   readonly canOperateThread: boolean;
   readonly placeholder: string;
   /** The provider's predicted next prompt; a space typed into the empty composer inserts it. */
-  readonly promptSuggestion?: string | null;
+  readonly promptSuggestion?: OrchestrationV2PromptSuggestion;
   readonly contentMaxWidth?: number;
   readonly draftControls?: ReactNode;
   readonly commandMenuStyle?: ComponentProps<typeof Animated.View>["style"];
@@ -496,8 +498,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const insertSecretReference = (reference: string) => {
     const target = addingSecret?.target;
     if (!target) return;
-    const before = target.text[target.start - 1];
-    const prefix = before !== undefined && !/\s/u.test(before) ? " " : "";
+    const prefix = leadingBoundary(target.text, target.start);
     insertComposerDraftText(composerDraftKey, `${prefix}${reference} `, target);
   };
   const composerMenu = useComposerCommandMenu({
@@ -647,8 +648,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     isExpanded ||
     stripAttachments.some((attachment) => voiceMessageDuration(attachment) !== null) ||
     queuedEditAttachments.some((attachment) => voiceMessageDuration(attachment) !== null);
+  const [replacedSuggestion, setReplacedSuggestion] = useState<{
+    runId: RunId | undefined;
+    height: number;
+    rowWidth: number;
+  } | null>(null);
   const offeredPromptSuggestion =
-    draftMessage.length === 0 ? (props.promptSuggestion ?? null) : null;
+    draftMessage.length === 0 ? (props.promptSuggestion?.text ?? null) : null;
   const editorPlaceholder = offeredPromptSuggestion ?? props.placeholder;
   const editorPlaceholderHint = offeredPromptSuggestion === null ? undefined : gt("Space to use");
   const { usesLargeControls, paddingVertical: surfacePaddingVertical } = useComposerChrome();
@@ -674,6 +680,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     bodyText,
     draftMessage.length > 0 || offeredPromptSuggestion !== null,
     Platform.OS === "ios" && isFocused,
+    // Kept through a clear too: the editor reports the offer's own height only frames later.
+    replacedSuggestion &&
+      replacedSuggestion.runId === props.promptSuggestion?.runId &&
+      replacedSuggestion.rowWidth === compactRowWidth
+      ? replacedSuggestion.height
+      : 0,
   );
   useAnimatedReaction(
     () => compactEditor.rowHeight.get(),
@@ -1212,6 +1224,18 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     // Native readOnly blocks new input. Events already accepted before a queued send still belong to this draft.
                     if (composerLocked || !ownsActiveDraft()) return;
                     notifyChatPetEdit(composerDraftKey);
+                    // Keep the space the user started typing in, even when the first edit fits inline.
+                    if (draftMessage.length === 0) {
+                      setReplacedSuggestion(
+                        offeredPromptSuggestion !== null && compactEditor.isExpanded
+                          ? {
+                              runId: props.promptSuggestion?.runId,
+                              height: compactEditor.contentHeight,
+                              rowWidth: compactRowWidth,
+                            }
+                          : null,
+                      );
+                    }
                     // Mobile has no Tab key; a leading space has no other use in an empty draft.
                     if (offeredPromptSuggestion !== null && (text === " " || text === "\u3000")) {
                       const end = offeredPromptSuggestion.length;

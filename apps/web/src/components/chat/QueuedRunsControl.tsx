@@ -12,7 +12,7 @@ import {
   assistantCitationsToPlainText,
   collectAssistantCitations,
 } from "@drgloo/shared/assistantCitations";
-import { collectComposerModelMentions } from "@drgloo/client-runtime/composer-model-mentions";
+import { collectModelMentionsOutsideCodeBlocks } from "@drgloo/client-runtime/composer-model-mentions";
 import { isSlashCommand } from "@drgloo/shared/composerTrigger";
 import {
   isAttachmentOnlyBootstrapPrompt,
@@ -551,7 +551,7 @@ function QueuedMessageText(props: {
   for (const { citation, start, end } of collectAssistantCitations(text)) {
     chips.push({ start, end, node: <AssistantCitationChip key={start} citation={citation} /> });
   }
-  for (const mention of collectComposerModelMentions(text)) {
+  for (const mention of collectModelMentionsOutsideCodeBlocks(text)) {
     chips.push({
       start: mention.start,
       end: mention.end,

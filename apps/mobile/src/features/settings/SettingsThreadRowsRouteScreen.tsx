@@ -88,7 +88,7 @@ function useSampleChipContent(): ThreadRowItemContent {
   return {
     environmentId: SAMPLE_ENVIRONMENT_ID,
     title,
-    titleClassName: "text-base font-tempo-medium text-foreground",
+    titleClassName: "text-base text-foreground",
     project: {
       title: "tempo",
       projectIcon: { kind: "monogram", text: "Tempo", color: "blue" },

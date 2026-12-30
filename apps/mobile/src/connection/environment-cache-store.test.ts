@@ -30,6 +30,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 
 vi.mock("expo-sqlite", () => ({ openDatabaseSync: vi.fn() }));
+vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
 
 import * as MobileDatabase from "../persistence/mobile-database";
 import { resetBootSnapshotMemoryCacheForTests } from "../persistence/boot-snapshot";

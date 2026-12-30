@@ -327,7 +327,9 @@ function RunBody(props: { readonly environmentId: EnvironmentId; readonly node: 
             <Text
               className={cn(
                 "text-sm",
-                subjectOpener(run.subject) === null ? "text-foreground-secondary" : "text-primary",
+                subjectOpener(run.subject) === null
+                  ? "text-foreground-secondary"
+                  : "text-primary-text",
               )}
               numberOfLines={1}
             >

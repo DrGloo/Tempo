@@ -7,9 +7,6 @@
     "./server/driver": "./src/server/driver.ts",
     "./shared/icon": "./src/shared/icon.ts"
   },
-  "scripts": {
-    "test": "vp test run --config ../../vite.config.ts --dir ."
-  },
   "dependencies": {
     "@drgloo/contracts": "workspace:*",
     "@drgloo/provider-core": "workspace:*",

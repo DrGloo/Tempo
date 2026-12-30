@@ -1,6 +1,5 @@
 import type { DesktopPreviewColorScheme } from "@drgloo/contracts/ipc";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-type Msg = string;
 import { Minus, MoreVertical, Plus as PlusIcon, RotateCcw } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -24,7 +23,7 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
 const COLOR_SCHEME_OPTIONS: ReadonlyArray<{
   value: DesktopPreviewColorScheme;
-  label: string | Msg;
+  label: string;
 }> = [
   { value: "system", label: msg("System", { $context: "color scheme" }) },
   { value: "light", label: msg("Light", { $context: "color scheme" }) },

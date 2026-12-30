@@ -127,6 +127,7 @@ const layerTest = Layer.unwrap(
           NodeCrypto.layer,
           ServerConfig.layerTest(cwd, cwd).pipe(Layer.provide(NodeServices.layer)),
           layerRegistry,
+          layerDatabase,
           layerSettings,
           ProviderRegistryMock.layer(providers),
           Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),

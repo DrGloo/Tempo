@@ -506,6 +506,23 @@ export function isLearned(route: ConnectionRoute): boolean {
   return profile?._tag === "BearerConnectionProfile" && profile.learned === true;
 }
 
+/**
+ * The route whose address the user typed, and can change. One found through another route borrows
+ * that route's sign-in.
+ */
+export const typedAddressRoute = (entry: ConnectionCatalogEntry): ConnectionRoute | undefined =>
+  connectionRoutes(entry).find(
+    (route) => route.target._tag === "BearerConnectionTarget" && !isLearned(route),
+  );
+
+/** Whether a route's address can be changed here. */
+export function canEditRouteAddress(entry: ConnectionCatalogEntry, routeId: string): boolean {
+  const typed = typedAddressRoute(entry);
+  return (
+    typed !== undefined && !hasRelayRoute(entry) && connectionRouteId(typed.target) === routeId
+  );
+}
+
 function isRelayLearnedRoute(route: ConnectionRoute): boolean {
   const profile = Option.getOrNull(route.profile);
   return (
@@ -516,7 +533,7 @@ function isRelayLearnedRoute(route: ConnectionRoute): boolean {
 }
 
 /** A route that signs in through Tempo Connect, so a code minted over it belongs to that account. */
-function _signsInThroughConnect(route: ConnectionRoute | undefined): boolean {
+export function signsInThroughConnect(route: ConnectionRoute | undefined): boolean {
   return (
     route !== undefined &&
     (route.target._tag === "RelayConnectionTarget" || isRelayLearnedRoute(route))

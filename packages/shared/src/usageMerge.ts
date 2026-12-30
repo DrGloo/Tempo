@@ -342,6 +342,18 @@ export function isCompatibleUsageContractVersion(version: number, expected: numb
   return version >= USAGE_MERGE_COMPATIBLE_SINCE && version <= expected;
 }
 
+interface ProviderSpend {
+  readonly usd: number;
+  readonly tempoUsd: number;
+}
+
+/** What one computer's own history adds up to. Environments that read the same folder are one. */
+export interface ComputerUsage {
+  readonly environmentIds: ReadonlyArray<EnvironmentId>;
+  /** Only providers whose history could be read, even if there was none, and the part Tempo ran. */
+  readonly spend: ReadonlyMap<UsageProviderKind, ProviderSpend>;
+}
+
 const EMPTY_MERGED: MergedUsage = {
   costUsd: 0,
   uncachedInputTokens: 0,

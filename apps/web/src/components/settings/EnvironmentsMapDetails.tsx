@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { connectionStatusTitle } from "@drgloo/client-runtime/connection";
 import type { PeerLinkHealth } from "@drgloo/client-runtime/state/peerLinks";
+import { peerLinkStatusText } from "@drgloo/client-runtime/link-form";
 import { AuthMcpClientAccess } from "@drgloo/contracts/auth";
 import { resolveEnvironmentMachineKind } from "@drgloo/contracts/server";
 import * as DateTime from "effect/DateTime";
@@ -37,7 +38,7 @@ import {
   linkNeedsAttention,
   linkTroubleRank,
 } from "@drgloo/client-runtime/environments-map";
-import { peerLinkStatusText, useForgetPeerLink } from "./LinkedEnvironmentsSettings";
+import { useForgetPeerLink } from "./LinkedEnvironmentsSettings";
 import { savedBackendStatus } from "./SavedEnvironmentRows";
 
 type GT = ReturnType<typeof useGT>;
@@ -744,7 +745,13 @@ function NodeDetails({
                 {" · "}
                 {connectionStatusTitle(environment.connection, m)}
                 {environment.serverConfig
-                  ? ` · ${environment.serverConfig.environment.serverVersion}`
+                  ? ` · ${
+                      environment.connection.phase === "connected"
+                        ? environment.serverConfig.environment.serverVersion
+                        : gt("Last known host version {version}", {
+                            version: environment.serverConfig.environment.serverVersion,
+                          })
+                    }`
                   : ""}
               </>
             }
@@ -866,7 +873,7 @@ function LinkDetails({
           )}
         >
           <HealthGlyph health={health} />
-          {peerLinkStatusText(health, gt)}
+          {peerLinkStatusText(health, m)}
         </dd>
         <dt className={term}>
           {gt("Expires", { $context: "label before the date a link expires" })}

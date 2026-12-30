@@ -1,9 +1,9 @@
+import { modelProviderNote } from "@drgloo/client-runtime/settings-models";
 import type { ProjectId } from "@drgloo/contracts/baseSchemas";
 import type { ModelSelection } from "@drgloo/contracts/modelSelection";
 import type { ServerProvider } from "@drgloo/contracts/server";
 import { m } from "~/i18n/messages";
 import type { UnifiedSettings } from "@drgloo/contracts/settings";
-import { msg } from "gt-react";
 
 import { resolveEffectiveDefaultModelSelection } from "../../modelSelection";
 import {
@@ -51,17 +51,13 @@ export function resolveDefaultModelSettingsPresentation(
     !savedEntry.isAvailable ||
     resolved?.instanceId !== saved.instanceId
   ) {
-    return { selection: saved, providerNote: providerNote(savedEntry, resolve) };
+    return {
+      selection: saved,
+      providerNote: modelProviderNote(savedEntry && { ...savedEntry, isAvailable: false }, resolve),
+    };
   }
   return {
     selection: resolveEffectiveDefaultModelSelection(input.settings, input.providers, resolved),
     providerNote: null,
   };
-}
-
-function providerNote(entry: ProviderInstanceEntry | undefined, resolve: MessageResolver): string {
-  if (!entry) return resolve(msg("This provider is not available on this environment."));
-  if (!entry.enabled)
-    return resolve(msg("{provider} is turned off.", { provider: entry.displayName }));
-  return resolve(msg("{provider} is unavailable.", { provider: entry.displayName }));
 }

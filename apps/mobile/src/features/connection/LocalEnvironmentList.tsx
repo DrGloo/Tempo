@@ -17,13 +17,7 @@ export function LocalEnvironmentList({
   ...rowActions
 }: Pick<
   EnvironmentRowProps,
-  | "onDraftUrlChange"
-  | "onSetPinned"
-  | "onReconnect"
-  | "onRemove"
-  | "onSetEnabled"
-  | "onUpdate"
-  | "opensDetails"
+  "onDraftUrlChange" | "onSetPinned" | "onReconnect" | "onRemove" | "onSetEnabled" | "onUpdate"
 > & {
   readonly environments: ReadonlyArray<EnvironmentRowProps["environment"]>;
   readonly expandedId: EnvironmentId | null;

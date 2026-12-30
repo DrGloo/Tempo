@@ -36,6 +36,7 @@ const {
 vi.mock("electron", () => ({
   app: {
     on: vi.fn(),
+    once: vi.fn(),
     setDesktopName: setDesktopNameMock,
     getVersion: () => "0.0.37",
     isPackaged: true,
@@ -169,11 +170,12 @@ describe("DesktopPreReadyPlatform", () => {
         yield* Layer.build(
           DesktopPreReadyPlatform.layer.pipe(
             Layer.provide(Layer.succeed(HostProcess.Platform, "linux")),
+            Layer.provide(Layer.succeed(HostProcess.HomeDirectory, "/home/alice")),
             Layer.provide(
               DesktopConfig.layerTest({
                 XDG_DATA_HOME: "/xdg",
                 APPIMAGE: "/Applications/current.AppImage",
-                TEMPO_HOME: " /home/alice/.tempo-desktop ",
+                TEMPO_HOME: " ~/.tempo-desktop ",
               }),
             ),
           ),
@@ -184,6 +186,7 @@ describe("DesktopPreReadyPlatform", () => {
         assert.include(identity.handler ?? "", "app='/Applications/current.AppImage'");
         assert.include(identity.handler ?? "", "TEMPO_HOME='/home/alice/.tempo-desktop'");
         assert.include(identity.desktopEntry ?? "", "Name=Tempo (Beta)");
+        assert.include(identity.desktopEntry ?? "", "StartupNotify=true");
         assert.include(identity.desktopEntry ?? "", "MimeType=x-scheme-handler/tempo;");
         assert.include(identity.desktopEntry ?? "", "Icon=/xdg/icons/com.drgloo.Tempo.desktop.png");
         assert.equal(
@@ -372,12 +375,37 @@ describe("DesktopPreReadyPlatform", () => {
           linux: null,
           installedUrlHandler: null,
           linuxPasswordStoreCommandLine: null,
+          completeForwardedLaunch: Effect.void,
         },
       });
       assert.deepEqual(events, ["pre-ready", "async-startup"]);
       assert.equal(registerSchemesMock.mock.calls.length, 1);
-      assert.equal(appendSwitchMock.mock.calls.length, 0);
+      assert.deepEqual(
+        appendSwitchMock.mock.calls.map(([name]) => name),
+        ["disable-features"],
+      );
       assert.equal(setDesktopNameMock.mock.calls.length, 0);
     }),
   );
+
+  it.effect("ignores a relative XDG_DATA_HOME for the Linux desktop entry", () => {
+    vi.stubEnv("VITE_DEV_SERVER_URL", "");
+    getSwitchValueMock.mockReturnValue("");
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        yield* Layer.build(
+          DesktopPreReadyPlatform.layer.pipe(
+            Layer.provide(Layer.succeed(HostProcess.Platform, "linux")),
+            Layer.provide(Layer.succeed(HostProcess.HomeDirectory, "/home/alice")),
+            Layer.provide(DesktopConfig.layerTest({ XDG_DATA_HOME: "data" })),
+          ),
+        );
+        const entryPath = writeFileSyncMock.mock.calls.find(([path]) =>
+          path.endsWith(".desktop"),
+        )?.[0];
+        assert.equal(entryPath, "/home/alice/.local/share/applications/com.drgloo.Tempo.desktop");
+      }),
+    ).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())));
+  });
 });

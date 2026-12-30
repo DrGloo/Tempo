@@ -29,12 +29,21 @@ Open the pairing URL printed by the dev runner (the bare origin does not authent
 
 - `vp run dev` (server + web), `vp run dev:desktop` (Electron), `vp run dev:server`, `vp run dev:web`. See [apps/mobile/README.md](../../apps/mobile/README.md) for mobile.
 - To hot reload a trusted worktree in the desktop app you already have open, run `vp run dev:web` in that worktree and paste its **Local** URL into **View → Use Custom Frontend…**. This starts only Vite. The checkout needs the desktop frontend plugin in its Vite config and a compatible desktop bridge and server API. Leave Tempo Connect settings unset to inherit the desktop build’s public configuration. See [custom frontends](../user/custom-frontends.md) for LAN and Tailscale setup, verification and recovery.
-- Pass flags directly after the task name (e.g. `vp run dev --home-dir /tmp/tempo-dev`, `--browser`).
-- **State and ports:** Linked worktrees default to `<worktree>/.tempo/userdata` (outranking `TEMPO_HOME`) and seed on first start from a read-only snapshot of `~/.tempo/userdata/statev2.sqlite` when it is at most 500 MiB (`--no-seed` or `TEMPO_DEV_SEED=0` skips; `vp run migrate-dev-db` refreshes manually). Plain clones and the main checkout default to `~/.tempo/dev`. Never point a dev server at `~/.tempo/userdata`. Read actual ports from `[dev-runner]` output (`TEMPO_PORT_OFFSET` / `TEMPO_DEV_INSTANCE` override).
+- Pass flags after the task name. Use `vp run dev --help` for options and `vp run dev --dry-run` to check the selected ports and base directory without starting a server. Read actual ports from the running server's `[dev-runner]` output (`TEMPO_PORT_OFFSET` / `TEMPO_DEV_INSTANCE` override).
 - **Resource monitor:** First start builds `native/resource-monitor` via Cargo when missing; without Rust, dev starts without process telemetry.
 - **Sharing:** `vp run dev --share` exposes the web port over Tailscale and prints a pairing URL. Add `--built` to serve `apps/web/dist` via `vp build --watch` (no HMR, faster over slow links). Never set `VITE_HTTP_URL` or `VITE_WS_URL` in dev—Vite proxies `/api` and `/ws` single-origin.
 - **`tempo code` from a checkout:** The installed `tempo` only gains `code` after a release. `vp run code:install` writes `~/.local/bin/tcode`, which runs this checkout's `tempo code`; it uses your normal Tempo home, so it connects to the running app like any `tempo` command. Pass `--base-dir` to try a change against an isolated home. The installer will not overwrite a `tcode` it did not write.
 - **Startup profiling:** `vp run profile:startup` captures the first 20 s of Node processes under `.tempo/startup-profiles/<timestamp>`.
+
+### Dev state
+
+Never serve from `~/.tempo/userdata`. The [dev runner](../../scripts/dev-runner.ts) selects the home.
+The [server](../../apps/server/src/config.ts) chooses the state directory inside it.
+An isolated `--home-dir <home>` overrides both defaults and uses `<home>/userdata`. Only the linked worktree’s own `.tempo` home seeds automatically.
+
+- **Linked worktree** — the default `<worktree>/.tempo/userdata` takes precedence over `TEMPO_HOME`. First start seeds an empty worktree from a read-only snapshot of the live database if it is at most 500 MiB. Use `--no-seed` or `TEMPO_DEV_SEED=0` to skip.
+- **Plain clone or main checkout** — the default is `~/.tempo/dev`. Passing `~/.tempo/dev` as the home would add an extra directory.
+- **Manual refresh** — follow [the rules for the live install](../../AGENTS.md#the-three-ways-to-hurt-yourself). The [migration](../../apps/server/scripts/migrate-dev-db.ts) replaces the destination and needs room for the full snapshot before pruning. Its `--base-dir` and the runner's `--home-dir` must name the same isolated home.
 
 ### Measure history reads locally
 

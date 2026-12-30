@@ -1,4 +1,5 @@
 import { graphemePrefix } from "@drgloo/shared/graphemes";
+import * as HostProcess from "@drgloo/shared/HostProcess";
 import { HTML_RENDER_COLUMN_WIDTH } from "@drgloo/shared/htmlRender";
 import type { ThemeAppearance } from "@drgloo/shared/themePalettes";
 import * as Deferred from "effect/Deferred";
@@ -214,9 +215,14 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
   readonly profileDirectory: string;
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const platform = yield* HostProcess.Platform;
   const proxy = yield* publicProxy.pipe(
     Effect.mapError(
-      (cause) => new HtmlRenderBrowserError({ reason: "the preview proxy could not start", cause }),
+      (cause) =>
+        new HtmlRenderBrowserError({
+          reason: "the preview proxy could not start",
+          cause,
+        }),
     ),
   );
   const outgoing = yield* Queue.unbounded<Uint8Array>();
@@ -238,6 +244,8 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
           "--proxy-bypass-list=<-loopback>",
           // WebRTC would otherwise send UDP, which no proxy carries.
           "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+          // The Linux headless shell dies on any WebAssembly trap unless V8 checks bounds itself.
+          ...(platform === "linux" ? ["--disable-features=WebAssemblyTrapHandler"] : []),
           ...(input.noSandbox ? ["--no-sandbox"] : []),
           `--user-data-dir=${input.profileDirectory}`,
           "about:blank",
@@ -257,13 +265,19 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     .pipe(
       Effect.mapError(
         (cause) =>
-          new HtmlRenderBrowserError({ reason: "the browser could not be started", cause }),
+          new HtmlRenderBrowserError({
+            reason: "the browser could not be started",
+            cause,
+          }),
       ),
       // Node throws some spawn errors synchronously, such as `spawn UNKNOWN`
       // when policy blocks the executable; `mapError` cannot catch those.
       Effect.catchDefect((cause) =>
         Effect.fail(
-          new HtmlRenderBrowserError({ reason: "the browser could not be started", cause }),
+          new HtmlRenderBrowserError({
+            reason: "the browser could not be started",
+            cause,
+          }),
         ),
       ),
     );
@@ -527,7 +541,9 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
         sessionId,
       );
       if (navigation.errorText) {
-        return yield* new HtmlRenderBrowserError({ reason: "the page could not be opened" });
+        return yield* new HtmlRenderBrowserError({
+          reason: "the page could not be opened",
+        });
       }
       yield* Deferred.await(loaded);
       yield* send(
@@ -618,7 +634,10 @@ const scratchDirectory = Effect.gen(function* () {
   ).pipe(
     Effect.mapError(
       (cause) =>
-        new HtmlRenderBrowserError({ reason: "a temporary directory could not be created", cause }),
+        new HtmlRenderBrowserError({
+          reason: "a temporary directory could not be created",
+          cause,
+        }),
     ),
   );
 });

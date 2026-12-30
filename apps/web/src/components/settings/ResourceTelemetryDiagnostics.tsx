@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { isStaleProcessSignalMessage } from "@drgloo/client-runtime/process-signal";
 import { ProcessSignalActions } from "./ProcessSignalActions";
 import { AuthEnvironmentMaintainScope } from "@drgloo/contracts/auth";
 import type { BackgroundBooleanState } from "@drgloo/contracts/background";
@@ -1000,15 +1001,24 @@ function ResourceTelemetryDiagnosticsBody({
           throw squashAtomCommandFailure(result);
         }
         if (result.value.signaled) return;
+        const message = Option.getOrUndefined(result.value.message);
+        if (isStaleProcessSignalMessage(message)) {
+          telemetry.refresh();
+          toastManager.add({
+            type: "info",
+            title: gt("Process already exited"),
+            description: gt(
+              "The process is not a child of the Tempo Server. It might already have exited.",
+            ),
+          });
+          return;
+        }
         toastManager.add({
           type: "error",
           title: gt("Could not send {signal}", { signal }),
-          description: Option.getOrElse(result.value.message, () =>
-            gt("Failed to send {signal} to process {pid}.", {
-              signal,
-              pid: process.identity.pid,
-            }),
-          ),
+          description:
+            message ??
+            gt("Failed to send {signal} to process {pid}.", { signal, pid: process.identity.pid }),
         });
       })
       .catch((error: unknown) => {

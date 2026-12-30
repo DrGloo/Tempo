@@ -266,7 +266,7 @@ export const writesThreads = <P, A, E, R>(
           if (threadId === undefined || threadId === caller.scope.thread?.threadId) continue;
           const target = yield* caller.threads
             .getThreadShell(threadId)
-            .pipe(Effect.mapError(unavailable));
+            .pipe(Effect.mapError(() => unavailable()));
           if (target !== null && target.deletedAt === null) {
             yield* assertTargetWithinLimits(caller.limits, target, caller.scope.client);
             yield* assertSameLink(caller, target);

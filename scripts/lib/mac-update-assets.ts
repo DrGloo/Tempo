@@ -30,7 +30,8 @@ export const macOfficeUnpackPatterns = Effect.fn("macOfficeUnpackPatterns")(func
       const root = (name: string, base: URL | string = web) => {
         const manifest = NodeModule.findPackageJSON(`@betteroffice/${name}`, base);
         if (manifest === undefined) throw new Error(`@betteroffice/${name} is not installed.`);
-        return manifest;
+        // pnpm links packages; their own dependencies resolve only from the real path.
+        return NodeFS.realpathSync(manifest);
       };
       const fonts = root("fonts");
       const fontsManifest: { dependencies?: Record<string, string> } = JSON.parse(

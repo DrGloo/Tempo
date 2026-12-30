@@ -19,10 +19,12 @@ import type {
   ToolActivitySource,
 } from "@drgloo/contracts/providerRuntime";
 import { ORCHESTRATION_V2_AUTO_ROUTING_BLOCKED_FAILURE_CODE } from "@drgloo/contracts/orchestrationV2";
+import { systemNoticeLabel } from "@drgloo/client-runtime/contract-labels";
 import { extractToolActivityPresentation } from "@drgloo/client-runtime/work-log/tool-presentation";
 import { classifyToolActivity, collectToolFilePaths } from "@drgloo/shared/toolActivity";
 import { formatReadToolLabel, formatSearchToolLabel } from "@drgloo/shared/toolActivityCopy";
 import type { HtmlRenderReference } from "@drgloo/shared/htmlRender";
+import { nodesKeepAttempts } from "@drgloo/client-runtime/work-log/attempt-nodes";
 import { turnItemDetailRevision } from "@drgloo/client-runtime/work-log/item-detail";
 import type { McpAppReference } from "@drgloo/shared/mcpApp";
 import {
@@ -468,7 +470,7 @@ function projectedWorkEntry(
     case "system_notice":
       return {
         ...common,
-        label: item.message,
+        label: systemNoticeLabel(item.message, resolve),
         ...(item.level === "info" ? {} : { sourceActivityKind: "runtime.warning" }),
       };
     case "error": {
@@ -1015,7 +1017,7 @@ function reuseTimelineEntries(
     !shallow(input.anchoredMessages, before.anchoredMessages) ||
     !shallow(input.attachmentUrlById, before.attachmentUrlById) ||
     !shallow(input.attempts, before.attempts) ||
-    !shallow(input.nodes, before.nodes) ||
+    !nodesKeepAttempts(before.nodes, input.nodes, before.visibleTurnItems) ||
     !samePlanStatuses(input.plans, before.plans) ||
     input.resolve !== before.resolve
   ) {

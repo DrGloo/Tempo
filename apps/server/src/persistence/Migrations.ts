@@ -1,5 +1,6 @@
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as NodeSqliteClient from "@drgloo/shared/nodeSqliteClient";
+import * as CliError from "effect/cli/CliError";
 import * as Migrator from "effect/sql/Migrator";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -537,6 +538,30 @@ const migrationEntries = [
     "DeletedThreadCleanupClaims",
     () => import("./Migrations/188_DeletedThreadCleanupClaims.ts"),
   ],
+  [
+    189,
+    "LatestAuthoredMessageIndex",
+    () => import("./Migrations/189_LatestAuthoredMessageIndex.ts"),
+  ],
+  [190, "FewerEventIndexWrites", () => import("./Migrations/190_FewerEventIndexWrites.ts")],
+  [191, "ResumingMessageIndex", () => import("./Migrations/191_ResumingMessageIndex.ts")],
+  [
+    192,
+    "RunningNativeSubagentIndex",
+    () => import("./Migrations/192_RunningNativeSubagentIndex.ts"),
+  ],
+  [
+    193,
+    "RefreshMultilineInlineCodeSearchText",
+    () => import("./Migrations/193_RefreshMultilineInlineCodeSearchText.ts"),
+  ],
+  [
+    194,
+    "SharedSessionSubagentIndexes",
+    () => import("./Migrations/194_SharedSessionSubagentIndexes.ts"),
+  ],
+  [195, "LaunchNotices", () => import("./Migrations/195_LaunchNotices.ts")],
+  [196, "SubagentThreadIndex", () => import("./Migrations/196_SubagentThreadIndex.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -544,7 +569,7 @@ export const migrationManifest = migrationEntries.map(([id, name]) => [id, name]
 // Startup screens warn before steps that scan or rewrite every turn item, event, or message.
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set([
   60, 62, 64, 66, 68, 69, 72, 73, 81, 82, 85, 86, 88, 92, 94, 95, 99, 134, 137, 138, 143, 153, 157,
-  165, 168, 170, 173, 186,
+  165, 168, 170, 173, 186, 189, 190, 191, 193,
 ]);
 
 // The newest migration that can outlast the fixed 30-minute deadline of older service launchers on
@@ -658,6 +683,16 @@ export function checkMigrationHistory(
   return { history, latest, preview: history !== recorded };
 }
 
+/**
+ * Callers check the tag of Effect's error, so this extends it. The message says which build to
+ * start, so the CLI prints it without a stack trace.
+ */
+class UnsupportedMigrationHistoryError extends Migrator.MigrationError {
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
+}
+
 export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId?: number) {
   const sql = yield* SqlClient.SqlClient;
   const tables = yield* sql`
@@ -669,7 +704,10 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
   `;
   const result = checkMigrationHistory(recorded, throughId);
   if (result.reason !== undefined) {
-    return yield* new Migrator.MigrationError({ kind: "BadState", message: result.reason });
+    return yield* new UnsupportedMigrationHistoryError({
+      kind: "BadState",
+      message: result.reason,
+    });
   }
   const divergent = result.history.flatMap(({ id, name }) => {
     const expected = manifestNames.get(id);
@@ -731,7 +769,8 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   const executedMigrations: Array<readonly [id: number, name: string]> = [...previewMigrations];
   yield* Effect.gen(function* () {
     const prefetch =
-      latestRecordedId > 0 && pending.some(([id]) => id === 143 || id === 153 || id === 157)
+      latestRecordedId > 0 &&
+      pending.some(([id]) => id === 143 || id === 153 || id === 157 || id === 190)
         ? yield* migrationPrefetch()
         : undefined;
     for (const [index, [id, name]] of pending.entries()) {
