@@ -27,7 +27,7 @@ import {
   MoonIcon,
   SquareIcon,
 } from "lucide-react";
-import { secondTick } from "@drgloo/client-runtime/clock";
+import { secondTick, toServerClock } from "@drgloo/client-runtime/clock";
 import {
   createContext,
   useContext,
@@ -242,7 +242,7 @@ export function WorkflowRunFeed({
 }) {
   const { run } = node;
   const gt = useGT();
-  const clockMs = useRunNowMs(node.run.endedAt === null);
+  const clockMs = toServerClock(environmentId, useRunNowMs(node.run.endedAt === null));
   // An ended run's last step can still read as running for a moment; it ran until the run ended.
   const nowMs = node.run.endedAt === null ? clockMs : Date.parse(node.run.endedAt);
   const panel = useRef<HTMLElement | null>(null);

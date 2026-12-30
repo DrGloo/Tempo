@@ -1,5 +1,6 @@
 import * as Layer from "effect/Layer";
 import * as Socket from "effect/socket/Socket";
+import { requireOptionalNativeModule } from "expo";
 
 // OkHttp names the status of a refused upgrade only in the failure message,
 // which React Native passes on as the close reason.
@@ -49,6 +50,18 @@ const ReactNativeWebSocket: new (
 ) => WebSocket = WebSocket;
 
 export const supportsUpgradeHeaders = true;
+
+// Android uses React Native's own WebSocket, which ignores a close before the socket opens and still
+// opens it. Only this module can cancel one.
+const native = requireOptionalNativeModule<{ cancelConnecting(socketId: number): void }>(
+  "TempoWebSocket",
+);
+
+function cancelIfConnecting(socket: WebSocket) {
+  if (native !== null && socket.readyState === 0) {
+    native.cancelConnecting((socket as WebSocket & { readonly _socketId: number })._socketId);
+  }
+}
 
 export function hasMatchingEarlySocket(
   _url: string,
@@ -138,15 +151,28 @@ export function openWithHeaders(
       if (type === "error") errorListeners.delete(listener);
       else socket.removeEventListener(type, listener);
     },
-    close: (code, reason) => socket.close(code, reason),
+    close: (code, reason) => {
+      cancelIfConnecting(socket);
+      socket.close(code, reason);
+    },
     send: (data) => socket.send(data),
   };
 }
 
 export const layer: Layer.Layer<Socket.WebSocketConstructor> = Layer.succeed(
   Socket.WebSocketConstructor,
-  (url, options) =>
-    options === undefined || typeof options === "string" || Array.isArray(options)
-      ? new WebSocket(url, options)
-      : openWithHeaders(url, options),
+  (url, options) => {
+    if (options !== undefined && typeof options !== "string" && !Array.isArray(options)) {
+      return openWithHeaders(url, options);
+    }
+    const socket = new WebSocket(url, options);
+    if (native !== null) {
+      const close = socket.close.bind(socket);
+      socket.close = (code, reason) => {
+        cancelIfConnecting(socket);
+        close(code, reason);
+      };
+    }
+    return socket;
+  },
 );

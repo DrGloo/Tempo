@@ -1,20 +1,26 @@
 import { expect, it } from "@effect/vitest";
-import { MessageId, RunId } from "@drgloo/contracts/baseSchemas";
+import {
+  CommandId,
+  EnvironmentId,
+  EventId,
+  MessageId,
+  ProjectId,
+  RunId,
+  ThreadId,
+} from "@drgloo/contracts/baseSchemas";
+import { ComposerContextId } from "@drgloo/contracts/composerContext";
 import type { OrchestrationV2ThreadProjection } from "@drgloo/contracts/orchestrationV2";
-import { CodexProviderCapabilities } from "../../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as ProviderReplayHarness from "../../../../testkit/ProviderReplayHarness.ts";
 import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as CommandReceiptStore from "../../../orchestration-v2/CommandReceiptStore.ts";
-import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../../../orchestration-v2/ProjectionStore.ts";
-import * as ProviderAdapterRegistry from "../../../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskService.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
-import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -22,17 +28,19 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { McpSchema, McpServer } from "effect/ai";
 import type * as ProviderAdapter from "@drgloo/provider-core/server/ProviderAdapter";
-import {
-  CommandId,
-  EnvironmentId,
-  EventId,
-  ProjectId,
-  ThreadId,
-} from "@drgloo/contracts/baseSchemas";
 import { type OrchestrationV2Run } from "@drgloo/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import * as Stream from "effect/Stream";
 
-import { normalizeAnswerKeys, queueEntry } from "./handlers.ts";
+import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
+import { CodexProviderCapabilities } from "../../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
+import * as ProviderAdapterRegistry from "../../../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ProviderRegistryMock from "../../../provider/testUtils/providerRegistryMock.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as McpToolAccess from "../../McpToolAccess.ts";
+import { layer as layerHandlers, normalizeAnswerKeys, queueEntry } from "./handlers.ts";
+import { ThreadToolkit } from "./tools.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "gpt-5" };
@@ -48,6 +56,7 @@ const layerTest = McpHttpServer.layerThreadToolkit.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(NodeCrypto.layer),
   Layer.provide(Layer.mock(ThreadSearch.ThreadSearch)({})),
+  Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
   Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
   Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
   Layer.provideMerge(
@@ -243,4 +252,121 @@ it("normalizeAnswerKeys unwraps a quoted key only when it uniquely matches a que
   ] as const) {
     expect(normalizeAnswerKeys(answers, new Set(ids))).toBe(answers);
   }
+});
+
+it.effect("tempo_queue edit keeps the context a person attached to the waiting message", () => {
+  const instanceId = ProviderInstanceId.make("codex");
+  const model = "gpt-5";
+  const adapter = McpToolkitSupport.makeScriptedProviderAdapter({
+    instanceId,
+    driver: ProviderDriverKind.make("codex"),
+    model,
+    cwd: process.cwd(),
+    capabilities: CodexProviderCapabilities,
+    turns: [],
+  });
+  const layerDependencies = Layer.mergeAll(
+    McpToolkitSupport.makeMcpTestBaseLayer({
+      name: "mcp-queue-edit",
+      adapterRegistry: ProviderAdapterRegistry.layerSingle(adapter),
+    }),
+    ProviderRegistryMock.layer([]),
+    Layer.succeed(McpInvocationContext.McpInvocationContext, {
+      environmentId: EnvironmentId.make("env-local"),
+      requestNamespace: "client:queue-edit",
+      thread: undefined,
+      client: { sessionId: "queue-edit", label: "Test", access: "full-access" as const },
+      issuedAt: 0,
+      capabilities: new Set(["orchestration" as const]),
+    }),
+  );
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const toolkit = yield* ThreadToolkit;
+    const threadId = ThreadId.make("thread:queue-edit");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create"),
+      threadId,
+      projectId: ProjectId.make("project:queue-edit"),
+      title: "Queue edit",
+      modelSelection: { instanceId, model },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const terminal = (id: string) =>
+      ({
+        version: 1,
+        kind: "terminal",
+        contextId: ComposerContextId.make(id),
+        label: id,
+        terminalId: id,
+        terminalLabel: id,
+        lineStart: 1,
+        lineEnd: 1,
+        text: `${id} failed`,
+      }) as const;
+    const [build, tests] = ["build", "tests"].map(
+      (id) => `[${id}](tempo-context://v1/terminal/${id})`,
+    );
+    for (const [id, text] of [
+      ["active", "Work"],
+      [
+        "waiting",
+        `Fix ${build} and ${tests} on [vps](tempo-context://v1/environment/vps), then ${build} again`,
+      ],
+    ] as const) {
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`send:${id}`),
+        threadId,
+        messageId: MessageId.make(id),
+        text,
+        attachments: [],
+        // A record whose link was already gone from the text stays out.
+        context: {
+          version: 1,
+          records: [
+            ...["build", "tests", "removed"].map(terminal),
+            {
+              version: 1,
+              kind: "environment",
+              contextId: ComposerContextId.make("vps"),
+              label: "vps",
+              environmentId: EnvironmentId.make("vps"),
+            },
+          ],
+        },
+        dispatchMode: { type: id === "active" ? "start_immediately" : "queue_after_active" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+    }
+    const { runs } = yield* orchestrator.getThreadProjection(threadId);
+    const queuedRunId = runs.find((run) => run.userMessageId === "waiting")!.id;
+    const edit = Effect.fnUntraced(function* (text: string) {
+      yield* toolkit
+        .handle("tempo_queue", { action: "edit", threadId, queuedRunId, text })
+        .pipe(Stream.unwrap, Stream.runDrain);
+      const { messages } = yield* orchestrator.getThreadProjection(threadId);
+      return messages.find((message) => message.id === "waiting")!.text;
+    });
+
+    // The machine is a word of the old sentence, so it stays out.
+    expect(yield* edit("Run the tests")).toBe(`Run the tests\n\n${build} ${tests}`);
+    expect(yield* edit(`Fix ${tests} first`)).toBe(`Fix ${tests} first\n\n${build}`);
+    expect(yield* edit(`${build}, then ${tests}`)).toBe(`${build}, then ${tests}`);
+    // An empty edit stays refused instead of sending the links alone.
+    expect(yield* edit(" ")).toBe(`${build}, then ${tests}`);
+    // Compaction runs only when the command is the whole text.
+    expect(yield* edit("/compact")).toBe("/compact");
+  }).pipe(
+    Effect.provide(
+      McpToolAccess.HandlersLayer.layer(layerHandlers).pipe(Layer.provideMerge(layerDependencies)),
+    ),
+  );
 });

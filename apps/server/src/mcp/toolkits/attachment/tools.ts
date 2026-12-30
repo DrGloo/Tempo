@@ -37,7 +37,7 @@ const shared = {
 const AttachmentUploadTool = Tool.make("tempo_attachment_prepare_upload", {
   ...shared,
   description:
-    "Get an upload URL. POST the file's exact bytes to `uploadUrl` (else this server's `relativeUrl`), then send via `tempo_thread_send_attachments` with the returned `attachmentId`.",
+    "POST the file's exact bytes to `uploadUrl` (else this server's `relativeUrl`), then send or launch with `attachmentId`.",
   parameters: Schema.Struct({ upload: AgentAttachmentCreateUploadUrlInput }),
   success: Schema.Struct({
     ...AttachmentCreateUploadUrlResult.fields,
@@ -53,8 +53,7 @@ const AttachmentDiscardTool = Tool.make("tempo_attachment_discard", {
 const AttachmentSendTool = Tool.make("tempo_thread_send_attachments", {
   ...shared,
   dependencies: [...shared.dependencies, DocumentText.DocumentText, Digest.Digest],
-  description:
-    "Send attachments to a thread within your mode limits. Retry with the same `clientRequestId`. Success confirms Tempo accepted it.",
+  description: "Send attachments within your mode limits. Retry with the same `clientRequestId`.",
   parameters: Schema.Struct({
     threadId: Schema.optional(ThreadId),
     clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),

@@ -3,6 +3,8 @@ import type {
   EnvironmentThreadShell,
 } from "@drgloo/client-runtime/state/shell";
 import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@drgloo/contracts/environment";
+import type { ThreadGroup } from "@drgloo/contracts/orchestrationV2";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
 
 import { scopedThreadKey } from "../../../lib/scopedEntities";
@@ -62,6 +64,16 @@ export function WorkspaceThreadSidebar() {
       onOpenPlayground={() => navigation.navigate("Playground", {})}
       onOpenSettings={() => openWorkspaceTab("settings")}
       onOpenEnvironmentSettings={() => openSettings(navigation, "SettingsEnvironments")}
+      onNewThreadInGroup={(group: ThreadGroup, projectRef: ScopedProjectRef) =>
+        selectThreadRoute({
+          draft: {
+            requestId: uuidv4(),
+            environmentId: String(projectRef.environmentId),
+            projectId: String(projectRef.projectId),
+            group,
+          },
+        })
+      }
       onNewThreadInProject={(folderProject: EnvironmentProject) => {
         const project = readNewThreadProject(folderProject);
         selectThreadRoute({

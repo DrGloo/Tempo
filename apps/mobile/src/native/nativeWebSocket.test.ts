@@ -3,6 +3,8 @@ import * as Effect from "effect/Effect";
 import * as Socket from "effect/socket/Socket";
 import { beforeEach, vi } from "vite-plus/test";
 
+vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
+
 type Listener = (event: Socket.WebSocketEvent) => void;
 
 interface MockConstructorCall {

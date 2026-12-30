@@ -98,7 +98,10 @@ import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { SourceControlIcon } from "./SourceControlIcon";
-import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
+import {
+  sourceControlClients,
+  sourceControlProviderName,
+} from "@drgloo/client-runtime/source-control-clients";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { uuidv4 } from "../../lib/uuid";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -1347,7 +1350,7 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
           Dialog.alert(
             m(
               msg("Could not create the {provider} repository", {
-                provider: publishTarget.definition.label,
+                provider: sourceControlProviderName(publishTarget.definition.kind),
               }),
             ),
             errorMessage(Cause.squash(publishResult.cause), m),
@@ -1427,7 +1430,7 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
             <ListSection>
               <ListRow
                 title={gt("Create private repository on {provider}", {
-                  provider: publishTarget.definition.label,
+                  provider: sourceControlProviderName(publishTarget.definition.kind),
                 })}
                 subtitle={
                   trimmedName.length > 0 && pathPreview !== null
@@ -1445,7 +1448,7 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
                 right={
                   <ThemedSwitch
                     accessibilityLabel={gt("Create private repository on {provider}", {
-                      provider: publishTarget.definition.label,
+                      provider: sourceControlProviderName(publishTarget.definition.kind),
                     })}
                     value={publishes}
                     onValueChange={setPublishes}
@@ -1459,7 +1462,7 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
                     return (
                       <ListRow
                         key={target.definition.kind}
-                        title={target.definition.label}
+                        title={sourceControlProviderName(target.definition.kind)}
                         icon={
                           <SourceControlIcon
                             icon={target.definition.icon}

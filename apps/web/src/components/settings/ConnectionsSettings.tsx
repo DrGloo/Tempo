@@ -45,7 +45,7 @@ import { useAccessEnvironment } from "./useAccessEnvironment";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { ManagedByOrganization } from "../ManagedPolicy";
 import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
-import { useSearchableSetting } from "./settingsSearch";
+import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
 import { RenameEnvironmentDialog } from "./RenameEnvironmentDialog";
 import { EnvironmentsMap } from "./EnvironmentsMap";
@@ -133,6 +133,7 @@ import {
   NetworkAccessDescription,
 } from "./AuthorizedClientsSettings";
 import { useSettingsScope } from "./SettingsScopeContext";
+import { SharedThreadsSettings } from "./SharedThreadsSettings";
 import {
   AccessClientsSettings,
   ALL_CLIENTS_SECTION_ID,
@@ -311,6 +312,7 @@ function ConnectionsSettingsContent({
     readonly sharing: PairingLinkSharing;
   }) => ReactNode;
 }) {
+  const subsection = useSettingsSubsection();
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const m = useMessages();
@@ -1140,8 +1142,14 @@ function ConnectionsSettingsContent({
               endpointUrl: desktopServerExposureState?.endpointUrl,
               endpoints: visibleDesktopAdvertisedEndpoints,
               defaultEndpointKey: defaultDesktopAdvertisedEndpointKey,
+              canEnableNetworkAccess:
+                desktopServerExposureState?.mode === "local-only" &&
+                remoteClientsDenial === undefined,
             },
           })}
+          {accessEnvironment?.connection.phase === "connected" ? (
+            <SharedThreadsSettings environmentId={accessEnvironmentId} />
+          ) : null}
           <SettingsSection
             {...searchableSetting("connections-environment")}
             title={
@@ -1214,7 +1222,13 @@ function ConnectionsSettingsContent({
                     <ServerUpdateProgress state={primaryServerUpdateState} />
                   ) : (
                     [
-                      primaryServerConfig?.environment.serverVersion ?? null,
+                      primaryServerConfig === null
+                        ? null
+                        : primaryEnvironment?.connection.phase === "connected"
+                          ? primaryServerConfig.environment.serverVersion
+                          : gt("Last known host version {version}", {
+                              version: primaryServerConfig.environment.serverVersion,
+                            }),
                       primaryEnvironment?.displayUrl ?? null,
                     ]
                       .filter((value): value is string => value !== null)
@@ -1615,7 +1629,7 @@ function ConnectionsSettingsContent({
   return (
     <SettingsPageContainer>
       {desktopBridge ? (
-        <SettingsSection id="this-app" title={gt("This app")}>
+        <SettingsSection {...subsection("this-app")}>
           <LocalEnvironmentSetting />
         </SettingsSection>
       ) : null}

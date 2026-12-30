@@ -75,6 +75,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.subscribeServerLifecycle
   | typeof WS_METHODS.scheduledTasksSubscribe
   | typeof WS_METHODS.homeWidgetsSubscribe
+  | typeof WS_METHODS.subscribeHtmlPreviewTheme
   | typeof WS_METHODS.playgroundChanges
   | typeof WS_METHODS.workflowsSubscribe
   | typeof WS_METHODS.workflowsCounts
@@ -232,6 +233,14 @@ const authorizeRequest = Effect.fn("EnvironmentRpc.authorize")(function* (
   yield* guard.authorize(supervisor.target.environmentId, method, input);
 });
 
+// Indexing this with a generic tag gives one method. Casting `session.client[tag]` instead makes the
+// type-aware lint rules resolve the union of every unary method, which takes seconds.
+type UnaryRpcMethods = {
+  readonly [TTag in EnvironmentUnaryRpcTag]: (
+    input: EnvironmentRpcInput<TTag>,
+  ) => Effect.Effect<EnvironmentRpcSuccess<TTag>, EnvironmentRpcFailure<TTag>>;
+};
+
 export const requestInSession = Effect.fn("EnvironmentRpc.request")(function* <
   TTag extends EnvironmentUnaryRpcTag,
 >(session: RpcSession, tag: TTag, input: EnvironmentRpcInput<TTag>) {
@@ -242,9 +251,8 @@ export const requestInSession = Effect.fn("EnvironmentRpc.request")(function* <
   });
   yield* authorizeRequest(tag, input);
   const observer = yield* EnvironmentRpcRequestObserver;
-  const method = session.client[tag] as (
-    input: EnvironmentRpcInput<TTag>,
-  ) => Effect.Effect<EnvironmentRpcSuccess<TTag>, EnvironmentRpcFailure<TTag>>;
+  const methods: UnaryRpcMethods = session.client;
+  const method = methods[tag];
   const completeObservation = yield* observer.observe({
     environmentId: supervisor.target.environmentId,
     environmentLabel: supervisor.target.label,

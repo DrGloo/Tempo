@@ -46,7 +46,7 @@ export function GuideRail({
     <nav aria-label={gt("Review tour")} className="flex min-h-0 flex-col gap-4">
       <p className="text-xs text-muted-foreground tabular-nums @max-[56rem]/guide:hidden">
         {gt(
-          "{total, plural, one {{reviewed} of {total} read} other {{reviewed} of {total} read}}",
+          "{reviewed, plural, one {{reviewed} of {total} read} other {{reviewed} of {total} read}}",
           { reviewed, total: stops.length },
         )}
       </p>

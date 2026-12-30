@@ -5,6 +5,7 @@ import {
   pullRequestRoutingPermissionFor,
   type PullRequestRoutingPermission,
 } from "@drgloo/client-runtime/connection";
+import { PULL_REQUEST_ROUTING_OPTIONS } from "@drgloo/client-runtime/pull-request-routing-options";
 import { msg, T, useGT } from "gt-react";
 import { useMessages } from "~/i18n/messages";
 import { useState } from "react";
@@ -18,12 +19,6 @@ import { toastManager } from "../ui/toast";
 import { EnvironmentRow, EnvironmentTransportLabel } from "./EnvironmentRow";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { useSearchableSetting } from "./settingsSearch";
-
-const options: ReadonlyArray<{ value: PullRequestRoutingPermission; label: string }> = [
-  { value: "off", label: msg("Off", { $context: "pull request routing permission" }) },
-  { value: "read", label: msg("Read PRs") },
-  { value: "read-write", label: msg("Read and act") },
-];
 
 const summaryLabels = {
   "read-write": msg("{machines} read and act"),
@@ -62,7 +57,10 @@ export function PullRequestRoutingSettings({
   const [saving, setSaving] = useState(false);
   const gt = useGT();
   const m = useMessages();
-  const items = options.map((option) => ({ ...option, label: m(option.label) }));
+  const items = PULL_REQUEST_ROUTING_OPTIONS.map((option) => ({
+    ...option,
+    label: m(option.label),
+  }));
 
   if (environments.length < 2) return null;
 

@@ -466,8 +466,11 @@ const formatNodePtyProbeFailureReason = (exitCode: number): string | null =>
 
 // Capture login-shell PATH because the server launches provider CLIs by name.
 const RESOLVED_PATH_LINE = `printf 'resolvedPath:%s\\n' "$PATH"`;
+// A profile can export a quoted `~`, which no shell expands.
+export const EXPAND_TEMPO_HOME_LINE = `case "\${TEMPO_HOME:-}" in "~" | "~/"*) TEMPO_HOME="$HOME\${TEMPO_HOME#"~"}" ;; esac`;
 // wsl.exe --exec skips the profile, so the server only sees a profile-exported TEMPO_HOME if passed on.
-const TEMPO_HOME_LINE = `printf 'tempoHome:%s\\n' "\${TEMPO_HOME:-}"`;
+const TEMPO_HOME_LINE = `${EXPAND_TEMPO_HOME_LINE}
+printf 'tempoHome:%s\\n' "\${TEMPO_HOME:-}"`;
 
 const NODE_PTY_PROBE_SCRIPT = (
   linuxServerDir: string,
@@ -1398,6 +1401,8 @@ export const layer = Layer.effect(
         DesktopManagedPolicy.DesktopManagedPolicy,
         yield* DesktopManagedPolicy.DesktopManagedPolicy,
       ),
+      // A Reference left uncaptured type-checks, and later callers would get its default.
+      Effect.provideService(WslServiceRegistry, yield* WslServiceRegistry),
       Effect.withSpan("desktop.wsl.isAvailable"),
     );
     // Cache availability so synchronous IPC bootstrap can read it without yielding to filesystem I/O.

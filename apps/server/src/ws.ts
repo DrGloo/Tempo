@@ -240,6 +240,7 @@ import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
 import {
   dispatchErrorCode,
+  userFacingDatabaseErrorMessage,
   userFacingDispatchErrorMessage,
 } from "./orchestration-v2/UserFacingErrors.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
@@ -411,7 +412,7 @@ const withLateConfigDiscovery = <E, R>(
   liveUpdates: Stream.Stream<ServerConfigStreamEvent, E, R>,
   launcher: EditorDiscovery,
   remoteOpenTargets: Pick<RemoteOpenTargets.RemoteOpenTargets["Service"], "resolveTargets">,
-  directEndpoints: Pick<DirectEndpoints.DirectEndpoints["Service"], "resolve">,
+  directEndpoints: Stream.Stream<ReadonlyArray<ServerDirectEndpoint>>,
   environmentLabel: Effect.Effect<string>,
   scratchRoot: Effect.Effect<Option.Option<string>>,
   options?: { readonly discoveryDeltas?: boolean },
@@ -465,7 +466,7 @@ const withLateConfigDiscovery = <E, R>(
     Stream.map((targets) => ({ type: "remoteOpenTargetsResolved" as const, targets })),
   );
 
-  const lateDirectEndpoints = Stream.fromEffect(directEndpoints.resolve()).pipe(
+  const lateDirectEndpoints = directEndpoints.pipe(
     Stream.catchCause(() => Stream.empty),
     Stream.map((endpoints) => ({ type: "directEndpointsResolved" as const, endpoints })),
   );
@@ -1476,16 +1477,15 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
     yield* Effect.annotateCurrentSpan({
       "orchestration_v2.thread_id": input.threadId,
     });
-    yield* threadManagement.ensureLegacyTranscript(input.threadId).pipe(
-      Effect.mapError(
-        (cause) =>
-          new OrchestrationV2GetThreadProjectionError({
-            threadId: input.threadId,
-            message: `Failed to hydrate migrated thread ${input.threadId}`,
-            cause,
-          }),
-      ),
-    );
+    const threadError = (message: string) => (cause: unknown) =>
+      new OrchestrationV2GetThreadProjectionError({
+        threadId: input.threadId,
+        message: userFacingDatabaseErrorMessage(cause) ?? message,
+        cause,
+      });
+    yield* threadManagement
+      .ensureLegacyTranscript(input.threadId)
+      .pipe(Effect.mapError(threadError(`Failed to hydrate migrated thread ${input.threadId}`)));
 
     const eventStreamFrom = (afterSequence: number) =>
       threadManagement
@@ -1497,12 +1497,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
           Stream.map(threadStreamEventItem),
           coalesceThreadLiveStream,
           Stream.mapError(
-            (cause) =>
-              new OrchestrationV2GetThreadProjectionError({
-                threadId: input.threadId,
-                message: `Failed while streaming orchestration V2 thread ${input.threadId}`,
-                cause,
-              }),
+            threadError(`Failed while streaming orchestration V2 thread ${input.threadId}`),
           ),
         );
 
@@ -1525,12 +1520,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
           Stream.runCollect,
           Effect.map((items) => Array.from(items)),
           Effect.mapError(
-            (cause) =>
-              new OrchestrationV2GetThreadProjectionError({
-                threadId: input.threadId,
-                message: `Failed while replaying orchestration V2 thread ${input.threadId}`,
-                cause,
-              }),
+            threadError(`Failed while replaying orchestration V2 thread ${input.threadId}`),
           ),
         );
 
@@ -1570,14 +1560,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
             })
           : threadManagement.getThreadSnapshot(input.threadId)
       ).pipe(
-        Effect.mapError(
-          (cause) =>
-            new OrchestrationV2GetThreadProjectionError({
-              threadId: input.threadId,
-              message: `Failed to load orchestration V2 thread ${input.threadId}`,
-              cause,
-            }),
-        ),
+        Effect.mapError(threadError(`Failed to load orchestration V2 thread ${input.threadId}`)),
       );
       if (preloadAdapter)
         yield* preloadAdapter(snapshot.projection.thread.modelSelection.instanceId);
@@ -1614,26 +1597,18 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
       ) {
         return yield* snapshotThenLive();
       }
-      const highWater = yield* applicationEvents.latestAgentSequence(input.threadId).pipe(
-        Effect.mapError(
-          (cause) =>
-            new OrchestrationV2GetThreadProjectionError({
-              threadId: input.threadId,
-              message: `Failed to prepare orchestration V2 thread ${input.threadId} replay`,
-              cause,
-            }),
-        ),
-      );
+      const highWater = yield* applicationEvents
+        .latestAgentSequence(input.threadId)
+        .pipe(
+          Effect.mapError(
+            threadError(`Failed to prepare orchestration V2 thread ${input.threadId} replay`),
+          ),
+        );
       // An idle thread's cursor sits at its own high-water: nothing was missed, so replay nothing.
       if (input.afterSequence === highWater) return initialThenLive([], highWater);
       const prunedThrough = yield* applicationEvents.prunedThroughSequence.pipe(
         Effect.mapError(
-          (cause) =>
-            new OrchestrationV2GetThreadProjectionError({
-              threadId: input.threadId,
-              message: `Failed to prepare orchestration V2 thread ${input.threadId} replay`,
-              cause,
-            }),
+          threadError(`Failed to prepare orchestration V2 thread ${input.threadId} replay`),
         ),
       );
       if (input.afterSequence > highWater || input.afterSequence < prunedThrough) {
@@ -1648,12 +1623,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
         })
         .pipe(
           Effect.mapError(
-            (cause) =>
-              new OrchestrationV2GetThreadProjectionError({
-                threadId: input.threadId,
-                message: `Failed to measure orchestration V2 thread ${input.threadId} replay`,
-                cause,
-              }),
+            threadError(`Failed to measure orchestration V2 thread ${input.threadId} replay`),
           ),
         );
       // Bound stored and projected payload bytes separately; neither bounds process memory.
@@ -1664,16 +1634,13 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
         return yield* snapshotThenLive();
       }
       if (stats.hasCreateEvent) {
-        const shell = yield* threadManagement.getThreadShell(input.threadId).pipe(
-          Effect.mapError(
-            (cause) =>
-              new OrchestrationV2GetThreadProjectionError({
-                threadId: input.threadId,
-                message: `Failed to locate recreated orchestration V2 thread ${input.threadId}`,
-                cause,
-              }),
-          ),
-        );
+        const shell = yield* threadManagement
+          .getThreadShell(input.threadId)
+          .pipe(
+            Effect.mapError(
+              threadError(`Failed to locate recreated orchestration V2 thread ${input.threadId}`),
+            ),
+          );
         // Retained creation events may describe deleted threads; replace replay only if a snapshot exists.
         if (shell !== null) return yield* snapshotThenLive();
       }
@@ -1683,12 +1650,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
         input.afterSequence <
         (yield* applicationEvents.prunedThroughSequence.pipe(
           Effect.mapError(
-            (cause) =>
-              new OrchestrationV2GetThreadProjectionError({
-                threadId: input.threadId,
-                message: `Failed to prepare orchestration V2 thread ${input.threadId} replay`,
-                cause,
-              }),
+            threadError(`Failed to prepare orchestration V2 thread ${input.threadId} replay`),
           ),
         ))
       ) {
@@ -2007,6 +1969,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
         applicationEvents,
         input.afterSequence,
         yield* applicationEvents.latestApplicationSequence,
+        threadManagement.listActiveSubagentThreadIds(),
         input.eventLogId,
       );
       yield* Effect.annotateCurrentSpan({
@@ -2721,7 +2684,7 @@ export const layerServerConfigWsRpc = (options: {
                     externalLauncher.resolveSettledFileManagerRevealKind(),
                 },
                 { resolveTargets: () => remoteOpenTargets.resolveSettledTargets() },
-                { resolve: () => directDiscovery.settled },
+                directDiscovery.updates,
                 serverEnvironment.getDescriptor.pipe(Effect.map((descriptor) => descriptor.label)),
                 managedFolders.settledScratchRoot,
                 { discoveryDeltas: input.discoveryDeltas === true },
@@ -3818,28 +3781,26 @@ const layerWsRpc = (
           [WS_METHODS.workflowsAbout]: (input) =>
             workflows.about(input).pipe(Effect.mapError(toWorkflowRequestError)),
           [WS_METHODS.workflowsAnswer]: (input) =>
-            serverAuth.listClientSessions(currentSessionId).pipe(
-              Effect.map((sessions) =>
-                EnvironmentAuth.clientSessionLabel(
-                  sessions.find((session) => session.current)?.client,
+            workflows
+              .answer(
+                input.runId,
+                input.name,
+                {
+                  choice: input.choice,
+                  ...(input.reason === undefined ? {} : { reason: input.reason }),
+                },
+                serverAuth.listClientSessions(currentSessionId).pipe(
+                  Effect.map((sessions) =>
+                    EnvironmentAuth.clientSessionLabel(
+                      sessions.find((session) => session.current)?.client,
+                    ),
+                  ),
+                  Effect.orElseSucceed(() => EnvironmentAuth.clientSessionLabel(undefined)),
+                  // The label names it to others; the session tells its own client the answer is its own.
+                  Effect.map((label) => ({ label, sessionId: currentSessionId })),
                 ),
-              ),
-              Effect.orElseSucceed(() => EnvironmentAuth.clientSessionLabel(undefined)),
-              // The label names it to others; the session tells its own client the answer is its own.
-              Effect.map((label) => ({ label, sessionId: currentSessionId })),
-              Effect.flatMap((answeredBy) =>
-                workflows.answer(
-                  input.runId,
-                  input.name,
-                  {
-                    choice: input.choice,
-                    ...(input.reason === undefined ? {} : { reason: input.reason }),
-                  },
-                  answeredBy,
-                ),
-              ),
-              Effect.mapError(toWorkflowRequestError),
-            ),
+              )
+              .pipe(Effect.mapError(toWorkflowRequestError)),
           [WS_METHODS.playgroundChanges]: () => playground.changes,
           [WS_METHODS.playground]: (input) => playground.execute(input),
           [WS_METHODS.workflowsResume]: (input) =>
@@ -3883,6 +3844,17 @@ const layerWsRpc = (
           [WS_METHODS.guestShareCreate]: (input) =>
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
               Effect.andThen(guestShares.create(input)),
+            ),
+          [WS_METHODS.guestShareList]: () =>
+            orchestrationEngine.listGuestShares().pipe(
+              Effect.map((shares) => ({ shares })),
+              Effect.mapError(
+                (cause) =>
+                  new OrchestrationV2GetShellSnapshotError({
+                    message: "Failed to load shared threads",
+                    cause,
+                  }),
+              ),
             ),
           [WS_METHODS.secretsAnswerRequest]: (input) =>
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
@@ -4730,7 +4702,10 @@ const layerWsRpc = (
           [WS_METHODS.vcsListRefs]: (input) => gitWorkflow.listRefs(input),
           [WS_METHODS.vcsCreateWorktree]: (input) =>
             // A project that tracks repositories gets a task folder, as its new worktree threads do.
-            taskFolders.createForProjectFolder(input, { projectCommands }).pipe(
+            (input.ahead
+              ? Effect.succeed(null)
+              : taskFolders.createForProjectFolder(input, { projectCommands })
+            ).pipe(
               Effect.mapError(
                 (cause) =>
                   new GitCommandError({

@@ -135,7 +135,6 @@ export function FontFamilyPicker({
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
     if (!nextOpen) return;
-    setQuery("");
     // Fonts installed while the app runs only show up when the list is read again.
     discoverInstalledFonts();
   };
@@ -206,6 +205,11 @@ export function FontFamilyPicker({
       virtualized
       open={open}
       onOpenChange={handleOpenChange}
+      // Clearing on open would leave the selection highlight matched against the stale filtered list;
+      // clearing on close-start would show the full list for a frame before the popup is gone.
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) setQuery("");
+      }}
       value={selectedValue}
       onValueChange={(next) => {
         if (typeof next === "string") handlePick(next);

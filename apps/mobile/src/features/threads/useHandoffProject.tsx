@@ -8,6 +8,7 @@ import type { EnvironmentId, ProjectId, TurnItemId } from "@drgloo/contracts/bas
 import type { ScopedThreadRef } from "@drgloo/contracts/environment";
 import type { ThreadHandoffProjectChoice } from "@drgloo/contracts/rpc";
 import { withoutRemoteUrlCredentials } from "@drgloo/shared/cloneUrl";
+import { projectsWithRepository } from "@drgloo/shared/repositoryProjects";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 
@@ -44,11 +45,8 @@ export function useHandoffProject(
           ...synced.filter((project) => !projectChoices.some(({ id }) => id === project.id)),
         ]
       : synced;
-  const key = source?.repositoryIdentity?.canonicalKey;
-  const matches =
-    key && !projectChoices
-      ? synced.filter((project) => project.repositoryIdentity?.canonicalKey === key)
-      : [];
+  const identity = source?.repositoryIdentity;
+  const matches = identity && !projectChoices ? projectsWithRepository(synced, identity) : [];
   const project =
     candidates.find(
       (candidate) => picked?.environmentId === targetId && picked?.projectId === candidate.id,

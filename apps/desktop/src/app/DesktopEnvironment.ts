@@ -197,7 +197,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
       ? Option.getOrUndefined(config.userDataDirectoryOverride)
       : undefined,
     baseDir,
-    configuredTempoHome: config.tempoHome,
+    configuredTempoHome: Option.as(config.tempoHome, baseDir),
     stateDir,
     desktopSettingsPath: path.join(stateDir, "desktop-settings.json"),
     clientSettingsPath: path.join(stateDir, CLIENT_SETTINGS_FILE_NAME),

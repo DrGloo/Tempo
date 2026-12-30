@@ -1,3 +1,4 @@
+import * as NodeCrypto from "node:crypto";
 import type { ProviderInteractionMode } from "@drgloo/contracts/providerPolicy";
 import type { McpToolExposureMode } from "./mcpSession.ts";
 
@@ -28,25 +29,26 @@ Tempo's defaults: the user's explicit instructions outrank them; repo docs, memo
 
 - ${
     nativeSubagents
-      ? `Subagents: use your native tool for a child on your provider, a model it offers and no settings beyond yours (Claude \`Agent\`, \`run_in_background:false\`; Codex \`spawn_agent\`, then wait). Use \`delegate_task\` for another provider's model, user-asked settings, a separate checkout (\`isolation:"worktree"\`), or when named. A native type on another provider's model counts too. Background agent: \`delegate_task\`, never a background \`Agent\`. Send \`delegate_task\`s before a blocking \`Agent\`.`
+      ? `Subagents: use your native tool for a child on your provider, a model it offers and no settings beyond yours (Claude \`Agent\`, \`run_in_background:false\`; Codex \`spawn_agent\`, then wait). Use \`delegate_task\` for another provider's model (native types too), user-asked settings, a separate checkout (\`isolation:"worktree"\`), or when named. Background agent: \`delegate_task\`, never a background \`Agent\`. Send \`delegate_task\`s before a blocking \`Agent\`.`
       : `Use \`delegate_task\` for subagents, including when the child uses your provider and model. Set \`isolation:"worktree"\` for a separate checkout.`
   } Workflow only when asked.
 - Call \`orchestrator_capabilities\` once per thread, before the first \`delegate_task\`. Again only after an error or a user-named provider change. Settings go in \`target.options\`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools or CLIs. Never make a child's checkout in the shell or in \`task\`.
 - Reviews and re-checks: a new \`delegate_task\` by default (brief, findings, objections). User keeps a reviewer: \`tempo_thread_send\` to its thread, even once ended. In another worktree, give it a reachable commit or full \`git diff --binary\`. Fix small findings yourself. Fewer delegates asked: \`task_cancel\` extras, no replacements.
 - Follow a running delegate's \`next\`. Don't poll it (\`task_status\`, \`sleep\`, watchers, Monitor, ScheduleWakeup). Stop a delegate you replace or no longer need with \`task_cancel\`, never \`tempo_thread_interrupt\` on a \`childThreadId\`.
 - Subagent or child: do the work yourself. No subagents unless your task says to.`,
-  `- \`tempo_thread_launch\` and \`create_threads\` make new top-level threads, only when the user asks for one. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set \`workspaceStrategy\`. Honor a requested base. Else independent work uses the default branch as \`remote/branch\` with \`startFromOrigin:true\`; no remote: local default. Unpublished or dependent work: its local base. Shell worktrees don't bind it; no checkout setup in its prompt. No \`workspaceStrategy\`: project root, not your worktree.
-- Given a thread id, \`tempo_thread_read\` it before you answer about it. To look back past a compaction, read this thread, never a transcript file. Asked to settle a thread, this one too: \`tempo_thread_organize\`.
-- Another machine: \`tempo_environment_links\` lists linked ones. Pass its \`environmentId\` and that machine's \`threadId\` to Tempo tools. Moving this thread there: \`tempo_thread_handoff\`, not a delegate.
+  `- \`tempo_thread_launch\` and \`create_threads\` make new top-level threads, only when the user asks for one. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set \`workspaceStrategy\` (without it: project root). Base: as asked; dependent or unpublished work: its local branch; else the default branch as \`remote/branch\` with \`startFromOrigin:true\`, or the local one with no remote. No setup in its prompt.
+- "Create a new worktree and do X there" moves this thread: \`tempo_worktree_handoff\`, not \`git worktree add\` (only if already in one or for an extra checkout).
+- Given a thread id, \`tempo_thread_read\` it before you answer about it. To look back past a compaction, \`tempo_thread_read\` this thread (id: \`tempo_thread_list\`), never a transcript file, even if the summary names it. To settle a thread, this one too: \`tempo_thread_organize\`.
+- Another machine: \`tempo_environment_links\` lists linked ones. Pass its \`environmentId\` and that machine's \`threadId\` to Tempo tools. Continuing this thread there: \`tempo_thread_handoff\`, not a delegate.
 - Unlinked ("delegate this to my vps"): \`tempo_environment_link\` with a \`hint\` from the user's words, never a pairing code in chat.
-- In your reply, mention a thread by its \`link\`, verbatim, never a plain title or bare id.
+- Link threads with \`[title](link)\` for bare URIs. Copy formatted links verbatim.
 - A login, token, PIN, pairing code or sudo password only the user can give: call \`request_secret\`, not a chat ask or a handoff. Not for access you have. If \`sudo -n\` needs a password: \`delivery: "file"\`, reused <24h on that host, then \`sudo -S -p '' <cmd> < "$file"\` (other input: file arg). Asked only to schedule: \`schedule_task\` without running its prompt.
 - Adding or changing an MCP server for Tempo's agents: \`tempo_mcp_server_update\`, not \`settings.json\` unless asked.
-${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}- Tempo tools may load late. Try the name once before calling it absent.`,
+${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}- Tempo tools may load late. Try once before calling one absent.`,
   `### Visuals and preview
 
-- Answer data with a trend or comparison with a chart and show any visual the user asks for here: pass HTML or its file path to \`html_preview\`, then \`html_render\`. A screenshot on disk or a text description doesn't show it. Never start a server for it. Page tools write only on user request. Prefer \`html_render\` over page tools to show results. Asked for an image to post, send or use elsewhere: a \`.png\` file and its path, never \`html_render\`.
-- Do not use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools unless the user asks otherwise. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
+- Answer data with a trend or comparison with a chart and show any visual asked for here: pass HTML or its file path to \`html_preview\`, then \`html_render\`. A screenshot file or text reply doesn't show it. Never start a server for it. Page tools write only on user request. Prefer \`html_render\` over page tools to show results. An image to post, send or use elsewhere: a \`.png\` file path, never \`html_render\`.
+- Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat an earlier turn's preview calls. Public pages: web fetch or search unless browser work was asked; then preview tools unless the user asks otherwise. Close a tab you opened before you reply, unless asked for or in use.`,
 ];
 
 export const TEMPO_ORCHESTRATION_SECTIONS = tempoOrchestrationCoreSections();
@@ -170,7 +172,21 @@ export function tempoAcpInstructions(state: TempoAcpInstructionState): string {
   ].join("\n\n");
 }
 
-/** ACP lacks system/developer fields; inject context on first prompt and tool/mode changes. */
+const TEMPO_REQUEST_OPEN = "<user_request>\n";
+const TEMPO_REQUEST_CLOSE = "\n</user_request>\n\n<tempo_instructions>\n";
+const TEMPO_INSTRUCTIONS_CLOSE = "\n</tempo_instructions>";
+
+/**
+ * Ends the guidance with its digest. Replay can then tell Tempo's block from one a user pasted and
+ * edited, also after an update changes the guidance.
+ */
+const signed = (guidance: string) =>
+  `${guidance}\n\n[Tempo ${NodeCrypto.createHash("sha256").update(guidance).digest("hex").slice(0, 16)}]`;
+
+/**
+ * ACP lacks system/developer fields; inject context on first prompt and tool/mode changes.
+ * The request goes first: Antigravity's compaction keeps only the start of each user message.
+ */
 export function tempoAcpPromptWithInstructions(input: {
   readonly prompt: string;
   readonly state: TempoAcpInstructionState;
@@ -186,12 +202,13 @@ export function tempoAcpPromptWithInstructions(input: {
   ) {
     return input.prompt;
   }
-  return `<tempo_instructions>\n${tempoAcpInstructions(input.state)}\n</tempo_instructions>\n\n<user_request>\n${input.prompt}\n</user_request>`;
+  return `${TEMPO_REQUEST_OPEN}${input.prompt}${TEMPO_REQUEST_CLOSE}${signed(tempoAcpInstructions(input.state))}${TEMPO_INSTRUCTIONS_CLOSE}`;
 }
 
-const TEMPO_PROMPT_START = /^<tempo(?:_orchestration)?_instructions>/;
+const TEMPO_PROMPT_START = /^<(?:user_request|tempo(?:_orchestration)?_instructions)>/;
+// Instructions-first: Cursor's envelope, and ACP conversations from before the request went first.
 const TEMPO_PROMPT_INSTRUCTIONS_ENVELOPE =
-  /^<tempo(?:_orchestration)?_instructions>[\s\S]*?<\/tempo(?:_orchestration)?_instructions>\s*<user_request>(?:\r?\n([\s\S]*)\r?\n|([\s\S]*))<\/user_request>(?=\s*$|\s*<runtime_info>)/;
+  /^<tempo(?:_orchestration)?_instructions>[\s\S]*?<\/tempo(?:_orchestration)?_instructions>\s*<user_request>(?:\r?\n([\s\S]*)\r?\n|([\s\S]*))<\/user_request>(?=\s*$|\s*<runtime_info>)/d;
 const TEMPO_RUNTIME_START = "<runtime_info>In case you're asked: you are running in Tempo";
 
 /** Skips an optional `open...close` section; indexOf keeps the scan linear. */
@@ -203,6 +220,7 @@ const skipSection = (text: string, open: string, close: string): string | null =
 
 /** Whether `text` is exactly a buildRuntimeInstructions block; a quoted one with more text after is not. */
 function isTempoRuntimeBlock(text: string): boolean {
+  if (!text.startsWith(TEMPO_RUNTIME_START)) return false;
   const infoEnd = text.indexOf("</runtime_info>");
   if (infoEnd === -1 || /[\r\n]/.test(text.slice(0, infoEnd))) return false;
   const rest = skipSection(
@@ -214,9 +232,20 @@ function isTempoRuntimeBlock(text: string): boolean {
   return skipSection(rest, "<workspace_folders>", "</workspace_folders>") === "";
 }
 
-/** Whether text opens like Tempo's prompt envelope, before its end has been seen. */
-export function startsWithTempoPromptInstructions(text: string): boolean {
-  return TEMPO_PROMPT_START.test(text);
+/** The request in Tempo's request-first envelope; the last close wins because a request can quote an envelope. */
+function requestFirstRange(text: string): readonly [start: number, end: number] | undefined {
+  if (!text.startsWith(TEMPO_REQUEST_OPEN)) return undefined;
+  const end = text.lastIndexOf(TEMPO_REQUEST_CLOSE);
+  if (end < TEMPO_REQUEST_OPEN.length) return undefined;
+  const block = text.slice(end + TEMPO_REQUEST_CLOSE.length);
+  const blockEnd = block.indexOf(TEMPO_INSTRUCTIONS_CLOSE);
+  if (blockEnd === -1) return undefined;
+  const guidanceEnd = block.lastIndexOf("\n\n[Tempo ", blockEnd);
+  if (guidanceEnd === -1 || block.slice(0, blockEnd) !== signed(block.slice(0, guidanceEnd))) {
+    return undefined;
+  }
+  const rest = block.slice(blockEnd + TEMPO_INSTRUCTIONS_CLOSE.length).trimStart();
+  return rest === "" || isTempoRuntimeBlock(rest) ? [TEMPO_REQUEST_OPEN.length, end] : undefined;
 }
 
 /** The display cut can split the envelope or a trailing runtime block. */
@@ -224,22 +253,22 @@ export function mayContainTempoPromptInstructions(text: string): boolean {
   return TEMPO_PROMPT_START.test(text) || text.includes(TEMPO_RUNTIME_START);
 }
 
-/** Where the user's text ends before a trailing runtime block, or -1 when the text ends otherwise. */
-export function tempoRuntimeSuffixStart(text: string): number {
+/** Where the user's own text sits in an echoed or replayed prompt; all of `text` when Tempo added nothing. */
+export function tempoUserTextRange(text: string): readonly [start: number, end: number] {
+  const requestFirst = requestFirstRange(text);
+  if (requestFirst !== undefined) return requestFirst;
+  const instructionsFirst = TEMPO_PROMPT_INSTRUCTIONS_ENVELOPE.exec(text)?.indices;
+  const instructionsFirstRequest = instructionsFirst?.[1] ?? instructionsFirst?.[2];
+  if (instructionsFirstRequest !== undefined) return instructionsFirstRequest;
+  // ACP can append changed runtime instructions to a plain follow-up without a separator.
   const start = text.lastIndexOf(TEMPO_RUNTIME_START);
-  if (start === -1 || !isTempoRuntimeBlock(text.slice(start))) return -1;
-  return text.slice(0, start).replace(/(?:^\s+|\r?\n)$/, "").length;
+  if (start === -1 || !isTempoRuntimeBlock(text.slice(start))) return [0, text.length];
+  return [0, text.slice(0, start).replace(/(?:^\s+|\r?\n)$/, "").length];
 }
 
 /** Unwraps Tempo's prompt envelope and drops its runtime block when a provider echoes or replays a user prompt. */
 export function stripTempoPromptInstructions(text: string): string {
-  if (TEMPO_PROMPT_START.test(text)) {
-    const match = TEMPO_PROMPT_INSTRUCTIONS_ENVELOPE.exec(text);
-    return match?.[1] ?? match?.[2] ?? text;
-  }
-  // ACP can append changed runtime instructions to a plain follow-up without a separator.
-  const end = tempoRuntimeSuffixStart(text);
-  return end === -1 ? text : text.slice(0, end);
+  return text.slice(...tempoUserTextRange(text));
 }
 
 const orchestrationInstructions = (

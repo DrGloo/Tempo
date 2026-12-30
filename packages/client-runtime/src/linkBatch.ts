@@ -210,7 +210,7 @@ export const linkBatchFailureLabel = (
  * Only the linking environment's own error passes its message through:
  * anything else may carry the request, and with it the pairing code.
  */
-const linkFailure = (failure: unknown): LinkAttemptOutcome & { readonly kind: "failed" } => {
+export const linkFailure = (failure: unknown): LinkAttemptOutcome & { readonly kind: "failed" } => {
   if (
     typeof failure === "object" &&
     failure !== null &&

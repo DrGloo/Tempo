@@ -342,7 +342,8 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
   const path = yield* Path.Path;
   // The server stores an explicit home's state in userdata, which for ~/.tempo is the live
   // install. Left implicit, dev state goes to ~/.tempo/dev.
-  const isLiveHome = resolvedBaseDir === path.join(yield* HostProcess.HomeDirectory, ".tempo");
+  const isLiveHome =
+    path.resolve(resolvedBaseDir) === path.resolve(yield* HostProcess.HomeDirectory, ".tempo");
   if (configuredBaseDir !== undefined && !isLiveHome) {
     output.TEMPO_HOME = resolvedBaseDir;
   } else {

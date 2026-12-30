@@ -1,9 +1,9 @@
 import type { ModelSelection } from "@drgloo/contracts/modelSelection";
 import type { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import type { RuntimeMode } from "@drgloo/contracts/providerPolicy";
-import { createModelSelection } from "@drgloo/shared/model";
 import { T, useGT } from "gt-react";
 import { useMessages } from "../../i18n/messages";
+import { createModelSelection, normalizeSelectionOptions } from "@drgloo/shared/model";
 import { type ComponentProps, memo, use, useId, useRef, useState } from "react";
 
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
@@ -15,6 +15,7 @@ import { ComposerPrimaryActions, type ComposerStopHandle } from "./ComposerPrima
 import { resolveModelPickerSelectedModel } from "./ModelPickerContent";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 import { resolveRuntimeModeOption, runtimeModeConfig } from "./runtimeModeConfig";
+import { rememberedModelOptions } from "./useComposerSelection";
 import { useComposerMenuState } from "./useComposerMenuState";
 import {
   RuntimeModeLimitsTargetContext,
@@ -311,9 +312,9 @@ export function ComposerModelPicker({
   const toggleModel = (instanceId: ProviderInstanceId, model: string) => {
     // Auto is never one of several models, so adding to it picks just that model.
     const current = multipleModelSelections ?? (auto?.selected ? [] : [selectedModelSelection]);
+    const entry = instanceEntries.find((entry) => entry.instanceId === instanceId);
     const matchesModel = (selection: ModelSelection) => {
       if (selection.instanceId !== instanceId) return false;
-      const entry = instanceEntries.find((entry) => entry.instanceId === selection.instanceId);
       const resolvedModel = resolveModelPickerSelectedModel({
         driverKind: entry?.driverKind,
         model: selection.model,
@@ -324,7 +325,14 @@ export function ComposerModelPicker({
     const exists = current.some(matchesModel);
     const next = exists
       ? current.filter((selection) => !matchesModel(selection))
-      : [...current, createModelSelection(instanceId, model)];
+      : [
+          ...current,
+          normalizeSelectionOptions(
+            createModelSelection(instanceId, model, rememberedModelOptions(instanceId, model)),
+            entry?.driverKind,
+            entry?.models.find((candidate) => candidate.slug === model)?.capabilities,
+          ),
+        ];
     if (next.length > 1) {
       onMultipleModelSelectionsChange(next);
     } else {

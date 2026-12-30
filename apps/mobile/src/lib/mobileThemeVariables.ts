@@ -1,7 +1,10 @@
+import { BUILT_IN_THEME_IDS, type ThemeDefinition } from "@drgloo/shared/themePalettes";
 import defaultThemeVariables from "../../generated-uniwind-default-theme-variables.json";
 import {
+  iconTileColor,
   DEFAULT_MOBILE_THEME_ID,
   flattenThemeColor,
+  findCustomMobileTheme,
   getMobileThemeVariables,
   themeColorWithAlpha,
   themeColorWithContrast,
@@ -46,12 +49,28 @@ const baseVariablesCache = new Map<string, MobileThemeVariables>();
 const runtimeVariablesCache = new Map<string, MobileThemeVariables>();
 const runtimeOverridesCache = new Map<string, Readonly<Record<string, string>>>();
 
+export function isCustomThemeId(themeId: MobileThemeId): boolean {
+  return (
+    themeId !== DEFAULT_MOBILE_THEME_ID &&
+    themeId !== "material-you" &&
+    !(BUILT_IN_THEME_IDS as readonly string[]).includes(themeId)
+  );
+}
+
+const customVariablesCache = new WeakMap<ThemeDefinition, Map<string, MobileThemeVariables>>();
+
+/** The variables of the generated stylesheet this theme is drawn on. */
 export function getMobileThemeBaseVariables(
   themeId: MobileThemeId,
   appearance: MobileThemeAppearance,
 ): MobileThemeVariables {
-  const usesDefaultPalette = themeId === DEFAULT_MOBILE_THEME_ID || themeId === "material-you";
-  if (usesDefaultPalette) return defaults[appearance];
+  if (
+    themeId === DEFAULT_MOBILE_THEME_ID ||
+    themeId === "material-you" ||
+    isCustomThemeId(themeId)
+  ) {
+    return defaults[appearance];
+  }
   const key = `${themeId}:${appearance}`;
   const cached = baseVariablesCache.get(key);
   if (cached !== undefined) return cached;
@@ -64,12 +83,22 @@ export function getMobileThemeRuntimeVariables(
   themeId: MobileThemeId,
   appearance: MobileThemeAppearance,
   platform: string,
+  customThemes?: ReadonlyArray<ThemeDefinition>,
 ): MobileThemeVariables {
   const key = `${themeId}:${appearance}:${platform}`;
-  const cached = runtimeVariablesCache.get(key);
+  let cache = runtimeVariablesCache;
+  const custom =
+    customThemes === undefined ? undefined : findCustomMobileTheme(themeId, customThemes);
+  if (custom !== undefined) {
+    cache = customVariablesCache.get(custom) ?? new Map();
+    customVariablesCache.set(custom, cache);
+  }
+  const cached = cache.get(key);
   if (cached !== undefined) return cached;
-  const computed = withVisibleSelection(platformThemeVariables(themeId, appearance, platform));
-  runtimeVariablesCache.set(key, computed);
+  const computed = withVisibleSelection(
+    platformThemeVariables(themeId, appearance, platform, customThemes),
+  );
+  cache.set(key, computed);
   return computed;
 }
 
@@ -106,9 +135,13 @@ function platformThemeVariables(
   themeId: MobileThemeId,
   appearance: MobileThemeAppearance,
   platform: string,
+  customThemes: ReadonlyArray<ThemeDefinition> | undefined,
 ): MobileThemeVariables {
   const usesDefaultPalette = themeId === DEFAULT_MOBILE_THEME_ID || themeId === "material-you";
-  const variables = getMobileThemeBaseVariables(themeId, appearance);
+  const variables =
+    themeId !== "material-you" && isCustomThemeId(themeId)
+      ? getMobileThemeVariables(themeId, appearance, customThemes)
+      : getMobileThemeBaseVariables(themeId, appearance);
   const frame = themeColorWithAlpha(
     variables[usesDefaultPalette ? "--color-row-hover" : "--color-drawer"],
     1,
@@ -143,5 +176,6 @@ function platformThemeVariables(
     "--color-header-foreground": variables["--color-drawer-foreground"],
     "--color-drawer": screen,
     "--color-grouped-card": groupedCard,
+    "--color-icon-tile": iconTileColor(groupedCard, variables["--color-subtle-strong"]),
   };
 }

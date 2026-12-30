@@ -1,10 +1,12 @@
+import { environmentRenameLock } from "@drgloo/client-runtime/environment-identity";
 import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { ENVIRONMENT_NAME_MAX_LENGTH } from "@drgloo/contracts/environment";
 import type { ServerConfig } from "@drgloo/contracts/server";
 import { AuthSettingsWriteScope } from "@drgloo/contracts/auth";
-import { T, useGT } from "gt-react";
 import { useState } from "react";
+import { T, useGT } from "gt-react";
 
+import { useMessages } from "../../i18n/messages";
 import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { useEnvironmentScope } from "../../state/session";
 import { Button } from "../ui/button";
@@ -53,18 +55,15 @@ function RenameEnvironmentForm({
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { environmentId, serverConfig } = target;
   const [name, setName] = useState(target.label);
   const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
-  const lock =
-    serverConfig === null
-      ? gt("Connect to this environment to rename it.")
-      : serverConfig.environment.capabilities.environmentName !== true
-        ? gt("Update this environment to rename it.")
-        : canWrite
-          ? null
-          : gt("Your session on this environment cannot change its settings.");
+  const lock = environmentRenameLock(
+    { environment: serverConfig?.environment ?? null, canWriteSettings: canWrite },
+    m,
+  );
   return (
     <form
       onSubmit={(event) => {

@@ -18,7 +18,7 @@ Repository and package scripts are written in TypeScript with Effect and `effect
   }
   ```
 
-- **References:** [`scripts/build-cli-archive.ts`](../../scripts/build-cli-archive.ts) and [`scripts/resolve-nightly-release.ts`](../../scripts/resolve-nightly-release.ts).
+- **References:** [`scripts/build-cli-archive.ts`](../../scripts/build-cli-archive.ts) and [`scripts/generate-release-notes.ts`](../../scripts/generate-release-notes.ts).
 
 ## Theme background loops
 
@@ -33,4 +33,4 @@ node scripts/generate-theme-background-loops.ts --out packages/theme-background-
 
 ## Exceptions
 
-Thin bootstrap shims that run before dependencies exist and e2e test files under `scripts/scenarios/` (which run under the `e2e` runner) do not use `effect/cli`.
+Workflow helpers in `.github/scripts/*.cjs` and thin bootstrap shims that run before dependencies exist and e2e test files under `scripts/scenarios/` (which run under the `e2e` runner) do not use `effect/cli`.

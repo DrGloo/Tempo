@@ -19,7 +19,7 @@ import * as OpenCode2Client from "@drgloo/provider-opencode/server/v2/OpenCode2C
 import * as OpenCode2Server from "@drgloo/provider-opencode/server/v2/OpenCode2Server";
 import * as IdAllocator from "@drgloo/provider-core/server/IdAllocator";
 import * as ProviderHost from "@drgloo/provider-core/server/ProviderHost";
-import { resolveAttachmentPath } from "../../attachmentStore.ts";
+import { canReadThreadAttachment, resolveAttachmentPath } from "../../attachmentStore.ts";
 import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
 import type { ProviderReplayGate } from "@drgloo/provider-testing/replayGate";
 import type { OrchestratorV2ProviderReplayHarness } from "../../../testkit/ProviderReplayHarness.ts";
@@ -337,6 +337,10 @@ const layerReplayHostWithAttachments = (
         paths: { ...host.paths, attachmentsDir },
         resolveAttachmentPath: (attachment) =>
           resolveAttachmentPath({ attachmentsDir, attachment }),
+        canReadThreadAttachment: canReadThreadAttachment(
+          yield* FileSystem.FileSystem,
+          attachmentsDir,
+        ),
         ...(resolveExtractedTextPath === undefined ? {} : { resolveExtractedTextPath }),
       });
     }),

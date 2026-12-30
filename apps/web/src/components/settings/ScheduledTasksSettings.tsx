@@ -66,11 +66,13 @@ import {
 } from "@drgloo/client-runtime/scheduled-task-webhook";
 import {
   nextLocalHour,
+  scheduledRunAtDraft,
   scheduleTimeZoneLabel,
 } from "@drgloo/client-runtime/scheduled-task-time-zone";
 import { scheduledTaskDefaultModel } from "@drgloo/client-runtime/scheduled-task-model";
 import {
   SCHEDULED_TASK_TEMPLATES,
+  scheduledTaskGateScriptExample,
   type ScheduledTaskTemplate,
 } from "@drgloo/client-runtime/scheduled-task-templates";
 import { scheduledTaskWorktreeBaseRef } from "@drgloo/client-runtime/scheduled-task-worktree";
@@ -135,7 +137,6 @@ import {
   WEBHOOK_SIGNATURE_DEFAULTS,
   changeDraftProject,
   scheduleDraftErrors,
-  toDateTimeLocalValue,
   webhookDeliveryLabel,
   defaultScheduledTaskProjectId,
   matchesScheduledTaskScope,
@@ -143,6 +144,7 @@ import {
   scheduleLabel,
   weekdayShortLabel,
   scheduledTaskModelRoutingInput,
+  rebaseTaskDraft,
   taskToDraft,
   unbindDraftFromThread,
   type DraftState,
@@ -229,12 +231,10 @@ const EMPTY_DRAFT: DraftState = {
   scheduleMode: "fixed",
   intervalMinutes: "15",
   timeOfDay: "09:00",
-  runAt: "",
-  savedRunAt: "",
+  ...scheduledRunAtDraft(),
   weekdays: new Set([1, 2, 3, 4, 5]),
   projectId: "",
   threadId: "",
-  savedThreadId: "",
   threadMode: "new_thread",
   sendMode: "queue",
   workspaceMode: "worktree",
@@ -1814,22 +1814,31 @@ function ScheduledTaskEditorForm({
   });
   const managedPolicy = useManagedPolicy(environmentId);
   const webhookDenial = managedCapabilityDenial(managedPolicy, "webhookTasks", messages);
-  const [draft, setDraft] = useState<DraftState>(() =>
-    task
+  const [session, setSession] = useState(() => {
+    const opened: DraftState = task
       ? taskToDraft(task)
       : {
           ...EMPTY_DRAFT,
           ...template,
           projectId: defaultScheduledTaskProjectId(scopedProjects, scope),
-        },
-  );
+        };
+    return { task, base: opened, draft: opened };
+  });
+  const { base, draft } = session;
+  const setDraft = (update: (current: DraftState) => DraftState) =>
+    setSession((current) => ({ ...current, draft: update(current.draft) }));
+  // Only a loaded list counts: while disconnected `liveTask` is the task as it was when opened.
+  const updatedTask = tasksQuery.data?.tasks.find((entry) => entry.id === draft.editingId);
+  if (updatedTask && updatedTask !== session.task) {
+    setSession({ ...rebaseTaskDraft(session, updatedTask), task: updatedTask });
+  }
   // Pinned first. The chosen project stays listed after it is archived.
   const projects = scopedProjects
     .filter(
       (project) =>
         project.archivedAt == null ||
         project.id === draft.projectId ||
-        project.id === task?.projectId,
+        project.id === session.task?.projectId,
     )
     .sort((left, right) => Number(right.pinnedAt != null) - Number(left.pinnedAt != null));
   const submissionPending = useRef(false);
@@ -1962,7 +1971,7 @@ function ScheduledTaskEditorForm({
       return;
     }
     const sendWebhookSettings = cannotInheritWebhookSettings(
-      task?.schedule.type,
+      base.scheduleMode === "webhook" ? "webhook" : undefined,
       liveTask?.schedule.type,
     );
     if (
@@ -2032,10 +2041,11 @@ function ScheduledTaskEditorForm({
       schedule,
       projectId: selectedProjectId as ProjectId,
       threadId: draft.threadId ? (draft.threadId as ThreadId) : null,
-      ...(draft.threadId === "" && draft.savedThreadId !== "" ? { unbindThread: true } : {}),
+      // A thread bound elsewhere during the edit is not the user's to drop.
+      ...(draft.threadId === "" && base.threadId !== "" ? { unbindThread: true } : {}),
       ...(offersThreadModes ? { threadMode: draft.threadMode } : {}),
       // Only an edited mode is sent, so a stale form keeps a mode changed elsewhere.
-      ...(draft.sendMode === (task?.sendMode ?? "queue") ? {} : { sendMode: draft.sendMode }),
+      ...(draft.sendMode === (liveTask?.sendMode ?? "queue") ? {} : { sendMode: draft.sendMode }),
       workspaceStrategy,
       modelSelection: selection,
       ...scheduledTaskModelRoutingInput(draft, liveTask),
@@ -2228,7 +2238,7 @@ function ScheduledTaskEditorForm({
               <Select
                 value={selectedProjectId}
                 onValueChange={(projectId) =>
-                  setDraft((current) => changeDraftProject(current, projectId ?? "", task))
+                  setDraft((current) => changeDraftProject(current, projectId ?? "", session.task))
                 }
               >
                 <SelectTrigger size="sm" id="scheduled-task-project">
@@ -2353,6 +2363,7 @@ function ScheduledTaskEditorForm({
                 isComposerOwned={false}
                 triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
                 {...(modelPickerAuto ? { auto: modelPickerAuto } : {})}
+                settingLabel={gt("Model")}
                 onInstanceModelChange={(instanceId, model) => {
                   const unchanged =
                     instanceId === activeSelection?.instanceId && model === activeSelection.model;
@@ -2388,8 +2399,8 @@ function ScheduledTaskEditorForm({
           </Field>
 
           <div className="space-y-3">
-            {task?.schedule.type === "interval" &&
-            task.schedule.everyMs < MIN_SCHEDULED_TASK_INTERVAL_MS ? (
+            {session.task?.schedule.type === "interval" &&
+            session.task.schedule.everyMs < MIN_SCHEDULED_TASK_INTERVAL_MS ? (
               <p className="text-sm text-muted-foreground" role="status">
                 <T>
                   This task uses a legacy interval below one minute. Saving updates it to at least
@@ -2419,13 +2430,7 @@ function ScheduledTaskEditorForm({
                       return {
                         ...current,
                         scheduleMode: mode,
-                        // Keep the instant too, so an hour that repeats when clocks go back stays exact.
-                        ...(suggested === null
-                          ? {}
-                          : {
-                              runAt: toDateTimeLocalValue(suggested),
-                              savedRunAt: suggested.toISOString(),
-                            }),
+                        ...(suggested === null ? {} : scheduledRunAtDraft(suggested.toISOString())),
                         prompt:
                           mode === "webhook" && !current.prompt.trim()
                             ? DEFAULT_WEBHOOK_PROMPT
@@ -2753,8 +2758,9 @@ function ScheduledTaskEditorForm({
                 <Input
                   dir="ltr"
                   id="scheduled-task-gate"
-                  // oxlint-disable-next-line tempo/no-untranslated-copy -- example shell command
-                  placeholder='test -n "$(git status --porcelain)"'
+                  placeholder={scheduledTaskGateScriptExample(
+                    environment.serverConfig.environment.platform.os,
+                  )}
                   value={draft.gateScript}
                   onChange={(event) =>
                     setDraft((current) => ({ ...current, gateScript: event.target.value }))

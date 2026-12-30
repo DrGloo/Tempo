@@ -1,5 +1,4 @@
 import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -51,7 +50,10 @@ const runCliIn = (cwd: string, args: ReadonlyArray<string>) =>
     (previous) => Effect.sync(() => process.chdir(previous)),
   );
 
-const makeBaseDir = () => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "tempo-theme-cli-"));
+const makeBaseDir = FileSystem.FileSystem.pipe(
+  Effect.flatMap((fs) => fs.makeTempDirectoryScoped({ prefix: "tempo-theme-cli-" })),
+  Effect.provide(NodeServices.layer),
+);
 
 const settingsPathFor = (baseDir: string) => NodePath.join(baseDir, "userdata", "settings.json");
 
@@ -76,7 +78,7 @@ const writeSettings = (baseDir: string, settings: Record<string, unknown>) => {
 describe("tempo theme", () => {
   it.effect("preserves settings it does not recognise", () =>
     Effect.gen(function* () {
-      const baseDir = makeBaseDir();
+      const baseDir = yield* makeBaseDir;
       writeSettings(baseDir, {
         enableProviderUpdateChecks: false,
         somethingFromANewerBuild: { nested: true },
@@ -93,7 +95,7 @@ describe("tempo theme", () => {
 
   it.effect("clears the default back to leaving fresh clients alone", () =>
     Effect.gen(function* () {
-      const baseDir = makeBaseDir();
+      const baseDir = yield* makeBaseDir;
       writeSettings(baseDir, { enableProviderUpdateChecks: false });
 
       yield* runCli(["theme", "set", "ocean", "--base-dir", baseDir]);
@@ -107,7 +109,7 @@ describe("tempo theme", () => {
 
   it.effect("sets the theme of a dev server running in the default home", () =>
     Effect.gen(function* () {
-      const home = makeBaseDir();
+      const home = yield* makeBaseDir;
       const devStateDir = NodePath.join(home, ".tempo", "dev");
       NodeFS.mkdirSync(devStateDir, { recursive: true });
       NodeFS.writeFileSync(
@@ -141,7 +143,7 @@ describe("tempo theme", () => {
 
   it.effect("publishes a .json theme file under its filename and sets it", () =>
     Effect.gen(function* () {
-      const baseDir = makeBaseDir();
+      const baseDir = yield* makeBaseDir;
       const themeFile = NodePath.join(baseDir, "nightfall.json");
       NodeFS.writeFileSync(themeFile, NIGHTFALL_THEME_JSON);
 
@@ -159,7 +161,7 @@ describe("tempo theme", () => {
 
   it.effect("publishes the file named with a leading space, not its trimmed sibling", () =>
     Effect.gen(function* () {
-      const baseDir = makeBaseDir();
+      const baseDir = yield* makeBaseDir;
       NodeFS.mkdirSync(NodePath.join(baseDir, " palettes"));
       NodeFS.mkdirSync(NodePath.join(baseDir, "palettes"));
       NodeFS.writeFileSync(
@@ -178,7 +180,7 @@ describe("tempo theme", () => {
 
   it.effect("refuses --id with a theme id, which has no file to publish", () =>
     Effect.gen(function* () {
-      const baseDir = makeBaseDir();
+      const baseDir = yield* makeBaseDir;
 
       const exit = yield* runCli([
         "theme",
@@ -199,7 +201,7 @@ describe("tempo theme", () => {
   // Win32 resolves both names to one file.
   it.effect.skipIf(windowsHost)("publishes a file whose name ends in a space", () =>
     Effect.gen(function* () {
-      const baseDir = makeBaseDir();
+      const baseDir = yield* makeBaseDir;
       NodeFS.writeFileSync(NodePath.join(baseDir, "nightfall.json "), NIGHTFALL_THEME_JSON);
       NodeFS.writeFileSync(NodePath.join(baseDir, "nightfall.json"), JUNK_THEME_JSON);
 
@@ -221,7 +223,7 @@ describe("tempo theme", () => {
   // Simulates Win32 on other hosts; on Windows itself the two fixtures would be one file.
   it.effect.skipIf(windowsHost)("drops trailing spaces from the path on Windows", () =>
     Effect.gen(function* () {
-      const baseDir = makeBaseDir();
+      const baseDir = yield* makeBaseDir;
       const themeFile = NodePath.join(baseDir, "nightfall.json");
       NodeFS.writeFileSync(themeFile, NIGHTFALL_THEME_JSON);
       NodeFS.writeFileSync(`${themeFile} `, JUNK_THEME_JSON);
@@ -237,7 +239,7 @@ describe("tempo theme", () => {
 
   it.effect("still trims a path that only names a file once trimmed", () =>
     Effect.gen(function* () {
-      const baseDir = makeBaseDir();
+      const baseDir = yield* makeBaseDir;
       const themeFile = NodePath.join(baseDir, "palettes", "nightfall.json");
       NodeFS.mkdirSync(NodePath.dirname(themeFile));
       NodeFS.writeFileSync(themeFile, NIGHTFALL_THEME_JSON);
@@ -250,7 +252,7 @@ describe("tempo theme", () => {
 
   it.effect("refuses to publish over a directory with the theme's file name", () =>
     Effect.gen(function* () {
-      const baseDir = makeBaseDir();
+      const baseDir = yield* makeBaseDir;
       const taken = NodePath.join(baseDir, "userdata", "themes", "nightfall.json");
       NodeFS.mkdirSync(taken, { recursive: true });
       NodeFS.writeFileSync(NodePath.join(taken, "notes.txt"), "notes");
@@ -270,7 +272,7 @@ describe("tempo theme", () => {
 
   it.effect("refuses to publish over a directory created just before backup", () =>
     Effect.gen(function* () {
-      const baseDir = makeBaseDir();
+      const baseDir = yield* makeBaseDir;
       const themeFile = NodePath.join(baseDir, "nightfall.json");
       NodeFS.writeFileSync(themeFile, NIGHTFALL_THEME_JSON);
       const themesDir = NodePath.join(baseDir, "userdata", "themes");
@@ -296,7 +298,7 @@ describe("tempo theme", () => {
 
   it.effect("publishes a theme despite a rollback file left by an earlier process", () =>
     Effect.gen(function* () {
-      const baseDir = makeBaseDir();
+      const baseDir = yield* makeBaseDir;
       const themeFile = NodePath.join(baseDir, "nightfall.json");
       NodeFS.writeFileSync(themeFile, NIGHTFALL_THEME_JSON);
       const themesDir = NodePath.join(baseDir, "userdata", "themes");
@@ -321,7 +323,7 @@ describe("tempo theme", () => {
     "refuses to publish %s into a full theme catalog",
     (themeId) =>
       Effect.gen(function* () {
-        const baseDir = makeBaseDir();
+        const baseDir = yield* makeBaseDir;
         const themesDir = NodePath.join(baseDir, "userdata", "themes");
         const existingThemes = Array.from(
           { length: 32 },
@@ -351,7 +353,7 @@ describe("tempo theme", () => {
 
   it.effect("names the clear command for the same home when no theme is given", () =>
     Effect.gen(function* () {
-      const baseDir = makeBaseDir();
+      const baseDir = yield* makeBaseDir;
 
       const failure = yield* runCli(["theme", "set", "  ", "--base-dir", baseDir]).pipe(
         Effect.flip,
@@ -364,7 +366,7 @@ describe("tempo theme", () => {
 
   it.effect("keeps the theme catalog and settings when another publisher holds the lock", () =>
     Effect.gen(function* () {
-      const baseDir = makeBaseDir();
+      const baseDir = yield* makeBaseDir;
       const themesDir = NodePath.join(baseDir, "userdata", "themes");
       const previousSettings = { defaultTheme: "original" };
       writeSettings(baseDir, previousSettings);
@@ -392,7 +394,7 @@ describe("tempo theme", () => {
 
   it.effect("rejects a file that is not a theme and sets nothing", () =>
     Effect.gen(function* () {
-      const baseDir = makeBaseDir();
+      const baseDir = yield* makeBaseDir;
       const themeFile = NodePath.join(baseDir, "junk.json");
       NodeFS.writeFileSync(themeFile, JUNK_THEME_JSON);
 
@@ -408,7 +410,7 @@ describe("tempo theme", () => {
 
   it.effect.skipIf(!symlinksSupported)("never writes through a symlink at the staging path", () =>
     Effect.gen(function* () {
-      const baseDir = makeBaseDir();
+      const baseDir = yield* makeBaseDir;
       const themesDir = NodePath.join(baseDir, "userdata", "themes");
       NodeFS.mkdirSync(themesDir, { recursive: true });
       const victim = NodePath.join(baseDir, "victim.txt");
@@ -426,7 +428,7 @@ describe("tempo theme", () => {
 
   it.effect("rejects a theme whose CSS loads remote files and sets nothing", () =>
     Effect.gen(function* () {
-      const baseDir = makeBaseDir();
+      const baseDir = yield* makeBaseDir;
       const themeFile = NodePath.join(baseDir, "remote-css.json");
       NodeFS.writeFileSync(
         themeFile,
@@ -455,7 +457,7 @@ describe("tempo theme", () => {
   it.effect("keeps an update that lands while the new settings are being written", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const baseDir = makeBaseDir();
+      const baseDir = yield* makeBaseDir;
       writeSettings(baseDir, { existing: true });
       let interrupted = false;
       const racingFs = FileSystem.FileSystem.of({
@@ -486,7 +488,7 @@ describe("tempo theme", () => {
   it.effect("holds one lock through the rename for every path to the same settings file", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const baseDir = makeBaseDir();
+      const baseDir = yield* makeBaseDir;
       writeSettings(baseDir, { existing: true });
       const settingsPath = settingsPathFor(baseDir);
       const lockfilePath = NodePath.join(baseDir, "userdata", ".settings.json.lock");
@@ -518,7 +520,7 @@ describe("tempo theme", () => {
 
   it.effect.skipIf(windowsHost)("restores the previous theme when a re-publish fails to set", () =>
     Effect.gen(function* () {
-      const baseDir = makeBaseDir();
+      const baseDir = yield* makeBaseDir;
       writeSettings(baseDir, {});
       const userdataDir = NodePath.dirname(settingsPathFor(baseDir));
       const themesDir = NodePath.join(userdataDir, "themes");
@@ -542,7 +544,7 @@ describe("tempo theme", () => {
 
   it.effect.skipIf(windowsHost)("refuses to write when the settings file cannot be read", () =>
     Effect.gen(function* () {
-      const baseDir = makeBaseDir();
+      const baseDir = yield* makeBaseDir;
       writeSettings(baseDir, { enableProviderUpdateChecks: false });
       NodeFS.chmodSync(settingsPathFor(baseDir), 0o000);
 

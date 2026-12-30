@@ -58,6 +58,7 @@ import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.t
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as SourceControlRepositoryService from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
+import * as LaunchNotices from "../../LaunchNotices.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const shared = {
@@ -234,7 +235,11 @@ const ThreadLaunchTool = Tool.make("tempo_thread_launch", {
         description: "First prompt. Omit it and `attachments` for idle.",
       }),
     ),
-    attachments: Schema.optional(Schema.Array(McpAttachmentInput).check(Schema.isMaxLength(8))),
+    attachments: Schema.optional(
+      Schema.Array(McpAttachmentInput).check(Schema.isMaxLength(8)).annotate({
+        description: "Fresh tempo_attachment_prepare_upload ids, not sent ones.",
+      }),
+    ),
     outputSchema: Schema.optional(
       Schema.Record(Schema.String, Schema.Json).annotate({
         description: "As in `tempo_thread_send`. Needs `message`.",
@@ -262,10 +267,12 @@ const ThreadLaunchTool = Tool.make("tempo_thread_launch", {
     status: Schema.NullOr(OrchestrationV2RunStatus),
     /** Set when Auto found no usable model; each entry of `filtered` names a provider and why. */
     routingBlocked: Schema.optional(AutoRouteBlockedResult),
+    next: Schema.optional(Schema.String),
   }),
   dependencies: [
     ...shared.dependencies,
     ThreadLaunchService.ThreadLaunchService,
+    LaunchNotices.LaunchNotices,
     ManagedProjectFolders.ManagedProjectFolders,
     GitVcsDriver.GitVcsDriver,
     FileSystem.FileSystem,

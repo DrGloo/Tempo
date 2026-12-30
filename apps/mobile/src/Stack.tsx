@@ -474,6 +474,66 @@ const SettingsIssueTrackerRouteScreenLazy = lazyScreen(
       require("./features/settings/SettingsSourceControlDetailRouteScreens") as typeof import("./features/settings/SettingsSourceControlDetailRouteScreens")
     ).SettingsIssueTrackerRouteScreen,
 );
+const SettingsIssueTrackerOverviewRouteScreenLazy = lazyScreen(
+  () =>
+    (
+      require("./features/settings/SettingsSourceControlDetailRouteScreens") as typeof import("./features/settings/SettingsSourceControlDetailRouteScreens")
+    ).SettingsIssueTrackerOverviewRouteScreen,
+);
+const SettingsSourceControlHostRouteScreenLazy = lazyScreen(
+  () =>
+    (
+      require("./features/settings/SettingsSourceControlDetailRouteScreens") as typeof import("./features/settings/SettingsSourceControlDetailRouteScreens")
+    ).SettingsSourceControlHostRouteScreen,
+);
+const SettingsConnectionRouteScreenLazy = lazyScreen(
+  () =>
+    (
+      require("./features/settings/SettingsConnectionRouteScreen") as typeof import("./features/settings/SettingsConnectionRouteScreen")
+    ).SettingsConnectionRouteScreen,
+);
+const SettingsEnvironmentDiagnosisRouteScreenLazy = lazyScreen(
+  () =>
+    (
+      require("./features/settings/SettingsEnvironmentSubpages") as typeof import("./features/settings/SettingsEnvironmentSubpages")
+    ).SettingsEnvironmentDiagnosisRouteScreen,
+);
+const SettingsLinkedEnvironmentsRouteScreenLazy = lazyScreen(
+  () =>
+    (
+      require("./features/settings/SettingsEnvironmentSubpages") as typeof import("./features/settings/SettingsEnvironmentSubpages")
+    ).SettingsLinkedEnvironmentsRouteScreen,
+);
+const SettingsPullRequestRoutingRouteScreenLazy = lazyScreen(
+  () =>
+    (
+      require("./features/settings/SettingsEnvironmentSubpages") as typeof import("./features/settings/SettingsEnvironmentSubpages")
+    ).SettingsPullRequestRoutingRouteScreen,
+);
+const SettingsDiffsRouteScreenLazy = lazyScreen(
+  () =>
+    (
+      require("./features/settings/SettingsDiffsRouteScreen") as typeof import("./features/settings/SettingsDiffsRouteScreen")
+    ).SettingsDiffsRouteScreen,
+);
+const SettingsLinkEnvironmentRouteScreenLazy = lazyScreen(
+  () =>
+    (
+      require("./features/settings/SettingsLinkEnvironmentRouteScreen") as typeof import("./features/settings/SettingsLinkEnvironmentRouteScreen")
+    ).SettingsLinkEnvironmentRouteScreen,
+);
+const SettingsModelPickerRouteScreenLazy = lazyScreen(
+  () =>
+    (
+      require("./features/settings/SettingsModelPickerRouteScreen") as typeof import("./features/settings/SettingsModelPickerRouteScreen")
+    ).SettingsModelPickerRouteScreen,
+);
+const SettingsModelRouteScreenLazy = lazyScreen(
+  () =>
+    (
+      require("./features/settings/ModelSetting") as typeof import("./features/settings/ModelSetting")
+    ).SettingsModelRouteScreen,
+);
 const SettingsLabsRouteScreenLazy = lazyScreen(
   () =>
     (
@@ -663,14 +723,24 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsAccessClient: msg("Client"),
   SettingsAccessPermissions: msg("Your permissions"),
   SettingsPairingLink: msg("New pairing link"),
+  SettingsLinkEnvironment: msg("Link an environment"),
+  SettingsLinkedEnvironments: msg("Linked environments"),
+  SettingsEnvironmentRoute: msg("Route", { $context: "a way to reach a machine" }),
+  SettingsEnvironmentDiagnosis: msg("What went wrong"),
+  SettingsPullRequestRouting: msg("Pull request routing"),
   SettingsEnvironmentNewThreads: msg("Threads"),
   SettingsEnvironmentSourceControl: msg("Source control & issues"),
+  SettingsSourceControlHost: msg("Provider", {
+    $context: "settings page of one source control provider",
+  }),
   SettingsSourceControlProvider: msg("Provider", {
     $context: "settings page of one source control provider",
   }),
+  SettingsIssueTrackerOverview: msg("Issue tracker"),
   SettingsIssueTracker: msg("Issue tracker"),
   SettingsEnvironmentAgentBehavior: msg("Threads"),
   SettingsWorktrees: msg("Worktrees"),
+  SettingsDiffs: msg("Diffs"),
   SettingsLabs: msg("Labs"),
   SettingsProviderAccounts: msg("Providers"),
   SettingsProviderEnvironments: msg("Account"),
@@ -775,6 +845,26 @@ const SETTINGS_SCREENS = {
     screen: SettingsPairingLinkRouteScreen,
     options: settingsPage(),
   }),
+  SettingsLinkEnvironment: createNativeStackScreen({
+    screen: SettingsLinkEnvironmentRouteScreenLazy,
+    options: settingsPage(),
+  }),
+  SettingsLinkedEnvironments: createNativeStackScreen({
+    screen: SettingsLinkedEnvironmentsRouteScreenLazy,
+    options: settingsPage(),
+  }),
+  SettingsEnvironmentRoute: createNativeStackScreen({
+    screen: SettingsConnectionRouteScreenLazy,
+    options: settingsPage(),
+  }),
+  SettingsEnvironmentDiagnosis: createNativeStackScreen({
+    screen: SettingsEnvironmentDiagnosisRouteScreenLazy,
+    options: settingsPage(),
+  }),
+  SettingsPullRequestRouting: createNativeStackScreen({
+    screen: SettingsPullRequestRoutingRouteScreenLazy,
+    options: settingsPage(),
+  }),
   // Old links to New threads and Agent behavior open Threads, which absorbed them.
   SettingsEnvironmentNewThreads: createNativeStackScreen({
     screen: SettingsThreadsRouteScreenLazy,
@@ -786,8 +876,16 @@ const SETTINGS_SCREENS = {
     linking: "settings/source-control",
     options: settingsPage(),
   }),
+  SettingsSourceControlHost: createNativeStackScreen({
+    screen: SettingsSourceControlHostRouteScreenLazy,
+    options: settingsPage(),
+  }),
   SettingsSourceControlProvider: createNativeStackScreen({
     screen: SettingsSourceControlProviderRouteScreenLazy,
+    options: settingsPage(),
+  }),
+  SettingsIssueTrackerOverview: createNativeStackScreen({
+    screen: SettingsIssueTrackerOverviewRouteScreenLazy,
     options: settingsPage(),
   }),
   SettingsIssueTracker: createNativeStackScreen({
@@ -802,6 +900,11 @@ const SETTINGS_SCREENS = {
   SettingsWorktrees: createNativeStackScreen({
     screen: SettingsWorktreesRouteScreenLazy,
     linking: "settings/worktrees",
+    options: settingsPage(),
+  }),
+  SettingsDiffs: createNativeStackScreen({
+    screen: SettingsDiffsRouteScreenLazy,
+    linking: "settings/diffs",
     options: settingsPage(),
   }),
   SettingsLabs: createNativeStackScreen({
@@ -959,6 +1062,14 @@ const SETTINGS_SCREENS = {
   SettingsScheduledTaskThread: createNativeStackScreen({
     screen: ScheduledTaskThreadPickerRouteScreenLazy,
     options: settingsPage(),
+  }),
+  SettingsModelPicker: createNativeStackScreen({
+    screen: SettingsModelPickerRouteScreenLazy,
+    options: THREAD_SETTINGS_ROUTE,
+  }),
+  SettingsModel: createNativeStackScreen({
+    screen: SettingsModelRouteScreenLazy,
+    options: THREAD_SETTINGS_ROUTE,
   }),
   SettingsScheduledTaskModel: createNativeStackScreen({
     screen: ScheduledTaskModelPickerRouteScreenLazy,

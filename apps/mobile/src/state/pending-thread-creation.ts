@@ -1,8 +1,7 @@
 import { pendingThreadCreationShell as createPendingShell } from "@drgloo/client-runtime/state/thread-outbox";
 import { type EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
 import type { LocalThreadMessage } from "@drgloo/client-runtime/work-log/thread-feed";
-
-import { threadKey } from "@drgloo/client-runtime/state/entities";
+import { visibleThreadRefs } from "@drgloo/client-runtime/state/threads";
 import { asLaunchingThread } from "@drgloo/client-runtime/state/thread-inbox";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -144,8 +143,8 @@ export function withLaunchingThreads(
 ): ReadonlyArray<EnvironmentThreadShell> {
   if (input.launches.length === 0) return input.threads;
   const launchByKey = new Map<string, QueuedThreadMessage>();
-  for (const message of input.launches) {
-    if (!message.creation || input.hiddenThreadKeys.has(threadKey(message))) continue;
+  for (const message of visibleThreadRefs(input.launches, input.hiddenThreadKeys)) {
+    if (!message.creation) continue;
     launchByKey.set(scopedThreadKey(message.environmentId, message.threadId), message);
   }
   if (launchByKey.size === 0) return input.threads;

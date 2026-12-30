@@ -5,6 +5,13 @@ import "vite-plus/test/config";
 
 import { testWorkerLimit } from "../../packages/shared/src/testing/workerLimit.ts";
 
+const compilerCheck = "src/reactCompilerCoverage.test.ts";
+const unitSetup = [
+  "../../packages/shared/src/testing/longTempDir.ts",
+  "../../packages/shared/src/testing/providerEnv.ts",
+  "../../packages/shared/src/testing/gitEnv.ts",
+];
+
 const reactTests = [
   "src/components/ProjectFavicon.test.tsx",
   "src/components/ui/RowPressable.test.tsx",
@@ -49,7 +56,6 @@ const reactTests = [
   "src/features/pull-requests/guide/useReviewGuide.test.tsx",
   "src/features/settings/SettingsServerControlsRouteScreen.test.tsx",
   "src/features/settings/SettingsScheduledTasksRouteScreen.test.tsx",
-  "src/features/settings/components/BranchNamingSettings.test.tsx",
   "src/features/threads/ThreadMarkdownImage.test.tsx",
   "src/components/ui/FilePreviewSession.test.tsx",
   "src/features/threads/UsageLimitRecoveryCard.test.tsx",
@@ -78,7 +84,7 @@ const babel: {
   transformAsync: (
     code: string,
     options: Record<string, unknown>,
-  ) => Promise<{ code?: string | null; map?: object | null } | null>;
+  ) => Promise<{ code?: string | null; map?: { mappings: string } | null } | null>;
 } = require("@babel/core");
 const babelConfig = require("./babel.config.js")({ cache: () => {} });
 const testPlatform = process.env.TEMPO_MOBILE_TEST_PLATFORM === "android" ? "android" : "ios";
@@ -111,18 +117,30 @@ export const initializeGT = () => {};
 export const GTProvider = (props) => props.children;
 `;
 
+// The CI package step always sets TEST_PACKAGES, including for a full run.
+// Keep local file filters on the single Vitest command.
+const splitCompiler = process.env.TEST_PACKAGES !== undefined;
+const testCache = {
+  // Vitest reads and rewrites these caches while running otherwise unchanged tests.
+  input: [{ auto: true }, "!**/node_modules/.vite/**", "!**/node_modules/.vitest-cache/**"],
+  output: [],
+  env: ["TEMPO_MOBILE_TEST_PLATFORM"],
+  untrackedEnv: ["GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY"],
+};
+
 export default defineConfig({
   run: {
     tasks: {
-      test: {
+      test: splitCompiler
+        ? { command: [], dependsOn: ["test:compiler", "test:runtime"] }
+        : { command: "vp test run", cache: testCache },
+      "test:runtime": {
         command: "vp test run --project unit --project react",
-        cache: {
-          // Vitest reads and rewrites these caches while running otherwise unchanged tests.
-          input: [{ auto: true }, "!**/node_modules/.vite/**", "!**/node_modules/.vitest-cache/**"],
-          output: [],
-          env: ["TEMPO_MOBILE_TEST_PLATFORM"],
-          untrackedEnv: ["GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY"],
-        },
+        cache: testCache,
+      },
+      "test:compiler": {
+        command: "vp test run --project compiler",
+        cache: testCache,
       },
     },
   },
@@ -146,17 +164,22 @@ export default defineConfig({
     hookTimeout: 60_000,
     testTimeout: 60_000,
     projects: [
+      // CI can reuse the source compilation results independently of runtime imports.
+      {
+        extends: true,
+        test: {
+          name: "compiler",
+          include: [compilerCheck],
+          setupFiles: unitSetup,
+        },
+      },
       {
         extends: true,
         test: {
           name: "unit",
           include: ["**/*.test.{ts,tsx,mjs}"],
-          exclude: ["**/node_modules/**", ...reactTests],
-          setupFiles: [
-            "../../packages/shared/src/testing/longTempDir.ts",
-            "../../packages/shared/src/testing/providerEnv.ts",
-            "../../packages/shared/src/testing/gitEnv.ts",
-          ],
+          exclude: ["**/node_modules/**", compilerCheck, ...reactTests],
+          setupFiles: unitSetup,
         },
       },
       {

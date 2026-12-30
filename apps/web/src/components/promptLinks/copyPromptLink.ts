@@ -1,13 +1,11 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { m } from "~/i18n/messages";
-import { promptLinkSourceControl } from "@drgloo/client-runtime/prompt-links";
-import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
+import { promptLinkRepositoryOf } from "@drgloo/client-runtime/prompt-links";
 import type { EnvironmentProject } from "@drgloo/client-runtime/state/shell";
 import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
 } from "@drgloo/shared/composerContextReferences";
-import { repositoryGroupingKeyOf } from "@drgloo/contracts/environment";
 import type { ModelSelection } from "@drgloo/contracts/modelSelection";
 import type { ServerProvider } from "@drgloo/contracts/server";
 import { trimMessageText } from "@drgloo/shared/model";
@@ -40,15 +38,6 @@ export function promptLinkFor(
   return localPromptLink({ prompt: trimmed, ...context });
 }
 
-export function promptLinkRepositoryOf(
-  project: Pick<EnvironmentProject, "repositoryIdentity"> | undefined,
-): PromptLinkRepository | null {
-  const identity = project?.repositoryIdentity;
-  if (identity == null) return null;
-  const key = sourceControlClients.canonicalRepositoryKey(repositoryGroupingKeyOf(identity));
-  return promptLinkSourceControl.repository(`https://${key}`);
-}
-
 export function composerPromptLink(input: {
   readonly target: ComposerThreadTarget;
   readonly project: EnvironmentProject | undefined;
@@ -71,7 +60,7 @@ export function composerPromptLink(input: {
       null)
     : null;
   return promptLinkFor(prompt, {
-    repository: promptLinkRepositoryOf(input.project),
+    repository: promptLinkRepositoryOf(input.project?.repositoryIdentity),
     provider,
     model: provider === null ? null : (selection?.model ?? null),
   });

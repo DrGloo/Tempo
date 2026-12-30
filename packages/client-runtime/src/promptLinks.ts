@@ -1,3 +1,4 @@
+import type { MFunctionType } from "gt-i18n/types";
 import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import { repositoryGroupingKeyOf, type RepositoryIdentity } from "@drgloo/contracts/environment";
 import type { ModelSelection } from "@drgloo/contracts/modelSelection";
@@ -21,10 +22,10 @@ import {
   type PromptLinkFormatOptions,
   parseNewThreadLink as parseNewThreadLinkWith,
 } from "@drgloo/shared/promptLinksCopy";
+import { isSshRemoteUrl } from "@drgloo/shared/sourceControl";
+import { parseUrl } from "@drgloo/shared/url";
 import { mFallback } from "gt-i18n";
 import { sourceControlClients } from "./sourceControlClients.ts";
-
-type MessageResolve = typeof mFallback;
 import {
   threadPullRequestKeyOf,
   threadPullRequestsOf,
@@ -100,9 +101,21 @@ function readRepository(value: string): PromptLinkRepository | null {
   return isRepositoryRoot(kind, host, path, webUrl) ? { host, path, url: webUrl } : null;
 }
 
+// Bitbucket Data Center clones from another path than its web page. An address above the page is a
+// page route that cut the repository's own path, as in `gitHostUrlOf`.
+function withCloneUrl(repository: PromptLinkRepository): PromptLinkRepository {
+  const cloneUrl = sourceControlClients.repositoryUrlFromPage(repository.url);
+  return cloneUrl === null || repository.url.startsWith(`${cloneUrl}/`)
+    ? repository
+    : { ...repository, url: cloneUrl };
+}
+
 /** Reads a link's repository and pull request URLs with every built-in source control host. */
-export const promptLinkSourceControl: PromptLinkSourceControl = {
-  repository: readRepository,
+const promptLinkSourceControl: PromptLinkSourceControl = {
+  repository: (value) => {
+    const repository = readRepository(value);
+    return repository && withCloneUrl(repository);
+  },
   pullRequest: (value) => {
     const parsed = sourceControlClients.parseChangeRequestUrl(value);
     if (parsed === null) return null;
@@ -115,26 +128,80 @@ export const promptLinkSourceControl: PromptLinkSourceControl = {
       number: link.number,
       webUrl: repository.url,
     });
-    return { repository, number: link.number, url: url ?? value };
+    return { repository: withCloneUrl(repository), number: link.number, url: url ?? value };
   },
 };
 
-export function parseNewThreadLink(
-  search: string,
-  resolve: MessageResolve = mFallback,
-  options?: PromptLinkFormatOptions,
-): PromptLinkResult<NewThreadLink> {
-  return parseNewThreadLinkWith(
-    search,
-    promptLinkSourceControl,
-    resolve as Parameters<typeof parseNewThreadLinkWith>[2],
-    options,
-  );
+const sshRemoteOf = (identity: RepositoryIdentity): boolean =>
+  isSshRemoteUrl((identity.origin ?? identity.locator).remoteUrl ?? "");
+
+/** The web server the checkout's own remote names, which only an HTTP(S) remote does. */
+function remoteAuthorityOf(identity: RepositoryIdentity): string | null {
+  const url = parseUrl((identity.origin ?? identity.locator).remoteUrl ?? "");
+  return url !== null && (url.protocol === "https:" || url.protocol === "http:")
+    ? url.host.toLowerCase()
+    : null;
 }
 
-// A link's `owner/name` is GitHub's. GitCafe syncs a repository two-way with GitHub under the
-// same path, so a checkout cloned from git.cafe counts as the linked repository.
-const PROMPT_LINK_REPOSITORY_HOSTS = ["github.com", "git.cafe", "staging.git.cafe"];
+/**
+ * The checkout's own repository on a server that serves its pages and HTTPS clones below a path
+ * (`/git/owner/name`). An SSH remote leaves that path out, and so does the repository key; only
+ * the web URL the server resolved for the primary remote says it. A fork cloned over SSH from the
+ * same server borrows the path in front of its upstream's repository, which is as deep as its own.
+ */
+function mountedRepositoryOf(identity: RepositoryIdentity) {
+  const web = identity.webUrl === undefined ? null : parseUrl(identity.webUrl);
+  if (web === null || (web.protocol !== "https:" && web.protocol !== "http:")) return null;
+  if (!sshRemoteOf(identity)) return null;
+  const [host, ...own] = repositoryGroupingKeyOf(identity).split("/");
+  const [primaryHost, ...primary] = identity.canonicalKey.split("/");
+  const webPath = web.pathname.split("/").filter(Boolean);
+  const mount = webPath.slice(0, -own.length);
+  const upstream = webPath.slice(mount.length);
+  if (
+    host === undefined ||
+    mount.length === 0 ||
+    host !== primaryHost ||
+    host !== web.hostname.toLowerCase() ||
+    canonicalRepositoryPath(upstream.join("/")) !==
+      canonicalRepositoryPath(primary.slice(-own.length).join("/"))
+  ) {
+    return null;
+  }
+  const path = [...mount, ...(identity.origin ? own : upstream)].join("/");
+  return { host, authority: web.host.toLowerCase(), path, url: `${web.origin}/${path}` };
+}
+
+/** The repository a link to work in this checkout names, or null when no link can name it. */
+export function promptLinkRepositoryOf(
+  identity: RepositoryIdentity | null | undefined,
+): PromptLinkRepository | null {
+  if (identity == null) return null;
+  const mounted = mountedRepositoryOf(identity);
+  if (mounted !== null) {
+    const repository = promptLinkSourceControl.repository(mounted.url);
+    if (repository?.path === mounted.path) return repository;
+  }
+  const key = sourceControlClients.canonicalRepositoryKey(repositoryGroupingKeyOf(identity));
+  return promptLinkSourceControl.repository(`https://${key}`);
+}
+
+export function parseNewThreadLink(
+  search: string,
+  resolve: MFunctionType = mFallback,
+  options?: PromptLinkFormatOptions,
+): PromptLinkResult<NewThreadLink> {
+  return parseNewThreadLinkWith(search, promptLinkSourceControl, resolve, options);
+}
+
+// GitCafe syncs a repository two-way with GitHub under the same path, so a checkout cloned from
+// git.cafe counts as the linked GitHub repository.
+const PROMPT_LINK_REPOSITORY_MIRRORS: Readonly<Record<string, ReadonlyArray<string>>> = {
+  "github.com": ["git.cafe", "staging.git.cafe"],
+};
+
+const repositoryKey = (key: string) =>
+  sourceControlClients.canonicalRepositoryKey(key.toLowerCase());
 
 /**
  * The repository's projects in the order given. Callers pass projects most recently active
@@ -146,26 +213,59 @@ export function findPromptLinkProjects<
     readonly archivedAt?: string | null | undefined;
   },
 >(projects: ReadonlyArray<P>, repository: PromptLinkRepository): P[] {
-  const path = repository.path.toLowerCase();
-  const keys = new Set(PROMPT_LINK_REPOSITORY_HOSTS.map((host) => `${host}/${path}`));
-  return projects.filter(
-    (project) =>
-      project.archivedAt == null &&
-      project.repositoryIdentity != null &&
-      keys.has(repositoryGroupingKeyOf(project.repositoryIdentity).toLowerCase()),
-  );
+  const hosts = [repository.host, ...(PROMPT_LINK_REPOSITORY_MIRRORS[repository.host] ?? [])];
+  const keys = new Set(hosts.map((host) => repositoryKey(`${host}/${repository.path}`)));
+  const linked = parseUrl(repository.url);
+  const authority = linked?.host.toLowerCase();
+  const exact = projects.filter(({ archivedAt, repositoryIdentity: identity }) => {
+    if (archivedAt != null || identity == null) return false;
+    if (keys.has(repositoryKey(repositoryGroupingKeyOf(identity)))) {
+      // Keys carry no port. A link that names one is to that server only, so a checkout whose
+      // remote names another is not it; a link without one may come from a key.
+      const remote = linked?.port ? remoteAuthorityOf(identity) : null;
+      return remote === null || remote === authority;
+    }
+    const mounted = mountedRepositoryOf(identity);
+    // A known web address names its port, and another port is another server.
+    return (
+      mounted !== null &&
+      mounted.authority === authority &&
+      keys.has(repositoryKey(`${mounted.host}/${mounted.path}`))
+    );
+  });
+  // Only a login on the checkout's machine tells a Forgejo server's path, so without one an SSH
+  // checkout stands for its repository below any path. Elsewhere a longer path is another
+  // repository, as in a GitLab subgroup.
+  if (
+    exact.length > 0 ||
+    sourceControlClients.recognizeRemote(repository.url)?.kind !== "forgejo"
+  ) {
+    return exact;
+  }
+  const linkedPath = `/${canonicalRepositoryPath(repository.path)}`;
+  return projects.filter(({ archivedAt, repositoryIdentity: identity }) => {
+    if (archivedAt != null || identity == null) return false;
+    if (!sshRemoteOf(identity)) return false;
+    const [host, ...path] = repositoryKey(repositoryGroupingKeyOf(identity)).split("/");
+    // The web URL is the primary remote's. On another host it says nothing of this server's path.
+    const pathKnown =
+      identity.webUrl !== undefined &&
+      (identity.origin === undefined || identity.canonicalKey.split("/")[0] === host);
+    return !pathKnown && host === repository.host && linkedPath.endsWith(`/${path.join("/")}`);
+  });
 }
 
 export function findPromptLinkPullRequestThread<
   T extends {
     readonly updatedAt: string;
+    readonly archivedAt?: string | null | undefined;
     readonly pullRequests?: ReadonlyArray<ThreadPullRequestLink> | undefined;
     readonly linkedPullRequest?: ThreadLinkedPullRequest | null | undefined;
     readonly lineage?: { readonly sideChat?: boolean | undefined } | undefined;
   },
 >(threads: ReadonlyArray<T>, pullRequest: PromptLinkPullRequest): T | undefined {
   const key = threadPullRequestKeyOf({
-    host: "github.com",
+    host: pullRequest.repository.host,
     repository: pullRequest.repository.path,
     number: pullRequest.number,
     url: pullRequest.url,
@@ -173,6 +273,8 @@ export function findPromptLinkPullRequestThread<
   let latest: T | undefined;
   for (const thread of threads) {
     if (latest !== undefined && thread.updatedAt <= latest.updatedAt) continue;
+    // Optimistic archive/delete updates stamp archivedAt before the server removes the row.
+    if (thread.archivedAt != null) continue;
     // Side chats inherit their parent's links but stay hidden.
     if (thread.lineage?.sideChat === true) continue;
     const linked = visibleThreadPullRequests(threadPullRequestsOf(thread)).some(
@@ -210,9 +312,9 @@ const PROVIDER_ALIASES: Record<string, string> = {
 };
 
 /**
- * `exact` is false when the instance exists but the model does not, so its default model
- * stands in. Null when no usable instance of that provider exists; the user's default
- * applies then.
+ * Ready instances are searched before warning ones for the requested model. `exact` is
+ * false when none offers it, so the first instance's default model stands in. Null when no
+ * usable instance of that provider exists; the user's default applies then.
  */
 export function resolvePromptLinkModelSelection(
   providers: ReadonlyArray<
@@ -231,20 +333,28 @@ export function resolvePromptLinkModelSelection(
       provider.enabled &&
       provider.availability !== "unavailable",
   );
-  const instance =
-    usable.find((provider) => provider.status === "ready") ??
-    usable.find((provider) => provider.status === "warning");
-  if (instance === undefined) return null;
-  const requested =
-    request.model === null
-      ? null
-      : resolveSelectableModel(instance.driver, request.model, instance.models);
-  const model =
-    requested ??
-    (instance.models.find((candidate) => candidate.isDefault) ?? instance.models[0])?.slug;
+  const candidates = [
+    ...usable.filter((provider) => provider.status === "ready"),
+    ...usable.filter((provider) => provider.status === "warning"),
+  ];
+  const fallback = candidates[0];
+  if (fallback === undefined) return null;
+  if (request.model !== null) {
+    for (const candidate of candidates) {
+      const requested = resolveSelectableModel(candidate.driver, request.model, candidate.models);
+      if (requested !== null) {
+        return {
+          selection: { instanceId: candidate.instanceId, model: requested },
+          exact: true,
+        };
+      }
+    }
+  }
+  const model = (fallback.models.find((candidate) => candidate.isDefault) ?? fallback.models[0])
+    ?.slug;
   if (model === undefined) return null;
   return {
-    selection: { instanceId: instance.instanceId, model },
-    exact: request.model === null || requested !== null,
+    selection: { instanceId: fallback.instanceId, model },
+    exact: request.model === null,
   };
 }

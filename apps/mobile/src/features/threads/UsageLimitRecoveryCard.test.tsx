@@ -1,11 +1,11 @@
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
 import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { MOBILE_THEME_IDS } from "@drgloo/shared/themePalettes";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
   USAGE_LIMIT_RETRY_DELAYS_MS,
 } from "@drgloo/shared/usageLimits";
-import * as Clipboard from "expo-clipboard";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -20,12 +20,16 @@ vi.mock("react-native", () => ({
       {children}
     </button>
   ),
-  View: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  View: ({ children, className }: { children: ReactNode; className?: string }) => (
+    <div className={className}>{children}</div>
+  ),
 }));
-vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn() }));
+vi.mock("../../lib/copyTextWithHaptic", () => ({ tryCopyTextWithHaptic: vi.fn() }));
 vi.mock("../../components/ProviderIcon", () => ({ ProviderIcon: () => null }));
 vi.mock("../../components/ui/AppText", () => ({
-  AppText: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  AppText: ({ children, className }: { children: ReactNode; className?: string }) => (
+    <span className={className}>{children}</span>
+  ),
 }));
 vi.mock("../../components/ui/Button", () => ({
   Button: ({ label, disabled, onPress }: ButtonProps) => (
@@ -37,6 +41,12 @@ vi.mock("../../components/ui/Button", () => ({
 vi.mock("../../state/threads", () => ({ threadEnvironment: { updateMetadata: {} } }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => vi.fn() }));
 
+import {
+  getMobileThemeVariables,
+  themeColorContrastRatio,
+  type MobileThemeVariables,
+} from "../../lib/mobileTheme";
+import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -56,7 +66,47 @@ function failedThread(
   } as unknown as EnvironmentThreadShell;
 }
 
+function themedColor(element: Element, prefix: "bg" | "text", variables: MobileThemeVariables) {
+  const color = [...element.classList]
+    .filter((name) => name.startsWith(`${prefix}-`))
+    .map((name) => variables[`--color-${name.slice(prefix.length + 1)}` as keyof typeof variables])
+    .find((value) => value !== undefined);
+  if (color === undefined) throw new Error(`No ${prefix} color in "${element.className}".`);
+  return color;
+}
+
 describe("UsageLimitRecoveryCard", () => {
+  it.each(MOBILE_THEME_IDS)("keeps its actions readable on the card in %s", (themeId) => {
+    using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
+    vi.useFakeTimers({ now: 0 });
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+    act(() =>
+      root.render(
+        <UsageLimitRecoveryCard
+          thread={failedThread(new Date(DAY_MS).toISOString())}
+          environmentId={"env-1" as EnvironmentId}
+        />,
+      ),
+    );
+    const labels = [...container.querySelectorAll("button > span")];
+    expect(labels.map((label) => label.textContent)).toEqual([
+      "Resume at reset",
+      "Snooze until reset",
+    ]);
+    for (const appearance of ["light", "dark"] as const) {
+      const variables = getMobileThemeVariables(themeId, appearance);
+      const card = themedColor(container.firstElementChild!, "bg", variables);
+      for (const label of labels) {
+        expect(
+          themeColorContrastRatio(themedColor(label, "text", variables), card),
+          `${appearance}: ${label.textContent}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   // Older servers report ChatGPT sharing limits as provider errors and may store a reset.
   it.each([
     [CHATGPT_USAGE_LIMIT_CODE, "usage_limit", null, ["Manage usage"]],
@@ -90,9 +140,7 @@ describe("UsageLimitRecoveryCard", () => {
   });
 
   it("drops a failed copy's error once a retry copies the request", async () => {
-    vi.mocked(Clipboard.setStringAsync)
-      .mockRejectedValueOnce(new Error("denied"))
-      .mockResolvedValueOnce(true);
+    vi.mocked(tryCopyTextWithHaptic).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     const container = document.createElement("div");
     const root = createRoot(container);
     using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
@@ -114,7 +162,7 @@ describe("UsageLimitRecoveryCard", () => {
 
   it("ignores a second copy while the first is still in flight", async () => {
     const first = Promise.withResolvers<boolean>();
-    vi.mocked(Clipboard.setStringAsync).mockReset().mockReturnValueOnce(first.promise);
+    vi.mocked(tryCopyTextWithHaptic).mockReset().mockReturnValueOnce(first.promise);
     const container = document.createElement("div");
     const root = createRoot(container);
     using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
@@ -129,7 +177,7 @@ describe("UsageLimitRecoveryCard", () => {
     const copy = () => container.querySelector("button")!.click();
     act(() => copy());
     act(() => copy());
-    expect(Clipboard.setStringAsync).toHaveBeenCalledTimes(1);
+    expect(tryCopyTextWithHaptic).toHaveBeenCalledTimes(1);
     await act(async () => first.resolve(true));
     expect(container.textContent).toContain("Request copied");
   });

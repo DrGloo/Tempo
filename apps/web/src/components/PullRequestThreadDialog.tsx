@@ -211,7 +211,6 @@ export function PullRequestThreadDialog({
           )
         : null;
   const errorMessage =
-    validationMessage ??
     (checkoutError?.target === checkoutTarget ? checkoutError.message : null) ??
     (!isResolving && resolvedPullRequest === null ? pullRequestResolution.error : null);
 
@@ -248,40 +247,47 @@ export function PullRequestThreadDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <label className="grid gap-1.5">
-            <span className="text-xs font-medium text-foreground capitalize">
-              {gt("{term, select, mr {merge request} cr {change request} other {pull request}}", {
-                term,
-                $context: "field label, capitalized by CSS",
-              })}
-            </span>
-            <Input
-              ref={referenceInputRef}
-              placeholder={gt(
-                "{term, select, mr {MR} cr {change request} other {PR}} URL, checkout command, or #42",
-                {
+          <div>
+            <label className="grid gap-1.5">
+              <span className="text-xs font-medium text-foreground capitalize">
+                {gt("{term, select, mr {merge request} cr {change request} other {pull request}}", {
                   term,
-                },
-              )}
-              value={reference}
-              onChange={(event) => {
-                setReferenceDirty(true);
-                setReference(event.target.value);
-              }}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter") {
-                  return;
-                }
-                if (event.nativeEvent.isComposing || event.keyCode === 229) {
-                  return;
-                }
-                event.preventDefault();
-                if (!isResolving && !preparePullRequestThreadAction.isPending) {
-                  void handleConfirm("worktree");
-                }
-              }}
-            />
-          </label>
+                  $context: "field label, capitalized by CSS",
+                })}
+              </span>
+              <Input
+                ref={referenceInputRef}
+                placeholder={gt(
+                  "{term, select, mr {MR} cr {change request} other {PR}} URL, checkout command, or #42",
+                  { term },
+                )}
+                value={reference}
+                onChange={(event) => {
+                  setReferenceDirty(true);
+                  setReference(event.target.value);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter") {
+                    return;
+                  }
+                  if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                    return;
+                  }
+                  event.preventDefault();
+                  if (!isResolving && !preparePullRequestThreadAction.isPending) {
+                    void handleConfirm("worktree");
+                  }
+                }}
+              />
+            </label>
+            <p
+              aria-live="polite"
+              aria-atomic="true"
+              className={validationMessage === null ? "sr-only" : "mt-4 text-destructive text-xs"}
+            >
+              {validationMessage}
+            </p>
+          </div>
 
           {resolvedPullRequest ? (
             <div className="rounded-xl border border-border/70 bg-muted/24 p-3">
@@ -324,7 +330,11 @@ export function PullRequestThreadDialog({
             </div>
           ) : null}
 
-          {errorMessage ? <p className="text-destructive text-xs">{errorMessage}</p> : null}
+          {validationMessage === null && errorMessage ? (
+            <p role="alert" className="text-destructive text-xs">
+              {errorMessage}
+            </p>
+          ) : null}
         </DialogPanel>
         <DialogFooter>
           <Button

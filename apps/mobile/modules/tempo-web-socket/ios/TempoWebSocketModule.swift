@@ -20,7 +20,6 @@ public final class TempoWebSocketModule: Module {
   private var connections: [Int: Connection] = [:]
   private var nextId = 1
   private let lock = NSLock()
-  private var session: URLSession?
   private let delegateQueue: OperationQueue = {
     let queue = OperationQueue()
     queue.maxConcurrentOperationCount = 1
@@ -98,7 +97,6 @@ public final class TempoWebSocketModule: Module {
       let tasks = self.withLock { self.connections.values.compactMap { $0.task } }
       tasks.forEach { $0.cancel() }
       TempoEarlySocket.shared.invalidateOnModuleDestroy()
-      self.session?.invalidateAndCancel()
     }
   }
 
@@ -109,8 +107,9 @@ public final class TempoWebSocketModule: Module {
       connections[connection.id] = connection
       return connection
     }
-    let session = self.session ?? makeSession()
-    self.session = session
+    // A session per socket, invalid as soon as its one task ends: a socket opened after a
+    // network change must not inherit connection state from the network before it.
+    let session = makeSession()
     let task: URLSessionWebSocketTask
     if headers.isEmpty {
       task = protocols.isEmpty
@@ -127,12 +126,12 @@ public final class TempoWebSocketModule: Module {
       }
       task = session.webSocketTask(with: request)
     }
+    session.finishTasksAndInvalidate()
     // The app splits frames at 48 KiB, but older servers and the outdated-host probe send whole
     // messages, so stay well above URLSession's 1 MiB default.
     task.maximumMessageSize = 128 * 1024 * 1024
     withLock { connection.task = task }
     task.resume()
-    receive(on: connection, task: task)
     return connection.id
   }
 
@@ -199,7 +198,7 @@ public final class TempoWebSocketModule: Module {
   }
 
   private func makeSession() -> URLSession {
-    let configuration = URLSessionConfiguration.default
+    let configuration = URLSessionConfiguration.ephemeral
     // Dev clients register URLProtocol classes that intercept the upgrade and drop the socket.
     configuration.protocolClasses = []
     return URLSession(configuration: configuration, delegate: SessionDelegate(module: self), delegateQueue: delegateQueue)
@@ -252,6 +251,9 @@ public final class TempoWebSocketModule: Module {
   fileprivate func didOpen(task: URLSessionWebSocketTask) {
     guard let connection = connection(for: task) else { return }
     didOpen(connection: connection)
+    // Not before the upgrade: a receive that fails while connecting would cancel the task, and
+    // JavaScript drops a message that reaches it ahead of "open".
+    receive(on: connection, task: task)
   }
 
   private func didOpen(connection: Connection) {

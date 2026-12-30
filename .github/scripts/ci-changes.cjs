@@ -64,6 +64,16 @@ const DESKTOP_LAUNCH = [
   /^scripts\/(smoke-desktop-app\.ts|fixtures\/desktop-launch\/)/,
 ];
 
+// Most packages define `test` as a cached Vite+ task instead of a package.json script.
+function hasTestTask(dir, manifest) {
+  if (manifest.scripts?.test) return true;
+  const configPath = path.join(root, dir, "vite.config.ts");
+  if (!fs.existsSync(configPath)) return false;
+  return /vite\.package\.config|\btasks:\s*\{[^]*?\btest:/.test(
+    fs.readFileSync(configPath, "utf8"),
+  );
+}
+
 const OWN_TEST_JOB = new Set(["@drgloo/tempo", "@drgloo/web", "@drgloo/monorepo"]);
 
 function readWorkspace() {
@@ -94,7 +104,7 @@ function readWorkspace() {
     packages.push({
       name: manifest.name,
       dir,
-      hasTest: Boolean(manifest.scripts?.test),
+      hasTest: hasTestTask(dir, manifest),
       deps: Object.keys(deps).filter(
         (dep) =>
           String(deps[dep]).startsWith("workspace:") &&

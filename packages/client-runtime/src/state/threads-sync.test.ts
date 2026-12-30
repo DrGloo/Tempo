@@ -63,7 +63,7 @@ import { EMPTY_THREAD_HISTORY_META } from "./threadHistoryMerge.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
 import * as EnvironmentThreads from "./environmentThreads.ts";
 import { makeEnvironmentThreadState, saveLatestThreadPage } from "./environmentThreads.ts";
-import { THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
+import { resolveThreadSyncPhase } from "./threadState.ts";
 import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
   type EnvironmentThreadState,
@@ -109,8 +109,9 @@ function testSession(
     subscribeServerConfig: (input = {}) => client.subscribeServerConfig(input),
     ready: Effect.void,
     probe: Effect.void,
-    awaitingReply: Effect.succeed(false),
+    socketOpened: Effect.void,
     inboundFrames: Effect.succeed(0),
+    awaitingReply: Effect.succeed(false),
     closed: Effect.never,
   };
 }
@@ -328,8 +329,8 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
         range,
       ),
     reconcilePendingWork: historyController.reconcilePendingWork(TARGET.environmentId, THREAD_ID),
-    saveLatestThreadPage: (unheld: () => boolean) =>
-      saveLatestThreadPage(THREAD_ID, unheld, { cache, snapshotLoader, historyGap: false }).pipe(
+    saveLatestThreadPage: (unread: () => boolean) =>
+      saveLatestThreadPage(THREAD_ID, unread, { cache, snapshotLoader, historyGap: false }).pipe(
         Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
       ),
     /** The service over this harness's connection, as the one registered environment. */
@@ -2081,7 +2082,7 @@ describe("EnvironmentThreads", () => {
       }),
   );
 
-  it.effect.each([false])("fills gaps with history start reached: %s", (reachesStart) =>
+  it.effect("fills gaps before reaching the start of history", () =>
     Effect.gen(function* () {
       const command = (id: string, ordinal: number) => ({
         id,
@@ -2133,7 +2134,7 @@ describe("EnvironmentThreads", () => {
                 : { items: [projected(late)], nextCursor: "before-late" }
               : {
                   items: [projected(target)],
-                  nextCursor: reachesStart ? null : "before-target",
+                  nextCursor: "before-target",
                   ...(through === null ? {} : { detached: true }),
                 };
           return Effect.succeed(
@@ -2176,8 +2177,8 @@ describe("EnvironmentThreads", () => {
         rows: [target.id, recent.id],
         history: {
           loading: false,
-          historyCursor: reachesStart ? null : "before-target",
-          hasMoreHistory: !reachesStart,
+          historyCursor: "before-target",
+          hasMoreHistory: true,
           gaps: [{ cursor: "top-cursor", seamItemId: recent.id, afterOrdinal: 1 }],
         },
       });
@@ -2215,8 +2216,8 @@ describe("EnvironmentThreads", () => {
       expect(filled.rows).toEqual([target.id, between.id, late.id, recent.id]);
       expect(filled.history.gaps).toBeUndefined();
       expect(filled.history).toMatchObject({
-        historyCursor: reachesStart ? null : "before-target",
-        hasMoreHistory: !reachesStart,
+        historyCursor: "before-target",
+        hasMoreHistory: true,
       });
       expect(requests).toEqual([
         { cursor: "top-cursor", through: target.id, detach: "1" },
@@ -2671,7 +2672,7 @@ describe("EnvironmentThreads", () => {
     }),
   );
 
-  it.effect("saves a finished thread's latest page only while nothing holds the thread", () =>
+  it.effect("saves a finished thread's latest page unless someone is reading the thread", () =>
     Effect.gen(function* () {
       const latestPage: ThreadSnapshotLoadResult = {
         _tag: "present",
@@ -2684,23 +2685,36 @@ describe("EnvironmentThreads", () => {
         },
         history: { historyCursor: "opaque-cursor", hasMoreHistory: true },
       };
-      const harness = yield* makeHarness({ socketSnapshots: true, httpSnapshot: latestPage });
+      const harness = yield* makeHarness({
+        cached: BASE_PROJECTION,
+        socketSnapshots: true,
+        httpSnapshot: latestPage,
+      });
       yield* awaitSubscriptionCount(harness, 1);
       const ref = { environmentId: TARGET.environmentId, threadId: THREAD_ID };
       const threads = yield* harness.threads;
 
-      // Reading the thread leaves a resume snapshot that the next open paints from.
-      yield* threads.changes(ref).pipe(
-        Stream.filter((value) => value.status === "live"),
-        Stream.runHead,
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const live = yield* Deferred.make<void>();
+          yield* threads.changes(ref).pipe(
+            Stream.filter((value) => value.status === "live"),
+            Stream.runForEach(() => Deferred.succeed(live, undefined)),
+            Effect.forkScoped,
+          );
+          yield* Deferred.await(live);
+          const loads = yield* Ref.get(harness.loaderCalls);
+          yield* threads.saveLatestPage(ref);
+          expect(yield* Ref.get(harness.loaderCalls)).toBe(loads);
+        }),
       );
-      const subscriptions = yield* SubscriptionRef.get(harness.subscriptionCount);
-      const loads = yield* Ref.get(harness.loaderCalls);
-      yield* threads.saveLatestPage(ref);
-      expect(yield* Ref.get(harness.loaderCalls)).toBe(loads);
 
-      yield* TestClock.adjust(THREAD_SNAPSHOT_IDLE_TTL_MS + 1);
+      // The turn finishes just after the reader leaves, inside the resume TTL. The next open
+      // paints it before the server answers.
+      const subscriptions = yield* SubscriptionRef.get(harness.subscriptionCount);
       yield* threads.saveLatestPage(ref);
+      const reopened = yield* threads.changes(ref).pipe(Stream.runHead);
+      expect(Option.getOrThrow(Option.getOrThrow(reopened).data).thread.title).toBe("Latest page");
       expect(yield* SubscriptionRef.get(harness.subscriptionCount)).toBe(subscriptions);
       expect(yield* Ref.get(harness.backgroundSaves)).toMatchObject([
         {
@@ -3026,6 +3040,73 @@ describe("EnvironmentThreads", () => {
       yield* harness.replaceSession;
       yield* awaitSubscriptions(4);
       expect(yield* Ref.get(harness.lastSubscribeAfterSequence)).toBe(CACHED_SNAPSHOT_SEQUENCE + 5);
+    }),
+  );
+
+  it.effect("a thread that fails before its first snapshot does not report loading", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ httpSnapshot: { _tag: "unavailable" } });
+      yield* Queue.offer(
+        harness.inputs,
+        new OrchestrationV2GetThreadProjectionError({
+          threadId: BASE_PROJECTION.thread.id,
+          message: "stream failed",
+        }),
+      );
+      const failed = yield* awaitThreadState(harness.observed, (value) =>
+        Option.isSome(value.error),
+      );
+
+      expect(Option.isNone(failed.data)).toBe(true);
+      expect(
+        resolveThreadSyncPhase({
+          detailExists: Option.isSome(failed.data),
+          shellExists: true,
+          status: failed.status,
+          hasError: Option.isSome(failed.error),
+        }),
+      ).toBe("failed");
+    }),
+  );
+
+  it.effect("a failed first load keeps its error through retries until the thread loads", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ httpSnapshot: { _tag: "unavailable" } });
+      yield* Queue.offer(
+        harness.inputs,
+        new OrchestrationV2GetThreadProjectionError({
+          threadId: BASE_PROJECTION.thread.id,
+          message: "stream failed",
+        }),
+      );
+      yield* awaitThreadState(harness.observed, (value) => Option.isSome(value.error));
+
+      yield* TestClock.adjust("250 millis");
+      yield* awaitSubscriptionCount(harness, 2);
+      expect(Option.isSome((yield* SubscriptionRef.get(harness.threadState)).error)).toBe(true);
+
+      yield* harness.replaceSession;
+      yield* awaitSubscriptionCount(harness, 3);
+      const reconnected = yield* SubscriptionRef.get(harness.threadState);
+      expect(reconnected.status).toBe("synchronizing");
+      expect(Option.isNone(reconnected.error)).toBe(true);
+
+      yield* Queue.offer(
+        harness.inputs,
+        new OrchestrationV2GetThreadProjectionError({
+          threadId: BASE_PROJECTION.thread.id,
+          message: "stream failed again",
+        }),
+      );
+      yield* awaitThreadState(harness.observed, (value) => Option.isSome(value.error));
+      yield* TestClock.adjust("250 millis");
+      yield* awaitSubscriptionCount(harness, 4);
+      yield* Queue.offer(harness.inputs, snapshot(BASE_PROJECTION));
+      const loaded = yield* awaitThreadState(harness.observed, (value) =>
+        Option.isSome(value.data),
+      );
+      expect(loaded.status).toBe("live");
+      expect(Option.isNone(loaded.error)).toBe(true);
     }),
   );
 

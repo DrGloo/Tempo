@@ -15,6 +15,7 @@ export function workspaceConnectionStatusPresentation(
   state: WorkspaceState,
   resolve: MessageResolver = m,
   syncingRows = false,
+  quietSync = false,
 ): WorkspaceConnectionStatusPresentation | null {
-  return sharedPresentation(state, resolve, syncingRows);
+  return sharedPresentation(state, resolve, syncingRows, quietSync);
 }

@@ -13,13 +13,12 @@ import {
 } from "@drgloo/client-runtime/state/project-grouping";
 import { selectProjectWithProvider } from "@drgloo/client-runtime/state/new-thread-project";
 import { msg } from "gt-react";
-type Msg = string;
 import { m } from "~/i18n/messages";
 
 import type { MessageResolver } from "./i18n/messages";
 import type { Project } from "./types";
 
-export const PROJECT_GROUPING_MODE_LABELS: Record<SidebarProjectGroupingMode, string | Msg> = {
+export const PROJECT_GROUPING_MODE_LABELS: Record<SidebarProjectGroupingMode, string> = {
   repository: msg("Group by repository", { $context: "sidebar project grouping mode" }),
   repository_path: msg("Group by repository path", { $context: "sidebar project grouping mode" }),
   separate: msg("Keep separate", { $context: "sidebar project grouping mode" }),

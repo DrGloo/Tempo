@@ -133,6 +133,14 @@ it("advertises instanceId as a required string wherever an agent picks a model",
   }
 });
 
+it("tells agents which attachment ids tempo_thread_launch accepts", () => {
+  expect(
+    advertisedOptions(ProjectToolkit.tools.tempo_thread_launch, ["attachments"]),
+  ).toMatchObject({
+    description: expect.stringContaining("tempo_attachment_prepare_upload"),
+  });
+});
+
 it("advertises null for tempo_queue beforeRunId, which moves a queued message to the end", () => {
   const schema = advertisedJsonSchema(ThreadToolkit.tools.tempo_queue) as {
     properties: Record<string, unknown>;

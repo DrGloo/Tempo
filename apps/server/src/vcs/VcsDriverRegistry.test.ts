@@ -119,24 +119,28 @@ describe("VcsDriverRegistry", () => {
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
-  it.effect("detects a repository created after a negative lookup", () =>
+  it.effect("reuses a negative lookup until a repository is created in an ancestor", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const repoDir = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-vcs-registry-" });
+      const cwd = path.join(repoDir, "nested", "work");
+      yield* fs.makeDirectory(cwd, { recursive: true });
       const calls: string[] = [];
 
       yield* Effect.gen(function* () {
         const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
-        assert.equal(yield* registry.detect({ cwd: repoDir }), null);
+        assert.equal(yield* registry.detect({ cwd }), null);
+        assert.equal(yield* registry.detect({ cwd }), null);
+        assert.equal(calls.filter((call) => call === DETECT_COMMAND).length, 1);
 
         yield* fs.makeDirectory(path.join(repoDir, ".git"));
 
         assert.equal(
-          (yield* registry.detect({ cwd: repoDir, requestedKind: "git" }))?.repository.rootPath,
+          (yield* registry.detect({ cwd, requestedKind: "git" }))?.repository.rootPath,
           repoDir,
         );
-        assert.equal((yield* registry.resolve({ cwd: repoDir })).repository.rootPath, repoDir);
+        assert.equal((yield* registry.resolve({ cwd })).repository.rootPath, repoDir);
         assert.equal(calls.filter((call) => call === DETECT_COMMAND).length, 2);
       }).pipe(Effect.provide(makeDiskBackedLayer(repoDir, calls)));
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),

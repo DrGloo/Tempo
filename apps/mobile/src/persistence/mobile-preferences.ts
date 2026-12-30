@@ -13,7 +13,11 @@ import { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
 import { IssueInvolvement, IssueListSort, IssueListState } from "@drgloo/contracts/issue";
 import type { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import { PullRequestMergeMethod } from "@drgloo/contracts/pullRequest";
-import { type SidebarProjectGroupingMode, ToolCallVisibility } from "@drgloo/contracts/settings";
+import {
+  type DiffColorScheme,
+  type SidebarProjectGroupingMode,
+  ToolCallVisibility,
+} from "@drgloo/contracts/settings";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -34,7 +38,14 @@ import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
 import type { FollowUpBehavior } from "../lib/followUpBehavior";
 import type { ReviewDefaultSection } from "../features/review/reviewModel";
 import { isMicrophoneKind, type MicrophoneEntry } from "../lib/microphonePriority";
-import { MOBILE_THEME_IDS, type MobileThemeId, type MobileThemeMode } from "../lib/mobileTheme";
+import type { ThemeDefinition } from "@drgloo/shared/themePalettes";
+import {
+  customMobileThemeId,
+  isMobileThemeId,
+  readSavedMobileThemes,
+  type MobileThemeId,
+  type MobileThemeMode,
+} from "../lib/mobileTheme";
 import {
   normalizeWallpaperAnimate,
   normalizeWallpaperDim,
@@ -219,6 +230,8 @@ export interface Preferences {
   readonly themeId?: MobileThemeId;
   readonly lightThemeId?: MobileThemeId;
   readonly darkThemeId?: MobileThemeId;
+  /** Themes added on this device; the theme ids name them as `custom:<id>`. */
+  readonly customThemes?: ReadonlyArray<ThemeDefinition>;
   readonly themeMode?: MobileThemeMode;
   readonly androidNavigationStyle?: AndroidNavigationStyle;
   readonly wallpaper?: WallpaperSource | null;
@@ -235,6 +248,9 @@ export interface Preferences {
   readonly scoutColor?: ScoutColor;
   readonly scoutExpression?: ScoutExpression;
   readonly chatPet?: ChatPetPreferences;
+  readonly diffIgnoreWhitespace?: boolean;
+  readonly diffFilesCollapsed?: boolean;
+  readonly diffColorScheme?: DiffColorScheme;
   readonly usageLimitsShowUsed?: boolean;
   readonly mathRenderingEnabled?: boolean;
   readonly connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
@@ -269,11 +285,13 @@ export interface Preferences {
   readonly threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
   /** When `threadRowLayout` was last set here or by an agent; only newer agent sets apply. */
   readonly threadRowLayoutSetAt?: string;
-  readonly sidebarThreadGroupTint?: boolean;
   readonly workingShelfEnabled?: boolean;
   readonly boringSidebarEnabled?: boolean;
+  readonly foldBackgroundUpdates?: boolean;
   /** Set once the Labs page's experimental-features notice is dismissed. */
   readonly labsWarningAccepted?: boolean;
+  /** Shows the hidden Labs section. Typing its phrase into settings search sets this. */
+  readonly hiddenSettingsUnlocked?: boolean;
   /** The kind of question the Workflows tab's Needs you list was last narrowed to. */
   readonly workflowQuestionKind?: string;
   readonly useLastProjectForNewThreads?: boolean;
@@ -364,6 +382,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     themeId?: MobileThemeId;
     lightThemeId?: MobileThemeId;
     darkThemeId?: MobileThemeId;
+    customThemes?: ReadonlyArray<ThemeDefinition>;
     themeMode?: MobileThemeMode;
     androidNavigationStyle?: AndroidNavigationStyle;
     wallpaper?: WallpaperSource | null;
@@ -380,6 +399,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     scoutColor?: ScoutColor;
     scoutExpression?: ScoutExpression;
     chatPet?: ChatPetPreferences;
+    diffIgnoreWhitespace?: boolean;
+    diffFilesCollapsed?: boolean;
+    diffColorScheme?: DiffColorScheme;
     usageLimitsShowUsed?: boolean;
     mathRenderingEnabled?: boolean;
     connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
@@ -404,10 +426,11 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadSwipes?: ThreadSwipePreferences;
     threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
     threadRowLayoutSetAt?: string;
-    sidebarThreadGroupTint?: boolean;
     workingShelfEnabled?: boolean;
     boringSidebarEnabled?: boolean;
+    foldBackgroundUpdates?: boolean;
     labsWarningAccepted?: boolean;
+    hiddenSettingsUnlocked?: boolean;
     workflowQuestionKind?: string;
     useLastProjectForNewThreads?: boolean;
     lastThreadProject?: typeof ThreadProject.Type;
@@ -466,24 +489,12 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.notificationsOnlyWhenNeeded === "boolean") {
     preferences.notificationsOnlyWhenNeeded = parsed.notificationsOnlyWhenNeeded;
   }
-  if (
-    typeof parsed.themeId === "string" &&
-    (MOBILE_THEME_IDS as readonly string[]).includes(parsed.themeId)
-  ) {
-    preferences.themeId = parsed.themeId as MobileThemeId;
+  if (parsed.customThemes !== undefined) {
+    preferences.customThemes = readSavedMobileThemes(parsed.customThemes);
   }
-  if (
-    typeof parsed.lightThemeId === "string" &&
-    (MOBILE_THEME_IDS as readonly string[]).includes(parsed.lightThemeId)
-  ) {
-    preferences.lightThemeId = parsed.lightThemeId as MobileThemeId;
-  }
-  if (
-    typeof parsed.darkThemeId === "string" &&
-    (MOBILE_THEME_IDS as readonly string[]).includes(parsed.darkThemeId)
-  ) {
-    preferences.darkThemeId = parsed.darkThemeId as MobileThemeId;
-  }
+  if (isMobileThemeId(parsed.themeId)) preferences.themeId = parsed.themeId;
+  if (isMobileThemeId(parsed.lightThemeId)) preferences.lightThemeId = parsed.lightThemeId;
+  if (isMobileThemeId(parsed.darkThemeId)) preferences.darkThemeId = parsed.darkThemeId;
   if (
     parsed.themeMode === "system" ||
     parsed.themeMode === "light" ||
@@ -523,6 +534,12 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (isScoutColor(parsed.scoutColor)) preferences.scoutColor = parsed.scoutColor;
   if (isScoutExpression(parsed.scoutExpression))
     preferences.scoutExpression = parsed.scoutExpression;
+  if (typeof parsed.diffIgnoreWhitespace === "boolean")
+    preferences.diffIgnoreWhitespace = parsed.diffIgnoreWhitespace;
+  if (typeof parsed.diffFilesCollapsed === "boolean")
+    preferences.diffFilesCollapsed = parsed.diffFilesCollapsed;
+  if (parsed.diffColorScheme === "red-green" || parsed.diffColorScheme === "blue-orange")
+    preferences.diffColorScheme = parsed.diffColorScheme;
   if (typeof parsed.usageLimitsShowUsed === "boolean")
     preferences.usageLimitsShowUsed = parsed.usageLimitsShowUsed;
   if (typeof parsed.mathRenderingEnabled === "boolean")
@@ -625,17 +642,20 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.threadRowLayoutSetAt === "string") {
     preferences.threadRowLayoutSetAt = parsed.threadRowLayoutSetAt;
   }
-  if (typeof parsed.sidebarThreadGroupTint === "boolean") {
-    preferences.sidebarThreadGroupTint = parsed.sidebarThreadGroupTint;
-  }
   if (typeof parsed.workingShelfEnabled === "boolean") {
     preferences.workingShelfEnabled = parsed.workingShelfEnabled;
   }
   if (typeof parsed.boringSidebarEnabled === "boolean") {
     preferences.boringSidebarEnabled = parsed.boringSidebarEnabled;
   }
+  if (typeof parsed.foldBackgroundUpdates === "boolean") {
+    preferences.foldBackgroundUpdates = parsed.foldBackgroundUpdates;
+  }
   if (typeof parsed.labsWarningAccepted === "boolean") {
     preferences.labsWarningAccepted = parsed.labsWarningAccepted;
+  }
+  if (typeof parsed.hiddenSettingsUnlocked === "boolean") {
+    preferences.hiddenSettingsUnlocked = parsed.hiddenSettingsUnlocked;
   }
   if (typeof parsed.workflowQuestionKind === "string") {
     preferences.workflowQuestionKind = parsed.workflowQuestionKind;
@@ -732,6 +752,18 @@ export function extractBootSnapshotPreferences(preferences: Preferences): BootSn
     ...(preferences.lightThemeId !== undefined ? { lightThemeId: preferences.lightThemeId } : {}),
     ...(preferences.darkThemeId !== undefined ? { darkThemeId: preferences.darkThemeId } : {}),
     ...(Object.keys(themeIds).length > 0 ? { themeIds } : {}),
+    ...(preferences.customThemes !== undefined
+      ? {
+          customThemes: preferences.customThemes.filter((theme) => {
+            const id = customMobileThemeId(theme);
+            return (
+              id === preferences.themeId ||
+              id === preferences.lightThemeId ||
+              id === preferences.darkThemeId
+            );
+          }),
+        }
+      : {}),
     ...(preferences.fontId !== undefined ? { fontId: preferences.fontId } : {}),
     ...(preferences.monoFontId !== undefined ? { monoFontId: preferences.monoFontId } : {}),
     ...(preferences.baseFontSize !== undefined ? { baseFontSize: preferences.baseFontSize } : {}),
@@ -767,6 +799,9 @@ export function readInitialPreferencesSync(): Preferences | null {
       : snapshotPrefs.themeIds?.dark !== undefined
         ? { darkThemeId: snapshotPrefs.themeIds.dark }
         : {}),
+    ...(snapshotPrefs.customThemes !== undefined
+      ? { customThemes: snapshotPrefs.customThemes }
+      : {}),
     ...(snapshotPrefs.fontId !== undefined ? { fontId: snapshotPrefs.fontId } : {}),
     ...(snapshotPrefs.monoFontId !== undefined ? { monoFontId: snapshotPrefs.monoFontId } : {}),
     ...(snapshotPrefs.baseFontSize !== undefined

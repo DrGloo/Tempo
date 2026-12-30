@@ -7,6 +7,7 @@ import {
   absoluteFilePathMatches,
   inlineCodeFileLinkRegexFor,
   isInlineCodeFileLink,
+  mayHaveProseFilePath,
   parseMarkdownFileLink,
 } from "@drgloo/shared/markdownLinks";
 import {
@@ -16,7 +17,8 @@ import {
   needsOwnAutolinkParse,
 } from "@drgloo/shared/markdownNativeAutolinks";
 import { isWindowsAbsolutePath, isWindowsDrivePath } from "@drgloo/shared/path";
-import { mathKind, mayContainMath, parseMarkdownWithMath } from "@drgloo/shared/markdownMath";
+import { mayContainMath } from "@drgloo/shared/markdownDisplayMath";
+import { mathKind, parseMarkdownWithMath } from "@drgloo/shared/markdownMath";
 import { DIRECTION_MARK, hasRightToLeftLetter, textDirection } from "@drgloo/shared/textDirection";
 
 const parser = unified().use(remarkParse).use(remarkGfm).use(remarkKeepWindowsProsePaths);
@@ -675,7 +677,7 @@ export function fileLinkChecks(markdown: string, fileLink: RegExp): FileLinkChec
   }
   // The host's drive path capability is in which inline code pattern the caller chose.
   const drivePaths = fileLink !== inlineCodeFileLinkRegexFor(false);
-  return { inlineCode, prose: absoluteFilePathMatches(markdown, drivePaths, true).length > 0 };
+  return { inlineCode, prose: mayHaveProseFilePath(markdown, drivePaths) };
 }
 
 /** Links file paths, and writes bare URLs as `<url>` for md4c (see markdownNativeAutolinks). */

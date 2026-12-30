@@ -66,9 +66,41 @@ agent like any other key:
 }
 ```
 
-With **Settings → Labs → MCP gateway** on, Tempo signs in to such servers itself, and every agent
-that gets your servers reaches them through Tempo, which keeps the sign-in out of the agent's
-config. With it off, only Claude and Codex use `oauth`; other agents connect without it.
+Tempo signs in to such servers itself through its MCP gateway, and every agent that gets your
+servers reaches them through Tempo, which keeps the sign-in out of the agent's config. If an agent
+was already signed in to a server you added here, sign in once more in Tempo. To leave sign-in to
+an agent, keep the server in that agent's own config instead.
+
+The gateway also starts your Tempo command servers on demand, for every agent that gets them. The
+first session starts the server and saves the tool list the agent receives. Later sessions in the same project,
+including other worktrees, see those tools immediately and start the server on first use.
+Changing the server or its environment can require a new list. Servers that return a list
+in multiple pages start with every session because the next page can depend on that process.
+
+After 15 minutes, or longer if the server requests it, the next session that uses the server
+refreshes the list in the background. If the tool list is empty, more than four hours old,
+or the server reported a change and never sent a new list, the next session starts the server
+to get a new list. Each session has its own process, so the server can ask for consent again
+when it starts. If a connected server exits, the next call starts a new process. If startup
+fails, open the command palette and select **Restart agent session**, or start a new thread.
+
+A server stops soon after the agent that used it disconnects, or after about ten minutes if Tempo
+can't tell, and starts again on the next call. Changing or switching off a server stops it in open sessions too.
+Codex picks up changes to servers in **Settings → Tools** on your next message in the same thread.
+If the thread has background work, Codex waits until the first new message after that work finishes.
+For other agents, select **Restart agent session** if the change hasn't taken effect.
+
+An OpenCode 2 server set by URL starts command servers itself, with every session, and Codex starts
+them itself when an administrator manages its settings.
+
+Servers an agent loads from its own config start as that agent starts them; add one to Tempo to
+start it on demand. Claude also handles startup for Tempo's servers if an administrator manages MCP servers,
+your settings allow or deny specific servers, your project sets `env` in Claude settings, or launch
+flags change which servers or settings Claude loads.
+
+If a server must start right away, such as to watch files or open a port, edit it in Settings → Tools
+and turn on **Start with every session**. A server only one project uses has its
+own choice; select the project first.
 
 Set `"enabled": false` on a server to switch it off without removing it. The names `tempo` and
 `tempo-direct` are taken by Tempo's own servers.

@@ -21,6 +21,7 @@ import {
 import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { normalizeNativeMarkdownUrl } from "../lib/markdownLinks";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type { VideoPlayer } from "expo-video";
 import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Platform, ToastAndroid } from "react-native";
@@ -34,6 +35,7 @@ import {
   downloadAttachmentForPreview,
   shareLocalAttachment,
 } from "../lib/attachmentDownload";
+import { copyVideoFrame } from "../lib/copyVideoFrame";
 import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";
 import { loadLocalAttachmentPreview } from "../lib/localAttachmentPreview";
 import { canSaveImageToLibrary, saveImageToLibrary } from "../lib/saveImageToLibrary";
@@ -80,7 +82,8 @@ export function useMediaActions(
   const controller = useRef<AbortController | null>(null);
   const [savedUntil, setSavedUntil] = useState<number | null>(null);
   const expired = useDeadlinePassed(savedUntil);
-  const [busy, setBusy] = useState<"share" | "save-image" | null>(null);
+  const [videoPlayer, setVideoPlayer] = useState<VideoPlayer | null>(null);
+  const [busy, setBusy] = useState<"share" | "save-image" | "copy-video-frame" | null>(null);
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- cancels page-owned work and stops updating busy state on unmount
   useEffect(() => () => controller.current?.abort(), []);
 
@@ -102,7 +105,11 @@ export function useMediaActions(
       .catch((error: unknown) => {
         if (!signal.aborted) {
           Dialog.alert(
-            kind === "share" ? m(msg("Could not share file")) : m(msg("Could not save image")),
+            kind === "copy-video-frame"
+              ? m(msg("Could not copy video frame"))
+              : kind === "share"
+                ? m(msg("Could not share file"))
+                : m(msg("Could not save image")),
             errorDisplayMessage(error, m) ?? m(msg("Try again.")),
           );
         }
@@ -232,6 +239,17 @@ export function useMediaActions(
                 },
               ]
             : []),
+          ...(videoPlayer
+            ? [
+                {
+                  id: "copy-video-frame" as const,
+                  title: gt("Copy video frame"),
+                  disabled: busy !== null || !canReadMedia,
+                  run: () =>
+                    run("copy-video-frame", (_, signal) => copyVideoFrame(videoPlayer, signal)),
+                },
+              ]
+            : []),
           ...(canSaveImageToLibrary(source.mimeType)
             ? [
                 {
@@ -259,6 +277,7 @@ export function useMediaActions(
     title: reference?.kind === "file" ? reference.path : reference?.url,
     actions,
     saved: savedUntil !== null && !expired,
+    setVideoPlayer,
     sharing: busy === "share",
     share,
   };

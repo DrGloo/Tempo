@@ -31,6 +31,7 @@ import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import {
   AUTO_REVIEW_MATERIAL_MAX_BYTES,
   planAutoReview,
@@ -202,6 +203,7 @@ const run = <A, E>(
       read: () => Effect.succeed({ providerSessionId: scope.thread!.providerSessionId } as never),
     }),
     NodeCrypto.layer,
+    SqlitePersistence.layerMemory,
     Layer.mock(ThreadManagementService.ThreadManagementService)({
       waitForThread: input.waitForThread ?? (() => Effect.never),
       hasReceipt: () => Effect.succeed(input.accepted === true),

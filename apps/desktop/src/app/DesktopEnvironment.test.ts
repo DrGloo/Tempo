@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopConfig from "./DesktopConfig.ts";
@@ -70,6 +71,29 @@ describe("DesktopEnvironment", () => {
 
       assert.equal(development.stateDir, "/Users/alice/.tempo/dev");
       assert.equal(production.stateDir, "/Users/alice/.tempo/userdata");
+    }),
+  );
+
+  it.effect("expands a home-relative TEMPO_HOME the way the server does", () =>
+    Effect.gen(function* () {
+      const nested = yield* makeEnvironment({}, { TEMPO_HOME: "~/tempo-data" });
+      const bare = yield* makeEnvironment({}, { TEMPO_HOME: "~" });
+
+      assert.equal(nested.stateDir, "/Users/alice/tempo-data/userdata");
+      assert.equal(bare.stateDir, "/Users/alice/userdata");
+      // The AppImage link handler starts the app with this one.
+      assert.deepEqual(nested.configuredTempoHome, Option.some("/Users/alice/tempo-data"));
+    }),
+  );
+
+  it.effect("ignores a relative XDG_CONFIG_HOME", () =>
+    Effect.gen(function* () {
+      const environment = yield* makeEnvironment(
+        { platform: "linux", homeDirectory: "/home/alice" },
+        { XDG_CONFIG_HOME: "config" },
+      );
+
+      assert.equal(environment.appDataDirectory, "/home/alice/.config");
     }),
   );
 });

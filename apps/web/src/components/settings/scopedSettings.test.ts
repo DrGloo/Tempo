@@ -1,3 +1,4 @@
+import { scopedSettingsAreMixed } from "@drgloo/client-runtime/scoped-settings";
 import { EnvironmentAuthorizationError } from "@drgloo/contracts/auth";
 import { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
 import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
@@ -33,7 +34,6 @@ import {
   planScopedSettingsClear,
   planScopedSettingsPatch,
   resolveScopedSettingsTargets,
-  scopedSettingsAreMixed,
   scopedSettingsSource,
   scopedSettingsTargetMember,
   selectScopedSettingsEnvironments,

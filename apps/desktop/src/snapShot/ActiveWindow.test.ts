@@ -320,6 +320,10 @@ function stubMacRuntime(
         },
       },
     },
+    // A nested app that reports PID -1 has no running application to compare with.
+    NSRunningApplication: {
+      runningApplicationWithProcessIdentifier: () => ({ isNil: () => true }),
+    },
     kCGWindowListOptionOnScreenOnly: ON_SCREEN_ONLY,
     kCGWindowListExcludeDesktopElements: 16,
     kCGNullWindowID: 0,

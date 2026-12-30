@@ -129,6 +129,25 @@ export const providerSignOutNote = (
       )
     : null;
 
+/**
+ * Why an account the provider borrows from another program can't be signed out. Tempo ignores
+ * inherited GitHub tokens and an instance's own token can't sign in here, so a login that isn't
+ * Copilot's to remove is the GitHub CLI's.
+ */
+export const providerSignOutBlocked = ({
+  driver,
+  auth,
+  setup,
+}: Pick<ServerProvider, "driver" | "auth" | "setup">): string | null =>
+  driver === "githubCopilot" &&
+  auth.status === "authenticated" &&
+  auth.canLogout === false &&
+  setup?.canAuthenticate !== false
+    ? msg(
+        "Copilot is using your GitHub CLI login, so you can't sign out here. Use Switch account to give Copilot its own login.",
+      )
+    : null;
+
 /** Asks before a provider keeps a login unencrypted, on a computer without a keychain. */
 export const plaintextStorageQuestion = (provider: string, environment: string): Msg | string =>
   msg(

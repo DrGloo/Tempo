@@ -1,5 +1,6 @@
 import { msg } from "gt-react-native";
 import { m } from "../../i18n/messages";
+import { scheduledTaskEffectiveIntervalMs } from "@drgloo/contracts/scheduledTask";
 
 import type { MessageResolver } from "../../i18n/messages";
 
@@ -28,7 +29,11 @@ const INTERVAL_UNITS = [
   ],
 ] as const;
 
-export function formatScheduledTaskInterval(everyMs: number, resolve: MessageResolver = m): string {
+export function formatScheduledTaskInterval(
+  storedMs: number,
+  resolve: MessageResolver = m,
+): string {
+  const everyMs = scheduledTaskEffectiveIntervalMs(storedMs);
   let remaining = everyMs;
   const parts: string[] = [];
   for (const [size, every, amount] of INTERVAL_UNITS) {

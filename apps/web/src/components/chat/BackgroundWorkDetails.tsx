@@ -321,6 +321,7 @@ function BackgroundWorkDetailsContent(
                 const waiting = item?.status === "waiting" || backgroundWorkHoldsCompletion([task]);
                 const status = (
                   <BackgroundWorkStatus
+                    environmentId={props.environmentId}
                     label={
                       waiting
                         ? gt("Waiting", { $context: "status of background work" })

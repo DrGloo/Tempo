@@ -1,4 +1,5 @@
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
+import { isPullRequestEditValueValid } from "@drgloo/client-runtime/pull-request-editing";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
@@ -88,7 +89,7 @@ export function PullRequestEditScreen({ route }: StaticScreenProps<PullRequestEd
                 { term },
               );
   const unchanged = draft === null || draft === original;
-  const invalid = params.field === "title" && value.trim().length === 0;
+  const invalid = !isPullRequestEditValueValid(params.field, value);
   const save = async () => {
     if (!allowed || unchanged || invalid || inFlight.current) return;
     inFlight.current = true;

@@ -6,6 +6,7 @@ import {
   type ThreadRowHeightSnapshot,
 } from "../features/threads/thread-row-height-cache";
 import type { MobileFontId, MobileMonoFontId } from "../lib/fontFamilies";
+import type { ThemeDefinition } from "@drgloo/shared/themePalettes";
 import type { MobileThemeId, MobileThemeMode } from "../lib/mobileTheme";
 import { resolveComposerDraftEnvironment } from "../state/new-task-draft-key";
 
@@ -67,6 +68,7 @@ export interface BootSnapshotPreferences {
   readonly themeId?: MobileThemeId;
   readonly lightThemeId?: MobileThemeId;
   readonly darkThemeId?: MobileThemeId;
+  readonly customThemes?: ReadonlyArray<ThemeDefinition>;
   readonly themeIds?: {
     readonly light?: MobileThemeId;
     readonly dark?: MobileThemeId;

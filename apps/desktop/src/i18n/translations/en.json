@@ -165,6 +165,7 @@
   "c7fb9448962e20a7": "Compare this fingerprint with the one printed in the server terminal. Only continue if they match and you trust the network.",
   "75ba3051b3b4bf9d": "The frontend server identity has changed",
   "cb8318f552ac7399": "Trust this frontend server?",
+  "7fba2829db0e6b71": "Open {appName}",
   "953979a4737f48fa": "No suggestions",
   "202e13f15a3dcd30": "Copy Link",
   "8af79268f2349f4c": "Copy Email Address",

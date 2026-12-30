@@ -2,6 +2,8 @@ import * as NodeChildProcess from "node:child_process";
 
 import type { SnapShotModifier } from "@drgloo/contracts/settings";
 
+import { SHORTCUT_HELPER_READY_TIMEOUT_MS } from "./snapShot.ts";
+
 export function startGlobalShiftShortcutProcess(
   workerPath: string,
   modifier: SnapShotModifier,
@@ -20,6 +22,7 @@ export function startGlobalShiftShortcutProcess(
     const stop = () => {
       if (stopped) return;
       stopped = true;
+      clearTimeout(readyTimeout);
       worker.kill();
       const forceKill = setTimeout(() => worker.kill("SIGKILL"), 1_000);
       forceKill.unref?.();
@@ -36,10 +39,15 @@ export function startGlobalShiftShortcutProcess(
       stop();
       reject(error);
     };
+    const readyTimeout = setTimeout(
+      () => fail(new Error("Snapshot shortcut helper did not become ready in time")),
+      SHORTCUT_HELPER_READY_TIMEOUT_MS,
+    );
 
     worker.on("message", (message) => {
       if (message === "ready" && !settled) {
         settled = true;
+        clearTimeout(readyTimeout);
         resolve(stop);
         return;
       }

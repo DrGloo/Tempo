@@ -1,21 +1,12 @@
+import { ENVIRONMENT_MACHINE_KIND_LABELS } from "@drgloo/client-runtime/environment-identity";
 import { MACHINE_SYMBOLS } from "@drgloo/client-runtime/machine-symbols";
 import type { EnvironmentMachineKind } from "@drgloo/contracts/environment";
-import { msg, useMessages } from "gt-react-native";
+import { useMessages } from "gt-react-native";
 
 import { SymbolView, type AppSymbolName } from "./ui/AppSymbol";
 
 export const ENVIRONMENT_MACHINE_SYMBOLS: typeof MACHINE_SYMBOLS &
   Record<EnvironmentMachineKind, AppSymbolName> = MACHINE_SYMBOLS;
-
-const ENVIRONMENT_MACHINE_KIND_LABELS: Record<EnvironmentMachineKind, string> = {
-  server: msg("Server", { $context: "machine type" }),
-  cloud: msg("Cloud VM"),
-  linux: msg("Linux/WSL"),
-  desktop: msg("Desktop", { $context: "machine type" }),
-  laptop: msg("Laptop"),
-  "mac-mini": msg("Mini PC"),
-  "mac-studio": msg("Workstation"),
-};
 
 export function EnvironmentMachineSymbol(props: {
   readonly kind: EnvironmentMachineKind;

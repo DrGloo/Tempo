@@ -6,10 +6,10 @@ import {
 } from "@drgloo/client-runtime/state/runtime";
 import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { useNavigation } from "@react-navigation/native";
-import * as Clipboard from "expo-clipboard";
 import { useMessages, useGT } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
+import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { projectEnvironment } from "../../state/projects";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
@@ -45,11 +45,14 @@ export function useStartTriage() {
         {
           text: gt("Copy command"),
           onPress: () =>
-            void Clipboard.setStringAsync(CLI_COMMAND).catch(() =>
-              Dialog.alert(
-                gt("Could not copy"),
-                gt("Type {command} instead.", { command: CLI_COMMAND }),
-              ),
+            void tryCopyTextWithHaptic(CLI_COMMAND, { target: "triage command" }).then(
+              (didCopy) => {
+                if (!didCopy)
+                  Dialog.alert(
+                    gt("Could not copy"),
+                    gt("Type {command} instead.", { command: CLI_COMMAND }),
+                  );
+              },
             ),
         },
         { text: gt("OK"), style: "cancel" },

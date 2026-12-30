@@ -13,6 +13,7 @@ import * as NativeWebSocket from "../native/nativeWebSocket";
 import * as Persistence from "../persistence/layer";
 import { disposeOnFoundationReplace, type FoundationHotModule } from "./foundation-fast-refresh";
 import { isProtectedDataAvailableNow, whenProtectedDataAvailable } from "./protectedData";
+import { withLiveConnections } from "./liveFetch";
 
 declare const module: { readonly hot?: FoundationHotModule } | undefined;
 
@@ -58,7 +59,7 @@ function createAndroidPlatformFetch(): typeof globalThis.fetch {
   }) satisfies typeof globalThis.fetch;
 }
 
-const layerHttpClient = layerRemoteHttpClient(createAndroidPlatformFetch());
+const layerHttpClient = layerRemoteHttpClient(withLiveConnections(createAndroidPlatformFetch()));
 
 // Check protected data synchronously first so foreground launches never yield behind bundle
 // evaluation via `Effect.promise`. Locked background launches fall back to awaiting unlock.

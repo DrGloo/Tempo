@@ -242,10 +242,7 @@ describe("trustSystemCertificates", () => {
     }
   });
 
-  it.effect.each([
-    { path: "Node TLS", fallback: false },
-    { path: "the HTTP/1.1 proxy dispatcher", fallback: true },
-  ])("trusts a system-only CA via $path", ({ fallback }) =>
+  it.effect("trusts a system-only CA", () =>
     Effect.gen(function* () {
       const previous = NodeTls.getCACertificates("default");
       yield* Effect.addFinalizer(() =>
@@ -263,11 +260,10 @@ describe("trustSystemCertificates", () => {
       trustSystemCertificates({
         getCACertificates: (type) =>
           type === "system" ? [TEST_CERT] : NodeTls.getCACertificates(type),
-        setDefaultCACertificates: fallback ? undefined : NodeTls.setDefaultCACertificates,
+        setDefaultCACertificates: NodeTls.setDefaultCACertificates,
       });
-      const version = yield* versionViaBuiltinFetch();
+      yield* versionViaBuiltinFetch();
       expect(Undici.getGlobalDispatcher()).toBeInstanceOf(Undici.EnvHttpProxyAgent);
-      if (fallback) expect(version).toBe("1.1");
     }).pipe(Effect.scoped),
   );
 });
@@ -298,48 +294,37 @@ describe("ignoreMacosTypeOfServiceEinval", () => {
 
 describe("trustSystemCertificates", () => {
   // OpenSSL reads the Linux system store from SSL_CERT_FILE; macOS and Windows use their own APIs.
-  // The second case is the path for runtimes without tls.setDefaultCACertificates (Node < 22.19).
-  // The fallback dispatcher must also keep fetch on HTTP/1.1, as bundled undici 6/7 does.
-  for (const [name, store, version] of [
-    ["replaces the default store", "NodeTls", /^(1\.1|2\.0)$/],
-    [
-      "falls back to a fetch dispatcher without setDefaultCACertificates",
-      "{ getCACertificates: NodeTls.getCACertificates }",
-      /^1\.1$/,
-    ],
-  ] as const) {
-    it.effect.runIf(HostProcess.Platform.defaultValue() === "linux")(
-      `lets built-in fetch trust a CA that only the system store has: ${name}`,
-      () =>
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          const directory = yield* fs.makeTempDirectoryScoped();
-          const systemStore = `${directory}/system.pem`;
-          yield* fs.writeFileString(systemStore, TEST_CERT);
-          const child = yield* runNode(
-            [
-              "--input-type=module",
-              "--eval",
-              `
+  it.effect.runIf(HostProcess.Platform.defaultValue() === "linux")(
+    "lets built-in fetch trust a CA that only the system store has",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const directory = yield* fs.makeTempDirectoryScoped();
+        const systemStore = `${directory}/system.pem`;
+        yield* fs.writeFileString(systemStore, TEST_CERT);
+        const child = yield* runNode(
+          [
+            "--input-type=module",
+            "--eval",
+            `
 import * as NodeTls from "node:tls";
 import { trustSystemCertificates } from ${JSON.stringify(new URL("./outboundHttp.ts", import.meta.url).href)};
 
 const fetchVersion = () => fetch(${JSON.stringify(origin)}).then((response) => response.text(), (error) => error.cause.code);
 console.log(await fetchVersion());
-trustSystemCertificates(${store});
+trustSystemCertificates(NodeTls);
 console.log(await fetchVersion());
 `,
-            ],
-            { SSL_CERT_FILE: systemStore, NODE_OPTIONS: undefined, NODE_USE_SYSTEM_CA: undefined },
-          );
-          expect(child.exitCode, child.stderr).toBe(0);
-          expect(child.stdout.trim().split("\n")).toEqual([
-            "DEPTH_ZERO_SELF_SIGNED_CERT",
-            expect.stringMatching(version),
-          ]);
-        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    );
-  }
+          ],
+          { SSL_CERT_FILE: systemStore, NODE_OPTIONS: undefined, NODE_USE_SYSTEM_CA: undefined },
+        );
+        expect(child.exitCode, child.stderr).toBe(0);
+        expect(child.stdout.trim().split("\n")).toEqual([
+          "DEPTH_ZERO_SELF_SIGNED_CERT",
+          expect.stringMatching(/^(1\.1|2\.0)$/),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 });
 
 describe("trustSystemCertificates OS roots", () => {

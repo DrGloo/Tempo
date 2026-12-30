@@ -14,7 +14,7 @@ test(
     await screen.getByText("Terminal work", { exact: false }).first().waitFor({ timeout: 120_000 });
 
     const openSettings = async (page: string) => {
-      await device.openLink(`tempo-dev://settings/${page}`, { app: "com.tempotools.tempo.dev" });
+      await device.openLink(`tempo-dev://settings/${page}`, { app: "com.drgloo.tempo.dev" });
       await device.alert("accept").catch(() => {});
     };
     await openSettings("language");
