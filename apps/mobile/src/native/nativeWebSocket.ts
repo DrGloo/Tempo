@@ -52,12 +52,10 @@ const ReactNativeWebSocket: new (
 export const supportsUpgradeHeaders = true;
 
 // Android uses React Native's own WebSocket, which ignores a close before the socket opens and still
-// opens it. Only this module can cancel one, so an app built without it sends no headers.
+// opens it. Only this module can cancel one.
 const native = requireOptionalNativeModule<{ cancelConnecting(socketId: number): void }>(
   "TempoWebSocket",
 );
-
-export const supportsHeaders = native !== null;
 
 function cancelIfConnecting(socket: WebSocket) {
   if (native !== null && socket.readyState === 0) {

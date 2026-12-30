@@ -6174,7 +6174,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           yield* Deferred.await(changed);
         }
       });
-      let settle = mcp.connected === undefined;
+      const loadsToolsLate = compareSemverVersions(connection.version, "2.2.6") < 0;
       // Idle Location eviction drops runtime MCP servers without clearing Tempo's cache.
       // Re-adding an unchanged config keeps its existing connection, or its failure.
       yield* addMcp(
@@ -6186,7 +6186,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           oauth: false,
         }),
       );
-      if (mcp.connected) return true;
+      if (mcp.connected && !loadsToolsLate) return true;
       // An add or connect cut short leaves the server pending for good on OpenCode 2.4.0.
       let status = yield* readStatus.pipe(
         Effect.timeoutOrElse({
@@ -6195,13 +6195,13 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         }),
       );
       if (status !== "connected") {
-        settle = true;
         // Succeeds even when the server fails again.
         yield* client.mcp.connect(target);
         status = yield* readStatus;
       }
-      // Before 2.2.6, OpenCode loads a new server's tools 100 ms after it connects, and a prompt sent sooner lacks them.
-      if (settle && compareSemverVersions(connection.version, "2.2.6") < 0) {
+      // Before 2.2.6, OpenCode loads a server's tools 100 ms after it connects, and a reconnect can
+      // finish inside the add, so every turn waits rather than have them join mid-turn.
+      if (loadsToolsLate) {
         yield* Effect.sleep(MCP_TOOL_RELOAD_SETTLE);
       }
       return status === "connected";

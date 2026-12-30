@@ -4717,6 +4717,11 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             ...promptSeq(),
             execOk(),
             addTempo,
+            reply("mcp.add", null),
+            ...listMcp(server, "connected"),
+            ...promptSeq(),
+            execOk(),
+            addTempo,
             reply("mcp.add", { status: 500, body: { message: "MCP unavailable" } }),
             ...req("session.instructions.entry.put", {
               sessionID: SESSION,
@@ -4729,11 +4734,11 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
           ],
           { onPrompt: (i) => prompts.push(i) },
         );
-        for (let i = 0; i < 2; i++) {
+        for (let i = 0; i < 3; i++) {
           const started = yield* thread.startTurn("hi").pipe(Effect.forkScoped);
-          if (i === 0) {
+          if (i < 2) {
             yield* TestClock.adjust("249 millis");
-            assert.lengthOf(prompts, 0);
+            assert.lengthOf(prompts, i);
             yield* TestClock.adjust("1 millis");
           }
           assert.equal((yield* (yield* Fiber.join(started)).awaitTerminal()).status, "completed");

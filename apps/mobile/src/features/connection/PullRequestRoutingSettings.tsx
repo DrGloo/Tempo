@@ -31,7 +31,7 @@ export function PullRequestRoutingSettings(props: { readonly title?: string }) {
     >
       {[...catalog.entries.values()].map((entry) => {
         const { environmentId } = entry.target;
-        const label = routingEnvironmentLabel(entry, catalog.entries.values());
+        const label = routingEnvironmentLabel(entry, catalog.entries.values(), m);
         const selected = pullRequestRoutingPermissionFor(entry, permissions);
         const disabled =
           !catalog.isReady || saving || pullRequestRoutingConnectionKey(entry) === null;

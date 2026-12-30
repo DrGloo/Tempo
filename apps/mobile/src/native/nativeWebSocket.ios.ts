@@ -572,8 +572,6 @@ export function earlyConnectionStatus(): EarlyConnectionStatus | undefined {
   return native?.earlyConnectionStatus?.();
 }
 
-export const supportsHeaders = typeof native?.connectWithHeaders === "function";
-
 // A dev client built before this module shipped still has SocketRocket.
 export const layer: Layer.Layer<Socket.WebSocketConstructor> =
   native === null ? Socket.layerWebSocketConstructorGlobal : layerFromModule(native);

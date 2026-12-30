@@ -49,17 +49,18 @@ export const pullRequestRoutingSummary = (
 };
 
 /**
- * An environment's name, with its address only where another one has the same name. One reached
- * through Tempo Connect has no address, so the end of its id tells it apart.
+ * An environment's name, with its address only where another one has the same name. A linked remote
+ * may have no saved address, so the end of its id tells it apart.
  */
 export function routingEnvironmentLabel(
   entry: ConnectionCatalogEntry,
   entries: Iterable<ConnectionCatalogEntry>,
+  resolve: MFunctionType = mFallback,
 ): string {
   const { environmentId, label } = entry.target;
   const shared = [...entries].some(
     ({ target }) => target.label === label && target.environmentId !== environmentId,
   );
   if (!shared) return label;
-  return `${label} · ${connectionCatalogDisplayUrl(entry) ?? `Tempo Connect ${environmentId.slice(-4)}`}`;
+  return `${label} · ${connectionCatalogDisplayUrl(entry) ?? `${resolve(msg("Linked remote"))} ${environmentId.slice(-4)}`}`;
 }

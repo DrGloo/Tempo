@@ -98,7 +98,8 @@ class ComposerPasteTest {
     val citation = "[Assistant quote](tempo-citation://v1/turn?text=hello)"
     val draft = "keep $citation words after"
     editor.setText(draft)
-    val chip = TempoContextChip(TempoContextChip.Content("hello"), 16f, Typeface.DEFAULT, 0, 320f, 1f)
+    val content = TempoContextChip.Content("hello")
+    val chip = TempoContextChip(content, 16f, Typeface.DEFAULT, 0, 320f, 1f)
     editor.text.setSpan(
       ComposerChipSpan(chip),
       draft.indexOf(citation),
