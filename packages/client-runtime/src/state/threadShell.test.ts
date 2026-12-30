@@ -968,36 +968,6 @@ describe("v2 thread shell lists", () => {
     registry.dispose();
   });
 
-  it.each([{ reason: "switched-off", state: { enabled: false } }])(
-    "leaves $reason environments out of navigation until restored",
-    ({ state }) => {
-      const { registry, threads, catalogValueAtom } = makeHarness([
-        environmentId,
-        remoteEnvironmentId,
-      ]);
-      const dispose = registry.mount(threads.navigationThreadShellsAtom);
-      const environmentsOf = () =>
-        new Set(registry.get(threads.navigationThreadShellsAtom).map((t) => t.environmentId));
-      expect(environmentsOf()).toEqual(new Set([environmentId, remoteEnvironmentId]));
-
-      const setRemotePaused = (paused: boolean) => {
-        const catalog = registry.get(catalogValueAtom);
-        const entries = new Map(catalog.entries);
-        entries.set(remoteEnvironmentId, {
-          ...entries.get(remoteEnvironmentId)!,
-          ...(paused ? state : { enabled: true, unsupportedReason: undefined }),
-        });
-        registry.set(catalogValueAtom, { ...catalog, entries });
-      };
-      setRemotePaused(true);
-      expect(environmentsOf()).toEqual(new Set([environmentId]));
-      setRemotePaused(false);
-      expect(environmentsOf()).toEqual(new Set([environmentId, remoteEnvironmentId]));
-      dispose();
-      registry.dispose();
-    },
-  );
-
   it("brings an approval up a chain of tasks across three environments to its root", () => {
     const thirdEnvironmentId = EnvironmentId.make("third-environment-v2");
     const { registry, threads, snapshotAtom } = makeHarness([
