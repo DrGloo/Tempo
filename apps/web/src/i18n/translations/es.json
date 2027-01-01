@@ -2436,7 +2436,6 @@
   "7e072f3b5535dc99": "Salir de pantalla completa",
   "aeac6844ac2cde59": "Texto sin formato",
   "d1d2b3130458bf2e": "Assembly",
-  "06ca993fa4236249": "Pregunta lo que quieras. @ archivos, $ skills, / comandos",
   "279a7589a1c78b0d": "Menú contextual",
   "54f1a9e3c9e146cd": "Editor",
   "c3b46a31a4d3999b": "Abrir en el editor",
@@ -11994,5 +11993,16 @@
   "faa3bb26abb39c93": "Falló la guía de revisión",
   "b7df38b7d8792d78": "Abrir guía",
   "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión",
-  "f0317add16046282": "Revisa el modelo de la guía de revisión en Ajustes → Control de versiones e issues."
+  "f0317add16046282": "Revisa el modelo de la guía de revisión en Ajustes → Control de versiones e issues.",
+  "ca93936a664ee487": "← → o desliza para cambiar · Esc para cerrar",
+  "f4ea7bcbd89ade02": "Todos los comandos",
+  "3985301e8c3932e7": "Imagen {number}",
+  "5ae02c83ba99f9db": "¿Archivar las conversaciones finalizadas ({count})?",
+  "d8dc227264bc93d4": "Archivar todo",
+  "1937beb466afb05f": "Agrupar por proyecto",
+  "b8fe4f5f2cc06f61": "Todas las habilidades",
+  "30b9de9bb5ce9839": "Todos los comandos coincidentes",
+  "c58de03dc8a8b8fe": "Pregunta lo que quieras, @ para archivos, / para comandos y habilidades",
+  "ad2e069840f4828e": "Todas las habilidades coincidentes",
+  "a54ff90785bc20e2": "No se pudieron archivar {count} conversaciones"
 }

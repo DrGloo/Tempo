@@ -168,7 +168,7 @@ If a restart interrupts `/compact` and [**Continue threads after restarts**](./u
 
 ## Commands and skills
 
-Type `/` for commands or `$` for skills from the selected environment and provider.
+Type `/` to browse commands and skills from the selected environment and provider. On web and desktop, frequently used skills appear first. Choose **All skills** or **All commands** for the full list, or keep typing to filter. Use `$` to search only skills.
 
 Type `:skill-name` to use the same skill picker as a text expander on web, desktop, or mobile. Choosing a local skill inserts its instructions into your draft, without the YAML metadata. Edit or remove the text before sending; the skill file stays available for reuse. Unreadable or truncated files leave your draft unchanged. Remote-only skills still use `$` invocation.
 

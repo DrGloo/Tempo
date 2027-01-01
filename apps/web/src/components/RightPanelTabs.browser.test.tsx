@@ -383,3 +383,33 @@ it("reorders the tab when the final move already reports the button released", a
   await pointer("pointerup", end, 0);
   expect(onMoveSurfaces).toHaveBeenCalledExactlyOnceWith([DIFF_SURFACE.id], BROWSER_SURFACE.id);
 });
+
+it("shrinks tabs before scrolling and releases the arrow space when the panel grows", async () => {
+  const surfaces = Array.from({ length: 5 }, (_, index) => ({
+    kind: "file" as const,
+    id: `file:${index}` as const,
+    revealLine: null,
+    revealRequestId: index,
+    relativePath: "long-file-name-" + index + ".tsx",
+  }));
+  await using screen = await render(
+    <div data-testid="panel-host" style={{ width: 520 }}>
+      {panel(surfaces[4]!, surfaces, { mode: "sheet" })}
+    </div>,
+  );
+  const host = screen.getByTestId("panel-host").element();
+  const arrows = screen.getByRole("group", { name: "Scroll panel tabs" });
+  const active = host.querySelector<HTMLElement>("[data-active-tab=true]")!;
+  expect(active.offsetWidth).toBeLessThan(144);
+  expect(active.offsetWidth).toBeGreaterThanOrEqual(96);
+  await expect.element(arrows).not.toBeInTheDocument();
+  host.style.width = "300px";
+  await expect.element(arrows).toBeVisible();
+  await vi.waitFor(() => {
+    expect(active.getBoundingClientRect().right).toBeLessThanOrEqual(
+      arrows.element().getBoundingClientRect().left,
+    );
+  });
+  host.style.width = "420px";
+  await expect.element(arrows).not.toBeInTheDocument();
+});

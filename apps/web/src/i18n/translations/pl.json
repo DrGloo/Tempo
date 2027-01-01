@@ -2436,7 +2436,6 @@
   "7e072f3b5535dc99": "Wyjdź z pełnego ekranu",
   "aeac6844ac2cde59": "Zwykły tekst",
   "d1d2b3130458bf2e": "Asembler",
-  "06ca993fa4236249": "Zapytaj o cokolwiek. @ pliki, $ umiejętności, / polecenia",
   "279a7589a1c78b0d": "Menu kontekstowe",
   "54f1a9e3c9e146cd": "Edytor",
   "c3b46a31a4d3999b": "Otwórz w edytorze",
@@ -11989,5 +11988,16 @@
   "faa3bb26abb39c93": "Przewodnik przeglądu nie powiódł się",
   "b7df38b7d8792d78": "Otwórz przewodnik",
   "9e91e9a77b664e4e": "Nie udało się rozpocząć przewodnika przeglądu",
-  "f0317add16046282": "Sprawdź model przewodnika po przeglądzie w Ustawienia → Kontrola wersji i zgłoszenia."
+  "f0317add16046282": "Sprawdź model przewodnika po przeglądzie w Ustawienia → Kontrola wersji i zgłoszenia.",
+  "ca93936a664ee487": "← → lub przesuń, aby zmienić · Esc zamyka",
+  "f4ea7bcbd89ade02": "Wszystkie polecenia",
+  "3985301e8c3932e7": "Obraz {number}",
+  "5ae02c83ba99f9db": "Zarchiwizować zakończone wątki ({count})?",
+  "d8dc227264bc93d4": "Archiwizuj wszystko",
+  "1937beb466afb05f": "Grupuj według projektu",
+  "b8fe4f5f2cc06f61": "Wszystkie umiejętności",
+  "30b9de9bb5ce9839": "Wszystkie pasujące polecenia",
+  "c58de03dc8a8b8fe": "Zapytaj o coś, @ pliki, / polecenia i umiejętności",
+  "ad2e069840f4828e": "Wszystkie pasujące umiejętności",
+  "a54ff90785bc20e2": "Nie udało się zarchiwizować wątków ({count})"
 }

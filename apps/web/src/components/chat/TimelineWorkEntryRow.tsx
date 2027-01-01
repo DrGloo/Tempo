@@ -22,6 +22,7 @@ import {
   resolveWorkEntryToolPresentation,
   toolGroupAction,
   workEntryViewedImageDimensions,
+  type ViewedImage,
   workEntryViewedImagePath,
 } from "@drgloo/client-runtime/work-log/presentation";
 import { tempoToolResultIndicatesFailure } from "@drgloo/client-runtime/tempoToolSummary";
@@ -78,7 +79,6 @@ import {
   TimelineRowCtx,
   TimelineRowActivityCtx,
   WorkGroupViewCtx,
-  type TimelineRow,
   type TimelineWorkEntry,
 } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, TimelineRowTimestamp } from "./TimelineRowParts";
@@ -366,16 +366,23 @@ export const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: WorkEn
   );
 });
 
-export function ViewedImagesTimelineRow({
-  row,
-}: {
-  row: Extract<TimelineRow, { kind: "viewed-images" }>;
-}) {
+const viewedThumbnailStyle = {
+  width: "2.25rem",
+  height: "1.375rem",
+  maxWidth: "none",
+  maxHeight: "none",
+  minHeight: 0,
+} as const;
+
+export function ViewedImageThumbnails({ images }: { images: ReadonlyArray<ViewedImage> }) {
   const { threadRef, workspaceRoot, onImageExpand } = use(TimelineRowCtx);
   if (!threadRef) return null;
   return (
-    <div className="flex flex-wrap items-start gap-2 px-0.5" data-image-gallery>
-      {row.images.map(({ path, pending, dimensions }) => {
+    <div
+      className="flex max-w-[min(40%,10rem)] shrink-0 gap-1 overflow-x-auto [scrollbar-width:none] *:shrink-0"
+      data-image-gallery
+    >
+      {images.map(({ path, pending, dimensions }) => {
         const image = resolveViewedImageAsset(path, {
           threadId: threadRef.threadId,
           workspaceRoot,
@@ -390,7 +397,8 @@ export function ViewedImagesTimelineRow({
             srcFragment={image.srcFragment}
             knownSize={dimensions}
             workspaceRoot={workspaceRoot}
-            maxHeightRem={10}
+            style={viewedThumbnailStyle}
+            className="rounded-sm object-cover object-top"
             onImageExpand={onImageExpand}
           />
         ) : null;

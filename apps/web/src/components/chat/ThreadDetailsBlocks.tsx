@@ -90,7 +90,11 @@ export function ThreadDetailsBlocks(props: {
       ),
     });
   };
-  const groupTitles = { workspace: gt("Workspace"), versionControl: gt("Version Control") };
+  const groupTitles = {
+    workspace: gt("Workspace"),
+    versionControl: gt("Version Control"),
+    usage: gt("Usage"),
+  };
   const sortableIds = sameIdsAsBefore(
     shown.map((block) => block.id).filter((id) => !hiddenWhileDragging.has(id)),
   );
@@ -191,10 +195,17 @@ export function ThreadDetailsBlocks(props: {
                   <ThreadDetailsSection
                     headingId={`thread-details-${run[0]!.id}-group-heading`}
                     title={groupTitles[group]}
-                    showHeading={false}
+                    showHeading={group === "usage"}
                     separated={false}
                   >
-                    <div className="flex flex-col">{rows}</div>
+                    <div
+                      className={cn(
+                        "flex flex-col",
+                        group === "usage" && "rounded-lg bg-foreground/[0.035] py-1",
+                      )}
+                    >
+                      {rows}
+                    </div>
                   </ThreadDetailsSection>
                 )}
               </div>

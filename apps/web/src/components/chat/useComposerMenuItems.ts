@@ -57,6 +57,15 @@ import {
   slashCommandItemsForPromptPosition,
 } from "./composerSlashCommandSearch";
 import { threadOpens } from "~/state/threadOpens";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
+import {
+  EMPTY_SLASH_SKILL_USAGE,
+  organizeSlashMenuItems,
+  SLASH_SKILL_USAGE_STORAGE_KEY,
+  SlashSkillUsageSchema,
+  type SlashMenuGroup,
+  type SlashMenuSection,
+} from "./composerSlashMenu.logic";
 
 const COMPOSER_PULL_REQUEST_LIST_LIMIT = 99;
 const COMPOSER_PULL_REQUEST_RESULT_LIMIT = 12;
@@ -87,6 +96,7 @@ export function useComposerMenuItems({
   secretAvailable,
   compactSlashCommandAvailable,
   slashCommandAtPromptStart,
+  slashSection,
   selectedProvider,
   selectedProviderSkills,
   selectedProviderSlashCommands,
@@ -110,6 +120,7 @@ export function useComposerMenuItems({
   readonly secretAvailable: boolean;
   readonly compactSlashCommandAvailable: boolean;
   readonly slashCommandAtPromptStart: boolean;
+  readonly slashSection: SlashMenuSection | null;
   readonly selectedProvider: ProviderDriverKind;
   readonly selectedProviderSkills: ServerProvider["skills"];
   readonly selectedProviderSlashCommands: ServerProvider["slashCommands"];
@@ -125,6 +136,11 @@ export function useComposerMenuItems({
   const messages = useMessages();
   // Thread mentions rank by recency as of when the composer mounted.
   const [now] = useState(() => Date.now());
+  const [skillUsage] = useLocalStorage(
+    SLASH_SKILL_USAGE_STORAGE_KEY,
+    EMPTY_SLASH_SKILL_USAGE,
+    SlashSkillUsageSchema,
+  );
   const composerTriggerKind = composerTrigger?.kind ?? null;
   const pathTriggerQuery =
     composerTrigger?.kind === "path" ? composerSearchQuery(composerTrigger) : "";
@@ -225,6 +241,112 @@ export function useComposerMenuItems({
     machine: environmentMachines.get(identity.environmentId) ?? ("server" as const),
   }));
 
+  const slashGroups = ((): SlashMenuGroup[] => {
+    if (composerTrigger?.kind !== "slash-command") return [];
+    const builtInSlashCommandItems = [
+      {
+        id: "slash:model",
+        type: "slash-command",
+        command: "model",
+        label: "/model",
+        description: messages(MODEL_COMMAND_DESCRIPTION),
+      },
+      ...(secretAvailable
+        ? ([
+            {
+              id: "slash:secret",
+              type: "slash-command",
+              command: "secret",
+              label: "/secret",
+              description: messages(SECRET_COMMAND_DESCRIPTION),
+            },
+          ] as const)
+        : []),
+      ...(sideChatAvailable
+        ? ([
+            {
+              id: "slash:side",
+              type: "slash-command",
+              command: "side",
+              label: "/side",
+              description: sideChatDisabledReason ?? messages(SIDE_COMMAND_DESCRIPTION),
+            },
+            {
+              id: "slash:btw",
+              type: "slash-command",
+              command: "btw",
+              label: "/btw",
+              description: sideChatDisabledReason ?? messages(BTW_COMMAND_DESCRIPTION),
+            },
+          ] as const)
+        : []),
+      ...(forkAvailable
+        ? ([
+            {
+              id: "slash:fork",
+              type: "slash-command",
+              command: "fork",
+              label: "/fork",
+              description: messages(FORK_COMMAND_DESCRIPTION),
+            },
+          ] as const)
+        : []),
+      ...(freshSessionAvailable
+        ? ([
+            {
+              id: "slash:clear",
+              type: "slash-command",
+              command: "clear",
+              label: "/clear",
+              description: messages(CLEAR_COMMAND_DESCRIPTION),
+            },
+          ] as const)
+        : []),
+    ] satisfies ReadonlyArray<Extract<ComposerCommandItem, { type: "slash-command" }>>;
+    const slashMenuSkills = getProviderSkillsForSlashMenu(
+      selectedProviderSkills,
+      showSkillsInSlashMenu,
+    );
+    const providerSlashCommandItems = getProviderSlashCommandsForSlashMenu(
+      selectedProviderSlashCommands,
+      selectedProviderSkills,
+      selectedProvider,
+      showSkillsInSlashMenu,
+    ).map((command) => ({
+      id: `provider-slash-command:${selectedProvider}:${command.name}`,
+      type: "provider-slash-command" as const,
+      provider: selectedProvider,
+      command,
+      label: `/${command.name}`,
+      description: command.description ?? command.input?.hint ?? gt("Run provider command"),
+    }));
+    const query = composerTrigger.query.trim().toLowerCase();
+    const skillItems = slashMenuSkills.map((skill) => ({
+      id: `skill:${selectedProvider}:${skill.name}`,
+      type: "skill" as const,
+      provider: selectedProvider,
+      skill,
+      label: `/skill:${skill.name}`,
+      description:
+        skill.shortDescription ??
+        skill.description ??
+        (skill.scope ? gt("{scope} skill", { scope: skill.scope }) : ""),
+    }));
+    // Tempo's `/clear` replaces the provider's, which would clear a session Tempo still treats as live.
+    const visibleProviderSlashCommandItems = providerSlashCommandItems.filter(
+      (item) =>
+        (item.command.name !== "compact" || compactSlashCommandAvailable) &&
+        item.command.name !== "fork" &&
+        (item.command.name !== "clear" || !freshSessionAvailable),
+    );
+    const slashCommandItems = slashCommandItemsForPromptPosition(
+      [...builtInSlashCommandItems, ...visibleProviderSlashCommandItems, ...skillItems],
+      slashCommandAtPromptStart,
+    );
+    const found = dedupeSlashMenuItems(searchSlashCommandItems(slashCommandItems, query));
+    return organizeSlashMenuItems(messages, found, skillUsage, slashSection, now, query);
+  })();
+
   const results = ((): ComposerCommandItem[] => {
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
@@ -281,107 +403,7 @@ export function useComposerMenuItems({
       ];
     }
     if (composerTrigger.kind === "slash-command") {
-      const builtInSlashCommandItems = [
-        {
-          id: "slash:model",
-          type: "slash-command",
-          command: "model",
-          label: "/model",
-          description: messages(MODEL_COMMAND_DESCRIPTION),
-        },
-        ...(secretAvailable
-          ? ([
-              {
-                id: "slash:secret",
-                type: "slash-command",
-                command: "secret",
-                label: "/secret",
-                description: messages(SECRET_COMMAND_DESCRIPTION),
-              },
-            ] as const)
-          : []),
-        ...(sideChatAvailable
-          ? ([
-              {
-                id: "slash:side",
-                type: "slash-command",
-                command: "side",
-                label: "/side",
-                description: sideChatDisabledReason ?? messages(SIDE_COMMAND_DESCRIPTION),
-              },
-              {
-                id: "slash:btw",
-                type: "slash-command",
-                command: "btw",
-                label: "/btw",
-                description: sideChatDisabledReason ?? messages(BTW_COMMAND_DESCRIPTION),
-              },
-            ] as const)
-          : []),
-        ...(forkAvailable
-          ? ([
-              {
-                id: "slash:fork",
-                type: "slash-command",
-                command: "fork",
-                label: "/fork",
-                description: messages(FORK_COMMAND_DESCRIPTION),
-              },
-            ] as const)
-          : []),
-        ...(freshSessionAvailable
-          ? ([
-              {
-                id: "slash:clear",
-                type: "slash-command",
-                command: "clear",
-                label: "/clear",
-                description: messages(CLEAR_COMMAND_DESCRIPTION),
-              },
-            ] as const)
-          : []),
-      ] satisfies ReadonlyArray<Extract<ComposerCommandItem, { type: "slash-command" }>>;
-      const slashMenuSkills = getProviderSkillsForSlashMenu(
-        selectedProviderSkills,
-        showSkillsInSlashMenu,
-      );
-      const providerSlashCommandItems = getProviderSlashCommandsForSlashMenu(
-        selectedProviderSlashCommands,
-        selectedProviderSkills,
-        selectedProvider,
-        showSkillsInSlashMenu,
-      ).map((command) => ({
-        id: `provider-slash-command:${selectedProvider}:${command.name}`,
-        type: "provider-slash-command" as const,
-        provider: selectedProvider,
-        command,
-        label: `/${command.name}`,
-        description: command.description ?? command.input?.hint ?? gt("Run provider command"),
-      }));
-      const query = composerTrigger.query.trim().toLowerCase();
-      const skillItems = slashMenuSkills.map((skill) => ({
-        id: `skill:${selectedProvider}:${skill.name}`,
-        type: "skill" as const,
-        provider: selectedProvider,
-        skill,
-        label: `/skill:${skill.name}`,
-        description:
-          skill.shortDescription ??
-          skill.description ??
-          (skill.scope ? gt("{scope} skill", { scope: skill.scope }) : ""),
-      }));
-      // Tempo's `/clear` replaces the provider's, which would clear a session Tempo still treats as live.
-      const visibleProviderSlashCommandItems = providerSlashCommandItems.filter(
-        (item) =>
-          (item.command.name !== "compact" || compactSlashCommandAvailable) &&
-          item.command.name !== "fork" &&
-          (item.command.name !== "clear" || !freshSessionAvailable),
-      );
-      const slashCommandItems = slashCommandItemsForPromptPosition(
-        [...builtInSlashCommandItems, ...visibleProviderSlashCommandItems, ...skillItems],
-        slashCommandAtPromptStart,
-      );
-      return dedupeSlashMenuItems(searchSlashCommandItems(slashCommandItems, query));
+      return slashGroups.flatMap((group) => group.items);
     }
     if (composerTrigger.kind === "skill") {
       return searchProviderSkills(selectedProviderSkills, composerTrigger.query).map((skill) => ({
@@ -506,5 +528,5 @@ export function useComposerMenuItems({
       : gt("No matching command.");
   })();
 
-  return { items, settledTrigger, isLoading, emptyState };
+  return { items, settledTrigger, slashGroups, isLoading, emptyState };
 }

@@ -106,11 +106,11 @@ export const THREAD_DETAILS_BLOCKS = [
   { id: "automations", group: null, label: msg("Automations") },
   { id: "relationships", group: null, label: msg("Lineage and side chats") },
   { id: "tasks", group: null, label: msg("Agent tasks") },
-  { id: "usage", group: null, label: msg("Usage limits") },
-  { id: "context", group: null, label: msg("Context window") },
+  { id: "usage", group: "usage", label: msg("Usage limits") },
+  { id: "context", group: "usage", label: msg("Context window") },
   {
     id: "machineLoad",
-    group: null,
+    group: "usage",
     label: msg("Machine load", { $context: "thread details item: CPU, memory and disk use" }),
   },
 ] as const;

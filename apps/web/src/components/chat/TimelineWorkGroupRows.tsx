@@ -71,6 +71,7 @@ import {
 } from "./TimelineWorkEntryRow.logic";
 import { formatWorkingTimerNow } from "./TimelineWorkGroupRows.logic";
 import { useMcpServerIcon } from "./McpServerIconsContext";
+import { TimelineActivityLabel } from "./TimelineActivityLabel";
 export const WorkGroupSection = memo(function WorkGroupSection({
   anchorKey,
   groupedEntries,
@@ -508,12 +509,12 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
   if (isPreparingWorktree || isCompacting) return <WorkLogRow label="" />;
   // A failed group keeps this disclosure while an approval waits, but nothing is thinking then.
   const live = ctx.pendingApprovals.size === 0;
-  const label =
+  const statusText =
     (providerStartingLabel === null ? null : m(providerStartingLabel)) ??
     row.label ??
-    liveAnswerPreview ??
-    gt("Thinking");
-  const activity = (
+    liveAnswerPreview;
+  const label = statusText ?? gt("Thinking");
+  const activityLabel = (
     <LiveActivityRow
       label={label}
       dir={textDirection(label)}
@@ -530,6 +531,17 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
       active={live}
       shimmer={live}
     />
+  );
+  const activity = (
+    <TimelineActivityLabel
+      threadKey={ctx.routeThreadKey}
+      groupId={row.groupId ?? "none"}
+      activityId={statusText ?? "reasoning"}
+      thinking
+      turnStartedAt={row.createdAt}
+    >
+      {activityLabel}
+    </TimelineActivityLabel>
   );
   const { groupId } = row;
   if (groupId === undefined) return activity;
@@ -555,7 +567,6 @@ function LiveActivityRow({
   shimmer = false,
 }: {
   label: ReactNode;
-  /** The direction of a label the agent wrote. */
   dir?: TextDirection | undefined;
   iconName?: WorkEntryIconName;
   /** Replaces the named icon. */
@@ -703,7 +714,6 @@ export function LiveWorkEntryTimelineRow({
     !thoughtIsStatus && row.entry.itemType === "reasoning"
       ? sliceThoughtPreviewSource(row.entry.detail ?? label)
       : null;
-
   return (
     <button
       type="button"
@@ -722,63 +732,72 @@ export function LiveWorkEntryTimelineRow({
       onClick={() => ctx.onToggleWorkGroup(row.groupId, row.id)}
     >
       {thoughtLine ? (
-        <WorkLogRow
-          icon={
-            <span className="flex size-4 items-center justify-center text-icon-muted">
-              <ToolActivityIconView
-                icon={undefined}
-                fallbackName="brain"
-                className="block size-4 shrink-0 stroke-2"
-                muted
-              />
-            </span>
-          }
+        <div key={row.thought?.id} className="w-full min-w-0">
+          <WorkLogRow
+            icon={
+              <span className="flex size-4 items-center justify-center text-icon-muted">
+                <ToolActivityIconView
+                  icon={undefined}
+                  fallbackName="brain"
+                  className="block size-4 stroke-2"
+                  muted
+                />
+              </span>
+            }
+            label={
+              <span className="line-clamp-4 w-fit text-start" dir={textDirection(thoughtLine)}>
+                <ChatMarkdown
+                  inline
+                  text={escapeAsterisksOutsideMath(thoughtLine)}
+                  cwd={ctx.markdownCwd}
+                  parseRawHtml={false}
+                  extensions={thoughtPreviewMarkdown(gt("Thought"), "text")}
+                />
+              </span>
+            }
+            wrapLabel
+          />
+        </div>
+      ) : null}
+      <TimelineActivityLabel
+        threadKey={ctx.routeThreadKey}
+        groupId={row.groupId}
+        activityId={row.entry.itemType === "reasoning" ? "reasoning" : row.entry.id}
+        thinking={row.entry.itemType === "reasoning"}
+      >
+        <LiveActivityRow
           label={
-            <span className="line-clamp-4 w-fit text-start" dir={textDirection(thoughtLine)}>
+            thoughtIsStatus ? (
+              row.active ? (
+                gt("Thinking")
+              ) : (
+                gt("Thought")
+              )
+            ) : thoughtPreview !== null ? (
               <ChatMarkdown
                 inline
-                text={escapeAsterisksOutsideMath(thoughtLine)}
+                text={thoughtPreview}
                 cwd={ctx.markdownCwd}
                 parseRawHtml={false}
-                extensions={thoughtPreviewMarkdown(gt("Thought"), "text")}
+                extensions={
+                  row.active
+                    ? thoughtPreviewMarkdown(gt("Thinking"))
+                    : thoughtPreviewMarkdown(gt("Thought"))
+                }
               />
-            </span>
-          }
-          wrapLabel
-        />
-      ) : null}
-      <LiveActivityRow
-        label={
-          thoughtIsStatus ? (
-            row.active ? (
-              gt("Thinking")
+            ) : threadLabel ? (
+              <ThreadReadLabel label={threadLabel} linked={false} />
             ) : (
-              gt("Thought")
+              label
             )
-          ) : thoughtPreview !== null ? (
-            <ChatMarkdown
-              inline
-              text={thoughtPreview}
-              cwd={ctx.markdownCwd}
-              parseRawHtml={false}
-              extensions={
-                row.active
-                  ? thoughtPreviewMarkdown(gt("Thinking"))
-                  : thoughtPreviewMarkdown(gt("Thought"))
-              }
-            />
-          ) : threadLabel ? (
-            <ThreadReadLabel label={threadLabel} linked={false} />
-          ) : (
-            label
-          )
-        }
-        dir={thoughtPreview === null ? undefined : thoughtPreviewDirection(thoughtPreview)}
-        iconName={workEntryIconName(row.entry)}
-        toolIcon={row.entry.toolIcon ?? row.entry.toolSource?.icon ?? serverIcon}
-        failed={failed}
-        active={row.active}
-      />
+          }
+          dir={thoughtPreview === null ? undefined : thoughtPreviewDirection(thoughtPreview)}
+          iconName={workEntryIconName(row.entry)}
+          toolIcon={row.entry.toolIcon ?? row.entry.toolSource?.icon ?? serverIcon}
+          failed={failed}
+          active={row.active}
+        />
+      </TimelineActivityLabel>
     </button>
   );
 }

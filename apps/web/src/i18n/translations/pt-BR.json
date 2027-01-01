@@ -2436,7 +2436,6 @@
   "7e072f3b5535dc99": "Sair da tela cheia",
   "aeac6844ac2cde59": "Texto simples",
   "d1d2b3130458bf2e": "Assembly",
-  "06ca993fa4236249": "Pergunte qualquer coisa. @ arquivos, $ skills, / comandos",
   "279a7589a1c78b0d": "Menu de contexto",
   "54f1a9e3c9e146cd": "Editor",
   "c3b46a31a4d3999b": "Abrir no editor",
@@ -11994,5 +11993,16 @@
   "faa3bb26abb39c93": "O guia de revisão falhou",
   "b7df38b7d8792d78": "Abrir guia",
   "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão",
-  "f0317add16046282": "Verifique o modelo do guia de revisão em Configurações → Controle de versão e issues."
+  "f0317add16046282": "Verifique o modelo do guia de revisão em Configurações → Controle de versão e issues.",
+  "ca93936a664ee487": "← → ou deslize para alternar · Esc para fechar",
+  "f4ea7bcbd89ade02": "Todos os comandos",
+  "3985301e8c3932e7": "Imagem {number}",
+  "5ae02c83ba99f9db": "Arquivar conversas concluídas ({count})?",
+  "d8dc227264bc93d4": "Arquivar tudo",
+  "1937beb466afb05f": "Agrupar por projeto",
+  "b8fe4f5f2cc06f61": "Todas as habilidades",
+  "30b9de9bb5ce9839": "Todos os comandos correspondentes",
+  "c58de03dc8a8b8fe": "Pergunte qualquer coisa, @ para arquivos, / para comandos e habilidades",
+  "ad2e069840f4828e": "Todas as habilidades correspondentes",
+  "a54ff90785bc20e2": "Falha ao arquivar conversas ({count})"
 }

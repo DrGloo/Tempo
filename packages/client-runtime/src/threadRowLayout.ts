@@ -82,6 +82,21 @@ function parseToken(stored: string): Omit<SidebarRowToken, "key"> | null {
   };
 }
 
+const LEGACY_WEB_LAYOUT: DefaultStoredSidebarRowLayout = {
+  top: ["projectIcon", "projectName", "spacer", "time"],
+  middle: ["title"],
+  bottom: [
+    "environment:wide",
+    "spacer",
+    "terminals",
+    "subagents",
+    "pullRequest",
+    "issues",
+    "agents",
+  ],
+  hidden: ["branch:wide"],
+};
+
 /** Mobile's thread list keeps its two-line look until someone edits the layout. */
 export const MOBILE_DEFAULT_STORED_LAYOUT: DefaultStoredSidebarRowLayout = {
   top: ["projectIcon", "title:wrap", "time"],
@@ -130,9 +145,11 @@ export function resolveSidebarRowLayout(
       if (token) place(line, token);
     }
   }
-  // Items a saved layout never mentions, such as ones added later, take their default line.
+  // Preserve the positions of omitted fields in older, partial web layouts.
+  const fallback =
+    hasStored && defaults === DEFAULT_STORED_SIDEBAR_ROW_LAYOUT ? LEGACY_WEB_LAYOUT : defaults;
   for (const line of SIDEBAR_ROW_LINES) {
-    for (const value of defaults[line]) {
+    for (const value of fallback[line]) {
       const token = parseToken(value);
       if (token && token.id !== "spacer") place(line, token);
     }

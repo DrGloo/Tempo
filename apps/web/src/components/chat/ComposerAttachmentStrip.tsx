@@ -252,6 +252,7 @@ export function ComposerAttachmentMediaRow({
   }
   return (
     <div
+      data-composer-media="true"
       className={cn(
         "mb-3 flex max-w-full gap-2",
         pendingSnapShotIds.length > 0 ||
@@ -782,7 +783,7 @@ export function ComposerQueuedAttachmentRow({
 }) {
   const gt = useGT();
   return (
-    <div className="mb-3 flex flex-wrap gap-2">
+    <div data-composer-media="true" className="mb-3 flex flex-wrap gap-2">
       {attachments.map(({ attachment, url }) => {
         if (isQueuedFileAttachment(attachment)) {
           const duration = voiceMessageDuration(attachment);

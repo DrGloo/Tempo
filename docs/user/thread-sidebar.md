@@ -39,6 +39,8 @@ If a turn fails because its workspace folder is missing, Tempo pauses sending an
 
 ## Sidebar layout and organization
 
+On web and desktop, use **Settings → Appearance → Sidebar thread rows** to customize which details appear beside or below each title.
+
 - **Resize or hide** (web/desktop): Drag the sidebar's right edge past its minimum width to hide it; hover the left window edge and click or drag the handle to bring it back.
 - **Drop files onto a thread** (web/desktop): Drag files from your computer onto any thread row to open it and attach them to its composer.
 - **Pin and reorder**: Pin a thread from its menu or drag threads between **Pinned**, **Active**, and **Settled** (or drag out of **Snoozed** to wake). On mobile, use **Arrange threads** or **Move up / Move down** in the thread menu. Custom order syncs across devices (requires an up-to-date server).
@@ -77,7 +79,7 @@ Mobile cannot drag threads, add several selected threads to a group, or pin, set
 
 ### Group threads by project
 
-Enable **Settings → General → Boring sidebar (group by project)** on web, desktop, or mobile (per device) to group active threads into collapsible project folders. Pinned threads stay above; Snoozed and Settled stay below. In this mode, the Working section and active thread reordering are disabled (dragging a thread onto the composer on web/desktop still works). On web and desktop, drop a thread on another project's folder to open **Move to project…** with that project first.
+On web and desktop, open the sidebar filter and toggle **Group by project** to switch between a flat list and collapsible project folders. You can also change this per device under **Settings → General → Boring sidebar (group by project)**, including on mobile. Pinned threads stay above; Snoozed and Settled stay below. In this mode, the Working section and active thread reordering are disabled (dragging a thread onto the composer on web/desktop still works). On web and desktop, drop a thread on another project's folder to open **Move to project…** with that project first.
 
 On web and desktop, set **Settings → General → Project order** to **Manual**, then drag a project heading onto another heading to move the folder and its threads. Pinned projects stay above unpinned projects.
 
@@ -90,6 +92,8 @@ On web and desktop, set **Settings → General → Project order** to **Manual**
 | **Archive** | Out of the way       | Leaves sidebar and search; lives in **Settings → Archive**. Refuses new messages (including from agents and scheduled tasks) until unarchived. |
 
 > Tip: If a scheduled task targets a thread, settle it instead of archiving—archiving causes scheduled runs to fail.
+
+On web and desktop, hover over **Settled** and choose **Archive all** to archive eligible threads in the current list. Use **Undo** to bring them back. You can also restore individual threads in **Settings → Archive**.
 
 ### Settlement rules and hooks
 

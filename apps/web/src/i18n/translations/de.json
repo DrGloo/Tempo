@@ -2436,7 +2436,6 @@
   "7e072f3b5535dc99": "Vollbild beenden",
   "aeac6844ac2cde59": "Nur Text",
   "d1d2b3130458bf2e": "Assembly",
-  "06ca993fa4236249": "Frag einfach. @ Dateien, $ Skills, / Befehle",
   "279a7589a1c78b0d": "Kontextmenü",
   "54f1a9e3c9e146cd": "Editor",
   "c3b46a31a4d3999b": "Im Editor öffnen",
@@ -12006,5 +12005,16 @@
   "faa3bb26abb39c93": "Review-Leitfaden fehlgeschlagen",
   "b7df38b7d8792d78": "Leitfaden öffnen",
   "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden",
-  "f0317add16046282": "Prüfe das Modell für den Review-Leitfaden unter Einstellungen → Versionskontrolle & Issues."
+  "f0317add16046282": "Prüfe das Modell für den Review-Leitfaden unter Einstellungen → Versionskontrolle & Issues.",
+  "ca93936a664ee487": "← → oder wischen zum Wechseln · Esc zum Schließen",
+  "f4ea7bcbd89ade02": "Alle Befehle",
+  "3985301e8c3932e7": "Bild {number}",
+  "5ae02c83ba99f9db": "Erledigte Threads archivieren ({count})?",
+  "d8dc227264bc93d4": "Alle archivieren",
+  "1937beb466afb05f": "Nach Projekt gruppieren",
+  "b8fe4f5f2cc06f61": "Alle Skills",
+  "30b9de9bb5ce9839": "Alle passenden Befehle",
+  "c58de03dc8a8b8fe": "Frag etwas, @ für Dateien, / für Befehle und Skills",
+  "ad2e069840f4828e": "Alle passenden Skills",
+  "a54ff90785bc20e2": "Archivieren fehlgeschlagen ({count})"
 }

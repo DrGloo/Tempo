@@ -67,9 +67,10 @@ export function ComposerContextPermissions(props: {
               render={
                 <ComposerControl
                   size="xs"
-                  className="ms-auto min-w-0 shrink-0"
+                  className="ms-auto min-w-0 shrink-0 group-has-data-[chat-composer-strip-controls]/composer-context:order-2 group-has-data-[chat-composer-strip-controls]/composer-context:ms-0"
                   aria-label={gt("Permissions: {label}", { label })}
                   data-composer-context-control
+                  data-composer-context-permissions="true"
                 />
               }
             />

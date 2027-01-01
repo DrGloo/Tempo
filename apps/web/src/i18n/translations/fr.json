@@ -2436,7 +2436,6 @@
   "7e072f3b5535dc99": "Quitter le plein écran",
   "aeac6844ac2cde59": "Texte brut",
   "d1d2b3130458bf2e": "Assembleur",
-  "06ca993fa4236249": "Demandez ce que vous voulez. @ fichiers, $ skills, / commandes",
   "279a7589a1c78b0d": "Menu contextuel",
   "54f1a9e3c9e146cd": "Éditeur",
   "c3b46a31a4d3999b": "Ouvrir dans l’éditeur",
@@ -12010,5 +12009,16 @@
   "faa3bb26abb39c93": "Échec du guide de revue",
   "b7df38b7d8792d78": "Ouvrir le guide",
   "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue",
-  "f0317add16046282": "Vérifiez le modèle du guide de revue dans Paramètres → Gestion de versions et tickets."
+  "f0317add16046282": "Vérifiez le modèle du guide de revue dans Paramètres → Gestion de versions et tickets.",
+  "ca93936a664ee487": "← → ou balayez pour changer · Échap pour fermer",
+  "f4ea7bcbd89ade02": "Toutes les commandes",
+  "3985301e8c3932e7": "Image {number}",
+  "5ae02c83ba99f9db": "Archiver les discussions terminées ({count}) ?",
+  "d8dc227264bc93d4": "Tout archiver",
+  "1937beb466afb05f": "Grouper par projet",
+  "b8fe4f5f2cc06f61": "Toutes les compétences",
+  "30b9de9bb5ce9839": "Toutes les commandes correspondantes",
+  "c58de03dc8a8b8fe": "Posez une question, @ pour les fichiers, / pour les commandes et compétences",
+  "ad2e069840f4828e": "Toutes les compétences correspondantes",
+  "a54ff90785bc20e2": "Échec de l’archivage de {count} discussions"
 }
