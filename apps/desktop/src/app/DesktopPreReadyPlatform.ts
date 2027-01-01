@@ -130,7 +130,8 @@ export class DesktopPreReadyElectronOptions extends Context.Service<
   DesktopPreReadyElectronOptions,
   {
     readonly linux: DesktopEarlyElectronStartup.EarlyLinuxElectronOptions | null;
-    readonly installedUrlHandler: string | null;
+    /** Null until `configureAfterSingleInstanceLock` has looked for a packaged handler. */
+    installedUrlHandler: string | null;
     readonly linuxPasswordStoreCommandLine: string | null;
     /** Call before a launch that lost the single-instance lock exits, which it does before ready. */
     readonly completeForwardedLaunch: Effect.Effect<void>;
@@ -426,6 +427,6 @@ export const configureAfterSingleInstanceLock = Effect.fn(
       // Chromium caches portal identity; set it before any asynchronous initialization.
       Electron.app.setDesktopName(linux.linuxDesktopEntryName);
     }
-    (options as { installedUrlHandler: string | null }).installedUrlHandler = installedUrlHandler;
+    options.installedUrlHandler = installedUrlHandler;
   });
 });

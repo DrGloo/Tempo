@@ -62,6 +62,11 @@ export interface PreparedAppend {
     readonly statement: Statement.Statement<{ readonly sequence: number }>;
     readonly payloadJson: string;
   }>;
+  /**
+   * Deletes of the streaming snapshots these events replace, to send after every insert. Call it
+   * once, holding the writer, so no other write can land between the two snapshots.
+   */
+  readonly replacedSnapshots: () => ReadonlyArray<Statement.Statement<unknown>>;
   /** Builds the stored events from the rows each insert returned, in order. */
   readonly stored: (
     rows: ReadonlyArray<ReadonlyArray<unknown>>,
@@ -471,7 +476,6 @@ function streamingTextEntityId(event: OrchestrationV2DomainEvent): string | null
 interface StreamingSnapshotRow {
   readonly entityId: string;
   readonly eventId: string;
-  readonly sequence: number;
 }
 
 const makeEventStore = Effect.gen(function* () {
@@ -769,6 +773,35 @@ const makeEventStore = Effect.gen(function* () {
     return { statement, promptKey, hint, event, payloadJson };
   });
 
+  // The delete of the streaming snapshot that `event` replaces, if any. Call in append order.
+  const replaceSnapshot = (event: OrchestrationV2DomainEvent) => {
+    const entityId = streamingTextEntityId(event);
+    const snapshots = streamingSnapshots.get(event.threadId);
+    // Thread record events, such as an open client's periodic thread.visited, carry no run
+    // content and leave a run of snapshots unbroken.
+    if (!event.type.startsWith("thread.")) streamingSnapshots.delete(event.threadId);
+    if (entityId === null) return undefined;
+    const previous = snapshots?.get(event.type);
+    // Replay orders entities by first row, so only an unbroken run of one entity collapses.
+    const broken = previous !== undefined && previous.entityId !== entityId;
+    if (broken) snapshots?.clear();
+    streamingSnapshots.set(
+      event.threadId,
+      (snapshots ?? new Map<string, StreamingSnapshotRow>()).set(event.type, {
+        entityId,
+        eventId: event.id,
+      }),
+    );
+    if (streamingSnapshots.size > 4096) {
+      const oldest = streamingSnapshots.keys().next().value;
+      if (oldest !== undefined) streamingSnapshots.delete(oldest);
+    }
+    // Event ids are unique, so after a rollback this matches nothing rather than a reused sequence.
+    return previous === undefined || broken || previous.eventId === event.id
+      ? undefined
+      : sql`DELETE FROM orchestration_events WHERE event_id = ${previous.eventId}`;
+  };
+
   const rememberPrompt = (
     {
       promptKey,
@@ -799,6 +832,7 @@ const makeEventStore = Effect.gen(function* () {
       }
       return {
         inserts,
+        replacedSnapshots: () => events.flatMap((event) => replaceSnapshot(event) ?? []),
         stored: (rows: ReadonlyArray<ReadonlyArray<unknown>>) =>
           inserts.map((insert, i) => {
             const row = rows[i]![0] as {
@@ -844,37 +878,8 @@ const makeEventStore = Effect.gen(function* () {
           for (const [i, insert] of group.entries()) {
             const row = results[i]?.[0];
             rememberPrompt(insert, row);
-            const { event } = insert;
-            const entityId = streamingTextEntityId(event);
-            const snapshots = streamingSnapshots.get(event.threadId);
-            // Thread record events, such as an open client's periodic thread.visited, carry no run
-            // content and leave a run of snapshots unbroken.
-            if (!event.type.startsWith("thread.")) streamingSnapshots.delete(event.threadId);
-            if (entityId !== null && row !== undefined) {
-              const previous = snapshots?.get(event.type);
-              // Replay orders entities by first row, so only an unbroken run of one entity
-              // collapses. The event id guards a sequence reused after a rollback.
-              if (previous !== undefined && previous.entityId !== entityId) {
-                snapshots?.clear();
-              } else if (previous !== undefined && previous.eventId !== event.id) {
-                yield* sql`
-                  DELETE FROM orchestration_events
-                  WHERE sequence = ${previous.sequence} AND event_id = ${previous.eventId}
-                `;
-              }
-              streamingSnapshots.set(
-                event.threadId,
-                (snapshots ?? new Map<string, StreamingSnapshotRow>()).set(event.type, {
-                  entityId,
-                  eventId: event.id,
-                  sequence: row.sequence,
-                }),
-              );
-              if (streamingSnapshots.size > 4096) {
-                const oldest = streamingSnapshots.keys().next().value;
-                if (oldest !== undefined) streamingSnapshots.delete(oldest);
-              }
-            }
+            const replaced = row === undefined ? undefined : replaceSnapshot(insert.event);
+            if (replaced !== undefined) yield* replaced;
             const { sequence, commandId } = yield* decodeV2StoredEventHeader({
               sequence: row?.sequence,
               commandId: input.commandId ?? null,

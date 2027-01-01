@@ -1036,7 +1036,7 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
     resetInMs: 60 * 60_000,
   };
 
-  // The recovery worker's own command: it arms the resume, then sends it after the reset.
+  // The recovery worker's own command: it arms the resume, then sends it a margin past the reset.
   const recover = (thread: ThreadId, autoResume: boolean) =>
     Story.when({
       _tag: "CommandBuilder",
@@ -1060,7 +1060,7 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
     { limited: "parent", release: "a user message" },
     { limited: "delegated parent", release: "resume at reset" },
   ] as const)(
-    "[#41583] a limited $limited keeps its children's results until $release",
+    "a limited $limited keeps its children's results until $release",
     ({ limited, release }) => {
       const outer = Thread.ref("limited-parent-outer");
       const parent = Thread.ref("limited-parent");
@@ -1095,7 +1095,7 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
         Story.runs(parent, ["failed", "queued:held"]),
         Story.shell(parent, (shell) => assert.deepEqual(shell.pendingBackgroundTasks ?? [], [])),
 
-        Story.advance("61 minutes"),
+        Story.advance("63 minutes"),
         ...(release === "resume at reset"
           ? [recover(parent, false), ...Story.turnStarts(parent, /Continue where you left off/)]
           : [Story.when(Thread.send(parent, "carry on")), ...Story.turnStarts(parent, "carry on")]),
@@ -1138,13 +1138,13 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
       ...(limit === "that ended an earlier resume"
         ? [
             recover(parent, true),
-            Story.advance("61 minutes"),
+            Story.advance("63 minutes"),
             recover(parent, false),
             ...Story.turnStarts(parent, /Continue where you left off/),
             Story.emit(Provider.turnFailed(parent, usageLimit)),
           ]
         : []),
-      ...(limit === "that lifted before its reset" ? [] : [Story.advance("61 minutes")]),
+      ...(limit === "that lifted before its reset" ? [] : [Story.advance("63 minutes")]),
       Story.emit(Provider.assistantMessage(child, "CHILD_DONE")),
       Story.emit(Provider.turnCompleted(child)),
       Story.turnStarts(parent, /CHILD_DONE/),
@@ -1177,7 +1177,7 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
     "its resumed turn fails",
     "a queued result hits a limit",
   ] as const)(
-    "[#41583] a limited delegated parent holding a result reports to its own parent once %s",
+    "a limited delegated parent holding a result reports to its own parent once %s",
     (ending) => {
       const outer = Thread.ref("held-ending-outer");
       const parent = Thread.ref("held-ending-parent");
@@ -1212,7 +1212,7 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
                     Story.when(Thread.settle(outer)),
                     Story.call(Provider.unloadThread, { threadId: outer }),
                     Story.succeed(Provider.unloadThread),
-                    Story.advance("61 minutes"),
+                    Story.advance("63 minutes"),
                     recover(parent, false),
                     Story.projection(parent, (p) =>
                       assert.isFalse(p.thread.limitRecovery?.autoResume),
@@ -1249,7 +1249,7 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
                       Story.runs(parent, ["failed", "queued:held"]),
                     ]
                   : [
-                      Story.advance("61 minutes"),
+                      Story.advance("63 minutes"),
                       recover(parent, false),
                       Story.turnStarts(parent, /Continue where you left off/),
                       Story.emit(

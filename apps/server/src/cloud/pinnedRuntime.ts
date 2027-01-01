@@ -1028,8 +1028,9 @@ const shellLauncherTargets = Effect.fn("cloud.pinned_runtime.shell_launcher_targ
 
 /**
  * Resolved executables rather than command lines: a server started through the `tempo` symlink
- * shows up as `tempo serve`, possibly from another Tempo home that runs this home's runtimes. Windows
- * also needs command lines: a `tempo` runtime there is a script that `node.exe` runs by absolute path.
+ * shows up as `tempo serve`, possibly from another Tempo home that runs this home's runtimes. Command
+ * lines would also expose every other process's arguments, and Windows' `tempo.cmd` shim runs
+ * `versions\<version>\tempo.exe` itself, so its executable path names the runtime too.
  */
 export const runningExecutables = Effect.fn("cloud.pinned_runtime.executables")(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -1057,7 +1058,7 @@ export const runningExecutables = Effect.fn("cloud.pinned_runtime.executables")(
               "-NoProfile",
               "-NonInteractive",
               "-Command",
-              "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine; $_.ExecutablePath }",
+              "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Get-CimInstance Win32_Process -Property ExecutablePath | Select-Object -ExpandProperty ExecutablePath",
             ],
           }
         : { command: "lsof", args: ["-nP", "-w", "-d", "txt", "-F", "n"] }),

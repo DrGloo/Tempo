@@ -627,6 +627,7 @@ describe("limitRecoveryCommand arming", () => {
               assert.lengthOf(turns, 3);
               yield* sweep;
               yield* TestClock.adjust("10 minutes");
+              yield* TestClock.adjust(ProjectionStore.USAGE_LIMIT_RESUME_MARGIN_MS);
               yield* sweep;
               yield* worker.drain();
               const retried = turns.find((entry) => entry.turn.threadId === sibling.childThreadId);

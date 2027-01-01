@@ -3452,6 +3452,8 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           NodeCrypto.layer,
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             hasReceipt: () => Effect.succeed(false),
+            delegatedWaitState: (_, { subagents }) =>
+              Effect.succeed({ limitedRunIds: new Set(), subagents }),
             getThreadRecords: (threadId) =>
               Effect.succeed(
                 threadId === parentThreadId

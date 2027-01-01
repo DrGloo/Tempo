@@ -32,6 +32,7 @@ vi.mock("react", async (importOriginal) => ({
   },
   useRef: (current: unknown) => ({ current }),
   useEffect: () => {},
+  useId: () => "validation-message",
 }));
 vi.mock("gt-react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("gt-react")>()),

@@ -1046,7 +1046,8 @@ const layerBase: Layer.Layer<
       if (providerBatch === undefined) statements.push(yield* ProjectionStore.finishProgress(sql));
       statements.push(...(yield* effectOutbox.prepareEnqueue(input.effects ?? [])));
       return {
-        statements,
+        /** Call once, holding the writer. */
+        statements: () => [...statements, ...prepared.replacedSnapshots()],
         stored: (results: ReadonlyArray<ReadonlyArray<unknown>>) => {
           const stored = prepared.stored(insertIndexes.map((index) => results[index]!));
           if (providerBatch !== undefined) {
@@ -1263,7 +1264,7 @@ const layerBase: Layer.Layer<
         if (prepared !== undefined) {
           return yield* coordinator.barrier(
             commitAtomicAndPublish(
-              (batch) => batch(prepared.statements).pipe(Effect.map(prepared.stored)),
+              (batch) => batch(prepared.statements()).pipe(Effect.map(prepared.stored)),
               (stored) => publishWrite(input.effects, stored, outcomes!),
             ),
             projectedThreadIds(input.events),
@@ -1315,7 +1316,7 @@ const layerBase: Layer.Layer<
               ? yield* prepareWrite({ ...input, events: guardedEvents })
               : undefined;
           if (prepared !== undefined) {
-            const committed = prepared.stored(yield* sql.batch(prepared.statements));
+            const committed = prepared.stored(yield* sql.batch(prepared.statements()));
             return { committed, outcomes: yield* runOutcomes.prepare(committed) };
           }
           const normalized = yield* normalizeEvents(
@@ -1480,7 +1481,7 @@ const layerBase: Layer.Layer<
                   })
                 : undefined;
             if (prepared !== undefined) {
-              const storedEvents = prepared.stored(yield* sql.batch(prepared.statements));
+              const storedEvents = prepared.stored(yield* sql.batch(prepared.statements()));
               return {
                 committed: true as const,
                 storedEvents,
@@ -1792,7 +1793,7 @@ const layerBase: Layer.Layer<
           const storedEvents = yield* coordinator.barrier(
             commitAtomicAndPublish(
               (batch) =>
-                batch([reserve, ...prepared.statements, settle]).pipe(
+                batch([reserve, ...prepared.statements(), settle]).pipe(
                   Effect.map((results) => prepared.stored(results.slice(1))),
                   Effect.catchIf(isCommandIdTaken, () => Effect.undefined),
                 ),

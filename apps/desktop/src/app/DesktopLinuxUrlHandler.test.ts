@@ -198,6 +198,9 @@ const runRegister = (
     yield* handler.register(input.installedHandler ?? null);
   }).pipe(Effect.provide(layerHandler(recorded, input)));
 
+// Entry writes are staged next to the entry, then renamed over it.
+const isDesktopEntryWrite = (path: string) => path.endsWith(`.desktop.${process.pid}.tmp`);
+
 const emptyRecording = (): RecordedRegistration => ({
   directories: [],
   files: [],
@@ -383,7 +386,7 @@ describe("DesktopLinuxUrlHandler", () => {
       });
 
       assert.include(
-        recorded.files.find(({ path }) => path.endsWith(".desktop"))?.content,
+        recorded.files.find(({ path }) => isDesktopEntryWrite(path))?.content,
         "Exec=/opt/Tempo/tempo %U",
       );
     });
@@ -402,7 +405,7 @@ describe("DesktopLinuxUrlHandler", () => {
         }),
       });
 
-      assert.equal(recorded.files.filter(({ path }) => path.endsWith(".desktop")).length, 0);
+      assert.equal(recorded.files.filter(({ path }) => isDesktopEntryWrite(path)).length, 0);
       assert.deepEqual(recorded.directories, []);
       assert.deepEqual(recorded.commands, [
         {
@@ -430,7 +433,7 @@ describe("DesktopLinuxUrlHandler", () => {
           iconPath,
         }),
       });
-      assert.equal(recorded.files.filter(({ path }) => path.endsWith(".desktop")).length, 0);
+      assert.equal(recorded.files.filter(({ path }) => isDesktopEntryWrite(path)).length, 0);
       assert.deepEqual(recorded.copies, [], "icon must not be copied out of the app bundle");
       assert.deepEqual(recorded.icons, [{ path: iconPath, bytes: [...ICON_BYTES] }]);
       assert.equal(recorded.commands.at(-1)?.command, "xdg-mime");
@@ -449,7 +452,7 @@ describe("DesktopLinuxUrlHandler", () => {
           description: "read-only icon directory",
         }),
       });
-      assert.equal(recorded.files.filter(({ path }) => path.endsWith(".desktop")).length, 1);
+      assert.equal(recorded.files.filter(({ path }) => isDesktopEntryWrite(path)).length, 1);
       assert.deepEqual(
         recorded.commands.map(({ command }) => command),
         ["update-desktop-database", "xdg-mime"],
@@ -472,7 +475,7 @@ describe("DesktopLinuxUrlHandler", () => {
 
       assert.deepEqual(nonLinux.files, []);
       assert.equal(
-        unpackaged.files.find(({ path }) => path.endsWith(".desktop"))?.path,
+        unpackaged.renames.find(({ from }) => isDesktopEntryWrite(from))?.to,
         "/home/alice/.local/share/applications/com.drgloo.Tempo.Development.desktop",
       );
       assert.deepEqual(unpackaged.commands, []);

@@ -18,7 +18,7 @@ import {
 const SLASH_COMMAND = /^\s*\/[^\s/]+(?:\s|$)/u;
 // agy runs a known command found anywhere in the prompt, so a word joiner keeps quoted ones inert.
 const QUOTED_SLASH_COMMAND = /(?<=^|\s)\/(?=[^\s/]+(?:\s|$))/gu;
-/** A raw DEL in a prompt can make Claude Code send a cut-off request (anthropics/claude-code#94055). */
+/** A raw DEL in a prompt can make Claude Code send a cut-off request. */
 export const withVisibleDel = (text: string) => text.replaceAll("\u007f", "␡");
 const quoteStoredText = (text: string) =>
   withVisibleDel(text.replace(QUOTED_SLASH_COMMAND, "/\u2060"));

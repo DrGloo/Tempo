@@ -154,7 +154,7 @@ describe("Spec: Provider Switch & Context Handoff", () => {
   });
 
   it.effect(
-    "[#63779] the answer to the chat's own question quotes a scheduled report only beside a typed reply",
+    "the answer to the chat's own question quotes a scheduled report only beside a typed reply",
     () => {
       const t = Thread.ref("chat-ask");
       const refused = Provider.startError("rate limit exceeded", { refusedBeforePrompt: true });

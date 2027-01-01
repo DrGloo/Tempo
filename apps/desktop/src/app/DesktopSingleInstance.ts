@@ -19,6 +19,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopUserData from "./DesktopUserData.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
+import * as DesktopPreReadyPlatform from "./DesktopPreReadyPlatform.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWebLinks from "./DesktopWebLinks.ts";
 
@@ -47,6 +48,7 @@ export const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const electronApp = yield* ElectronApp.ElectronApp;
   const shell = yield* ElectronShell.ElectronShell;
+  const preReady = yield* DesktopPreReadyPlatform.DesktopPreReadyElectronOptions;
 
   // Must not yield: the single-instance lock lives in userData, and Chromium opens its caches
   // there at the first event-loop turn.
@@ -55,9 +57,11 @@ export const make = Effect.gen(function* () {
 
   // A second launch hands its argv to the running app. Interrupt before runtime construction because quit is asynchronous.
   if (!(yield* electronApp.requestSingleInstanceLock({}))) {
+    yield* preReady.completeForwardedLaunch;
     yield* electronApp.quit;
     return yield* Effect.interrupt;
   }
+  yield* DesktopPreReadyPlatform.configureAfterSingleInstanceLock();
   // Chromium opens these caches at the first event-loop turn, before ready.
   yield* DesktopUserData.clearStaleGpuCaches({
     userDataPath,

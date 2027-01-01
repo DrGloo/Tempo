@@ -310,7 +310,7 @@ describe("CursorAdapter", () => {
       },
     },
     {
-      reason: "[#67819] an ordinary failure when Cursor is out of capacity",
+      reason: "an ordinary failure when Cursor is out of capacity",
       runError: {
         message:
           "Unable to reach the model provider We're having trouble connecting to the model provider. This might be temporary - please try again in a moment.",

@@ -41,8 +41,8 @@ const clientMetadataTokenExchangeFields = (
   };
 };
 
-/** Client presentation query parameters (no telemetry, account, or device IDs). */
-export const clientAnalyticsParams = (
+/** How this client presents itself to its own host; carries no account or device ids. */
+export const clientConnectionParams = (
   clientMetadata: AuthClientPresentationMetadata | undefined,
   connectionMethod?: ClientConnectionMethod,
 ) =>
@@ -86,8 +86,6 @@ export const clientAnalyticsParams = (
     }
     return params;
   });
-
-export const currentClientAnalyticsParams = (socketUrl: string) => Effect.succeed(socketUrl);
 
 export const exchangeRemoteDpopAccessToken = Effect.fn(
   "clientRuntime.authorization.exchangeRemoteDpopAccessToken",
@@ -263,7 +261,7 @@ export const resolveDirectBearerWebSocketConnection = Effect.fn(
   readonly clientMetadata?: AuthClientPresentationMetadata;
   readonly connectionMethod?: ClientConnectionMethod;
 }) {
-  const params = yield* clientAnalyticsParams(input.clientMetadata, input.connectionMethod);
+  const params = yield* clientConnectionParams(input.clientMetadata, input.connectionMethod);
   return {
     socketUrl: rpcSocketUrl(input.wsBaseUrl, params),
     socketHeaders: { authorization: `Bearer ${input.bearerToken}` },
@@ -285,7 +283,7 @@ export const directWebSocketUrl = Effect.fnUntraced(function* (input: {
 }) {
   return rpcSocketUrl(
     input.wsBaseUrl,
-    yield* clientAnalyticsParams(input.clientMetadata, "direct"),
+    yield* clientConnectionParams(input.clientMetadata, "direct"),
   );
 });
 
@@ -333,7 +331,7 @@ export const resolveRemoteWebSocketConnectionUrl = Effect.fn(
 
   return rpcSocketUrl(input.wsBaseUrl, {
     wsTicket: Redacted.value(issued.ticket),
-    ...(yield* clientAnalyticsParams(input.clientMetadata, input.connectionMethod)),
+    ...(yield* clientConnectionParams(input.clientMetadata, input.connectionMethod)),
   });
 });
 
@@ -384,6 +382,6 @@ export const resolveRemoteDpopWebSocketConnectionUrl = Effect.fn(
   return rpcSocketUrl(input.wsBaseUrl, {
     wsTicket: Redacted.value(issued.ticket),
     dpop: upgradeProof,
-    ...(yield* clientAnalyticsParams(input.clientMetadata, input.connectionMethod)),
+    ...(yield* clientConnectionParams(input.clientMetadata, input.connectionMethod)),
   });
 });

@@ -17,8 +17,26 @@ afterAll(() => {
   NodeFS.rmSync(stateDir, { recursive: true, force: true });
 });
 
-const { requestSingleInstanceLockMock } = vi.hoisted(() => ({
+const { requestSingleInstanceLockMock, setDesktopNameMock } = vi.hoisted(() => ({
   requestSingleInstanceLockMock: vi.fn(() => true),
+  setDesktopNameMock: vi.fn(),
+}));
+
+vi.mock("electron", () => ({
+  app: {
+    on: vi.fn(),
+    once: vi.fn(),
+    setDesktopName: setDesktopNameMock,
+    getVersion: () => "0.0.37",
+    isPackaged: false,
+    getAppPath: () => "/tmp/.mount_Tempo/resources/app.asar",
+    commandLine: {
+      appendSwitch: vi.fn(),
+      getSwitchValue: vi.fn(() => ""),
+      hasSwitch: vi.fn(() => false),
+    },
+  },
+  protocol: { registerSchemesAsPrivileged: vi.fn() },
 }));
 
 import * as Exit from "effect/Exit";
@@ -27,8 +45,10 @@ import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopWebLinks from "./DesktopWebLinks.ts";
+import * as DesktopConfig from "./DesktopConfig.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopPreReadyFileSystem from "./DesktopPreReadyFileSystem.ts";
+import * as DesktopPreReadyPlatform from "./DesktopPreReadyPlatform.ts";
 import * as DesktopSingleInstance from "./DesktopSingleInstance.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
@@ -100,6 +120,26 @@ const layerDesktopSingleInstance = (
         Layer.succeed(ElectronApp.ElectronApp, electronApp),
         Layer.succeed(ElectronShell.ElectronShell, shell),
         DesktopState.layer,
+        Layer.succeed(DesktopPreReadyPlatform.DesktopPreReadyElectronOptions, {
+          linux:
+            platform === "linux"
+              ? {
+                  isDevelopment,
+                  linuxDesktopEntryName: "com.drgloo.Tempo.desktop",
+                  passwordStore: null,
+                }
+              : null,
+          installedUrlHandler: null,
+          linuxPasswordStoreCommandLine: null,
+          completeForwardedLaunch: Effect.sync(() => {
+            events.push("completeForwardedLaunch");
+          }),
+        }),
+        Layer.succeed(HostProcess.HomeDirectory, stateDir),
+        DesktopConfig.layerTest({
+          XDG_DATA_HOME: NodePath.join(stateDir, "xdg-data"),
+          TEMPO_HOME: NodePath.join(stateDir, "tempo-home"),
+        }),
         fileSystemLayer,
       ),
     ),
@@ -109,6 +149,7 @@ const layerDesktopSingleInstance = (
 describe("DesktopSingleInstance", () => {
   beforeEach(() => {
     requestSingleInstanceLockMock.mockReset().mockReturnValue(true);
+    setDesktopNameMock.mockReset();
   });
 
   it.each([
@@ -130,10 +171,19 @@ describe("DesktopSingleInstance", () => {
       platform: "win32" as const,
       userData: `${stateDir}/electron`,
     },
+    {
+      name: "packaged Linux",
+      isDevelopment: false,
+      platform: "linux" as const,
+      userData: "/tmp/app-data/tempo-v2",
+    },
   ])(
     "takes the instance lock and registers launch handlers before startup can yield ($name)",
     ({ isDevelopment, platform, userData }) => {
       const events: string[] = [];
+      setDesktopNameMock.mockImplementation(() => {
+        events.push("setDesktopName");
+      });
       // oxlint-disable-next-line tempo/no-manual-effect-runtime-in-tests -- The assertion IS that the layer builds synchronously; it.effect would mask a regression to async.
       Effect.runSync(
         Effect.scoped(
@@ -151,6 +201,7 @@ describe("DesktopSingleInstance", () => {
       assert.deepEqual(events, [
         `setPath:userData:${userData}`,
         "requestSingleInstanceLock",
+        ...(platform === "linux" ? ["setDesktopName"] : []),
         "on:second-instance",
         "on:open-url",
         "on:open-file",
@@ -359,8 +410,10 @@ describe("DesktopSingleInstance", () => {
         assert.deepEqual(events, [
           "setPath:userData:/tmp/app-data/tempo-v2",
           "requestSingleInstanceLock",
+          "completeForwardedLaunch",
           "quit",
         ]);
+        assert.equal(setDesktopNameMock.mock.calls.length, 0);
       }),
   );
 });

@@ -5476,7 +5476,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         threadId,
         limitRecovery: arm.limitRecovery,
       });
-      yield* TestClock.adjust("1 minute");
+      yield* TestClock.adjust(60_000 + ProjectionStore.USAGE_LIMIT_RESUME_MARGIN_MS);
       const sendResume = Effect.gen(function* () {
         const resume = yield* nextCommand;
         if (resume === null) return false;
@@ -8044,9 +8044,12 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         } else {
           const recovery = (yield* orchestrator.getThreadProjection(threadId)).thread.limitRecovery;
           assert.equal(recovery?.explicitResume, !row.autoResume);
+          // A no-reset refusal is armed on its backoff time, and resume still waits the margin.
+          const resumeAt =
+            retryAt + (row.reset === "none" ? ProjectionStore.USAGE_LIMIT_RESUME_MARGIN_MS : 0);
           if (scenario === "workflow" && minutes === 2) {
             yield* writeLegacyRecovery(threadId);
-            assert.equal(yield* projections.getLimitRecoveryWakeAt(yield* DateTime.now), retryAt);
+            assert.equal(yield* projections.getLimitRecoveryWakeAt(yield* DateTime.now), resumeAt);
           }
           const automaticDelegate = scenario === "automatic-delegate";
           const legacy =
@@ -8084,18 +8087,14 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
             });
           }
           if (automaticDelegate || scenario === "automatic-workflow") {
-            yield* advanceTo(retryAt);
+            yield* advanceTo(resumeAt);
             yield* sweep();
             const after = yield* orchestrator.getThreadProjection(threadId);
             assert.isFalse(after.thread.limitRecovery?.autoResume);
             assert.isUndefined(yield* continuationOf(refused.id));
             return;
           }
-          refused = yield* continuesAt(
-            refused.id,
-            // A no-reset refusal is armed on its backoff time, and resume still waits the margin.
-            retryAt + (row.reset === "none" ? ProjectionStore.USAGE_LIMIT_RESUME_MARGIN_MS : 0),
-          );
+          refused = yield* continuesAt(refused.id, resumeAt);
           if (scenario === "workflow" && minutes === 2) {
             // The legacy explicit retry is still unsent when the server restarts.
             const runtime = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
