@@ -1,7 +1,11 @@
+import { useGT } from "gt-react";
+import { ArchiveIcon } from "lucide-react";
+import { Button } from "../ui/button";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { type ReactNode, useLayoutEffect } from "react";
+import { type ReactNode, useLayoutEffect, useState } from "react";
 import { cn } from "~/lib/utils";
 import {
   animateSidebarLayoutChanges,
@@ -121,6 +125,7 @@ export function SidebarSectionHeader(props: {
   dragging?: boolean;
   isDropTarget?: boolean;
   toggle: { expanded: boolean; onToggle: () => void };
+  action?: ReactNode;
 }) {
   const shelf =
     props.marker === "working-header"
@@ -132,9 +137,10 @@ export function SidebarSectionHeader(props: {
     <SortableSidebarMarker
       marker={props.marker}
       data-testid={`sidebar-${props.marker}`}
-      className={cn("relative mx-0.5 h-8", props.className)}
+      className={cn("group/shelf-header relative mx-0.5 h-8", props.className)}
     >
       <CollapsibleSectionHeader
+        action={props.action}
         data-sidebar-row={props.count > 0 ? `shelf:${shelf}` : undefined}
         onClick={props.count > 0 ? props.toggle.onToggle : undefined}
         expanded={props.count > 0 ? props.toggle.expanded : undefined}
@@ -145,5 +151,36 @@ export function SidebarSectionHeader(props: {
         {props.label}
       </CollapsibleSectionHeader>
     </SortableSidebarMarker>
+  );
+}
+
+/** Archives every settled thread; it waits for hover on pointer devices so the header stays quiet. */
+export function SidebarArchiveAllButton(props: { onClick: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const gt = useGT();
+  const label = gt("Archive all", { $context: "archive every settled thread in the sidebar" });
+  return (
+    <span className="flex transition-opacity pointer-fine:opacity-0 group-hover/shelf-header:opacity-100 has-focus-visible:opacity-100">
+      <SharedTooltipTrigger
+        render={
+          <Button
+            type="button"
+            size="icon-micro"
+            variant="ghost-muted"
+            aria-label={label}
+            data-testid="sidebar-settled-archive-all"
+            disabled={busy}
+            aria-busy={busy}
+            onClick={() => {
+              setBusy(true);
+              void props.onClick().finally(() => setBusy(false));
+            }}
+          />
+        }
+        label={label}
+      >
+        <ArchiveIcon />
+      </SharedTooltipTrigger>
+    </span>
   );
 }

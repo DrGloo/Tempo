@@ -16,6 +16,7 @@ import {
 } from "react";
 
 import { useOrderWhileOpen } from "~/hooks/useOrderWhileOpen";
+import { updateClientSettings, useClientSettings } from "~/hooks/useSettings";
 import { useProjectPin } from "~/hooks/useProjectGroupUpdate";
 import { shortcutLabelForCommand } from "~/keybindings";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
@@ -28,6 +29,7 @@ import { isProjectPinShortcut, ProjectPinButton } from "../ProjectPinButton";
 import { ADD_PROJECT_SCOPE_ITEM_VALUE, reduceSidebarProjectScopeMenuState } from "../Sidebar.logic";
 import { useVirtualizedCombobox, VirtualizedComboboxList } from "../VirtualizedComboboxList";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import {
   Combobox,
   ComboboxEmpty,
@@ -495,7 +497,27 @@ export function SidebarProjectScopeMenu({
             onChange={onChangeEnvironmentFilter}
           />
         ) : null}
+        <SidebarGroupByProjectToggle />
       </ComboboxPopup>
     </Combobox>
+  );
+}
+
+/** The sidebar's own way in and out of project folders, so it is never a Labs-only switch. */
+function SidebarGroupByProjectToggle() {
+  const gt = useGT();
+  const enabled = useClientSettings((settings) => settings.boringSidebarEnabled);
+  return (
+    <div className="shrink-0 border-t border-border/70 p-1">
+      <label className="flex min-h-8 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-base hover:bg-accent sm:min-h-7 sm:text-sm">
+        <Checkbox
+          checked={enabled}
+          onCheckedChange={(checked) =>
+            updateClientSettings({ boringSidebarEnabled: Boolean(checked) })
+          }
+        />
+        <span>{gt("Group by project", { $context: "sidebar thread list option" })}</span>
+      </label>
+    </div>
   );
 }

@@ -144,6 +144,7 @@ import {
   useThreadActions,
 } from "../hooks/useThreadActions";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { beginThreadUndoBatch } from "../hooks/showThreadUndoNotice";
 import { newThreadOnBranch } from "../hooks/useThreadActionMenu";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
@@ -315,6 +316,7 @@ import {
   sidebarFolderRowId,
 } from "./sidebar/SidebarProjectFolderHeader";
 import {
+  SidebarArchiveAllButton,
   SidebarDragBoundary,
   SidebarSectionHeader,
   SidebarSectionPlaceholder,
@@ -400,6 +402,7 @@ const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 
 const SETTLED_TAIL_INITIAL_COUNT = 10;
 const SETTLED_TAIL_PAGE_COUNT = 25;
+const ARCHIVE_ALL_CONCURRENCY = 6;
 const SETTLED_SHELF_EXPANDED_KEY = "tempo:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "tempo:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "tempo:sidebar:working-expanded";
@@ -1044,6 +1047,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
+  const archivingAllSettledRef = useRef(false);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const threadPopoutWindowsEnabled = useClientSettings((s) => s.threadPopoutWindowsEnabled);
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
@@ -3800,6 +3804,72 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       )
     : null;
 
+  const archivableSettledThreads = settledThreads.filter(
+    (thread) => threadRuntimeCanArchive(thread.runtime) && canOperateThreads([thread]),
+  );
+  // One batch, so a single Undo restores the whole shelf and appears only once every archive ends.
+  const archiveSettledThreads = async (candidates: readonly ScopedThreadRef[]) => {
+    if (confirmThreadArchive) {
+      const confirmed = await settlePromise(async () => {
+        const api = readLocalApi();
+        return api
+          ? api.dialogs.confirm(
+              gt(
+                "{count, plural, one {Archive {count} settled thread?} other {Archive {count} settled threads?}}",
+                { count: candidates.length },
+              ),
+            )
+          : false;
+      });
+      if (confirmed._tag === "Failure" || !confirmed.value) return;
+    }
+    let failed = 0;
+    const undoBatch = beginThreadUndoBatch();
+    const queue = [...candidates];
+    // A few at a time, so a long shelf does not flood the connection.
+    await Promise.all(
+      Array.from({ length: Math.min(ARCHIVE_ALL_CONCURRENCY, queue.length) }, async () => {
+        for (let ref = queue.shift(); ref; ref = queue.shift()) {
+          // The shelf can change during the dialog or the batch; only still-settled threads go.
+          const thread = readThreadShell(ref);
+          if (
+            !thread ||
+            thread.archivedAt != null ||
+            thread.settledOverride !== "settled" ||
+            !threadRuntimeCanArchive(thread.runtime) ||
+            !canOperateThreads([thread])
+          ) {
+            continue;
+          }
+          const result = await archiveThread(ref, { undoBatch });
+          if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) failed += 1;
+        }
+      }),
+    ).finally(undoBatch.close);
+    if (failed > 0) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt(
+            "{count, plural, one {Failed to archive {count} thread} other {Failed to archive {count} threads}}",
+            { count: failed },
+          ),
+        }),
+      );
+    }
+  };
+  const archiveAllSettled = async () => {
+    if (archivingAllSettledRef.current) return;
+    const candidates = archivableSettledThreads.map((thread) =>
+      scopeThreadRef(thread.environmentId, thread.id),
+    );
+    if (candidates.length === 0) return;
+    archivingAllSettledRef.current = true;
+    await archiveSettledThreads(candidates).finally(() => {
+      archivingAllSettledRef.current = false;
+    });
+  };
+
   const viewed = newThreadContext.activeThread ?? newThreadContext.activeDraftThread;
   const hasEnvironmentFilter = excludedEnvironmentIds.size > 0;
   const canReuseCurrentProject = shouldCreateNewThreadInCurrentProject(
@@ -4160,8 +4230,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         const threadKey = scopedThreadKey(
                           scopeThreadRef(thread.environmentId, thread.id),
                         );
+                        // Project folders keep every row to one line, pinned ones included.
                         const isCard =
-                          section === "active" || section === "pinned" || section === "working";
+                          !boringSidebarEnabled &&
+                          (section === "active" || section === "pinned" || section === "working");
                         const outline = outlines.get(threadKey);
                         const rowVariant = outline
                           ? "outline"
@@ -4510,6 +4582,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 )}
                                 label={gt("Settled", { $context: "sidebar section" })}
                                 count={settledCount}
+                                action={
+                                  archivableSettledThreads.length > 0 && from === null ? (
+                                    <SidebarArchiveAllButton onClick={archiveAllSettled} />
+                                  ) : undefined
+                                }
                                 dragging={from !== null && projectFolders === null}
                                 isDropTarget={dragTargetSection === "settled"}
                                 toggle={{

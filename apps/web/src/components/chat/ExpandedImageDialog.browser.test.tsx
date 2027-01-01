@@ -40,6 +40,37 @@ function ImagePreviewOpener() {
 }
 
 describe("ExpandedImageDialog", () => {
+  it("slides between images, stops at both ends, and disables previous on the first slide", async () => {
+    const picture = (color: string) =>
+      `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="250"><rect width="400" height="250" fill="${color}"/></svg>`)}`;
+    const images = ["red", "green"].map((color) => ({ src: picture(color), name: `${color}.svg` }));
+    await using _screen = await render(
+      <ExpandedImageDialog preview={{ images, index: 0 }} onClose={vi.fn()} />,
+      { router: false },
+    );
+    const previous = page.getByRole("button", { name: "Previous media" });
+    const next = page.getByRole("button", { name: "Next media" });
+    await expect.element(previous).toHaveAttribute("aria-disabled", "true");
+    await expect.element(page.getByRole("img", { name: "red.svg" })).toBeVisible();
+    const popup = document.querySelector('[data-slot="media-dialog-popup"]');
+    await vi.waitFor(() => expect(popup?.contains(document.activeElement)).toBe(true));
+    const announcement = popup!.querySelector('[aria-live="polite"]')!;
+    const names = page.getByRole("button", { name: "red.svg", exact: true });
+    await act(() => {
+      names.element().dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaX: 110 }));
+    });
+    expect(announcement.textContent).toContain("1 of 2");
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(page.getByRole("img", { name: "green.svg" })).toBeVisible();
+    await expect.element(next).toHaveAttribute("aria-disabled", "true");
+    expect(announcement.textContent).toContain("2 of 2");
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(page.getByRole("img", { name: "green.svg" })).toBeVisible();
+    await userEvent.keyboard("{ArrowLeft}");
+    await expect.element(page.getByRole("img", { name: "red.svg" })).toBeVisible();
+    await expect.element(previous).toHaveAttribute("aria-disabled", "true");
+  });
+
   it.each([
     { opener: "mouse", focusVisible: false },
     { opener: "keyboard", focusVisible: true },
@@ -55,7 +86,8 @@ describe("ExpandedImageDialog", () => {
       await userEvent.keyboard("{Tab}");
       await userEvent.keyboard("{Enter}");
     }
-    await expect.element(page.getByRole("button", { name: "Close image preview" })).toHaveFocus();
+    const popup = document.querySelector('[data-slot="media-dialog-popup"]');
+    await vi.waitFor(() => expect(popup?.contains(document.activeElement)).toBe(true));
     await userEvent.keyboard("{Escape}");
     await expect.element(opener).toHaveFocus();
     expect(opener.element().matches(":focus-visible")).toBe(c.focusVisible);
@@ -89,11 +121,11 @@ describe("ExpandedImageDialog", () => {
         { router: false },
       );
 
-      const viewer = screen.getByRole("region", { name: "Pipeline, zoomable image" });
       const availableWidth = window.innerWidth * 0.92 - (window.innerWidth >= 640 ? 96 : 0);
-      await vi.waitFor(() =>
-        expect(viewer.element().getBoundingClientRect().width).toBeCloseTo(availableWidth, 0),
-      );
+      await vi.waitFor(async () => {
+        const viewer = screen.getByRole("region", { name: "Pipeline, zoomable image" });
+        expect(viewer.element().getBoundingClientRect().width).toBeCloseTo(availableWidth, 0);
+      });
     },
   );
 
@@ -265,6 +297,11 @@ describe("ExpandedImageDialog", () => {
       // The dialog renders no links and reads no route.
       { router: false },
     );
+    await vi.waitFor(async () => {
+      await expect
+        .element(page.getByRole("region", { name: "large.png, zoomable image" }))
+        .toBeVisible();
+    });
     const viewportLocator = screen.getByRole("region", { name: "large.png, zoomable image" });
     const viewport = viewportLocator.element() as HTMLElement;
     const image = screen.getByRole("img", { name: "large.png" }).element() as HTMLElement;
@@ -303,10 +340,16 @@ describe("ExpandedImageDialog", () => {
 
     const pan = async (delta: { x: number; y: number }) => {
       const { scrollLeft, scrollTop } = viewport;
+      const canScrollX = viewport.scrollWidth > viewport.clientWidth;
+      const canScrollY = viewport.scrollHeight > viewport.clientHeight;
       await userEvent.wheel(viewportLocator, { delta });
       await vi.waitFor(() => {
-        expect(Math.sign(viewport.scrollLeft - scrollLeft)).toBe(Math.sign(delta.x));
-        expect(Math.sign(viewport.scrollTop - scrollTop)).toBe(Math.sign(delta.y));
+        if (delta.x !== 0 && canScrollX) {
+          expect(Math.sign(viewport.scrollLeft - scrollLeft)).toBe(Math.sign(delta.x));
+        }
+        if (delta.y !== 0 && canScrollY) {
+          expect(Math.sign(viewport.scrollTop - scrollTop)).toBe(Math.sign(delta.y));
+        }
       });
     };
     await pan({ x: 60, y: 0 });

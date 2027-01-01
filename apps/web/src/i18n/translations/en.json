@@ -2436,7 +2436,6 @@
   "7e072f3b5535dc99": "Exit full screen",
   "aeac6844ac2cde59": "Plain text",
   "d1d2b3130458bf2e": "Assembly",
-  "06ca993fa4236249": "Ask anything. @ files, $ skills, / commands",
   "279a7589a1c78b0d": "Context menu",
   "54f1a9e3c9e146cd": "Editor",
   "c3b46a31a4d3999b": "Open in editor",
@@ -11983,5 +11982,16 @@
   "faa3bb26abb39c93": "Review guide failed",
   "b7df38b7d8792d78": "Open guide",
   "9e91e9a77b664e4e": "Could not start a review guide",
-  "f0317add16046282": "Check the review guide model in Settings → Source control & issues."
+  "f0317add16046282": "Check the review guide model in Settings → Source control & issues.",
+  "c58de03dc8a8b8fe": "Ask anything, @ files, / commands and skills",
+  "5ae02c83ba99f9db": "{count, plural, one {Archive {count} settled thread?} other {Archive {count} settled threads?}}",
+  "a54ff90785bc20e2": "{count, plural, one {Failed to archive {count} thread} other {Failed to archive {count} threads}}",
+  "3985301e8c3932e7": "Image {number}",
+  "ca93936a664ee487": "← → or swipe to switch · Esc to close",
+  "ad2e069840f4828e": "All matching skills",
+  "b8fe4f5f2cc06f61": "All skills",
+  "30b9de9bb5ce9839": "All matching commands",
+  "f4ea7bcbd89ade02": "All commands",
+  "d8dc227264bc93d4": "Archive all",
+  "1937beb466afb05f": "Group by project"
 }

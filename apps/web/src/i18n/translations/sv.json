@@ -2436,7 +2436,6 @@
   "7e072f3b5535dc99": "Avsluta helskärm",
   "aeac6844ac2cde59": "Oformaterad text",
   "d1d2b3130458bf2e": "Assembly",
-  "06ca993fa4236249": "Fråga vad som helst. @ filer, $ färdigheter, / kommandon",
   "279a7589a1c78b0d": "Snabbmeny",
   "54f1a9e3c9e146cd": "Redigerare",
   "c3b46a31a4d3999b": "Öppna i redigerare",
@@ -11996,5 +11995,16 @@
   "faa3bb26abb39c93": "Granskningsguiden misslyckades",
   "b7df38b7d8792d78": "Öppna guiden",
   "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide",
-  "f0317add16046282": "Kontrollera modellen för granskningsguider i Inställningar → Versionshantering och ärenden."
+  "f0317add16046282": "Kontrollera modellen för granskningsguider i Inställningar → Versionshantering och ärenden.",
+  "ca93936a664ee487": "← → eller svep för att byta · Esc för att stänga",
+  "f4ea7bcbd89ade02": "Alla kommandon",
+  "3985301e8c3932e7": "Bild {number}",
+  "5ae02c83ba99f9db": "Arkivera avslutade trådar ({count})?",
+  "d8dc227264bc93d4": "Arkivera alla",
+  "1937beb466afb05f": "Gruppera efter projekt",
+  "b8fe4f5f2cc06f61": "Alla färdigheter",
+  "30b9de9bb5ce9839": "Alla matchande kommandon",
+  "c58de03dc8a8b8fe": "Fråga vad som helst, @ för filer, / för kommandon och färdigheter",
+  "ad2e069840f4828e": "Alla matchande färdigheter",
+  "a54ff90785bc20e2": "Kunde inte arkivera trådar ({count})"
 }

@@ -65,6 +65,8 @@ export function ThreadDetailsBlocks(props: {
     if (last && block.group !== null && last[0]!.group === block.group) last.push(block);
     else runs.push([block]);
   }
+  // A custom order can split the usage blocks; only the first of their runs is headed.
+  const firstUsageRun = runs.findIndex((run) => run[0]!.group === "usage");
   // A block that renders nothing is hidden by CSS. Left in the list, its zero-size box throws
   // its neighbors' drag offsets off the card, so a drag skips it. Content can come and go mid-drag.
   const syncHiddenBlocks = () => {
@@ -90,7 +92,11 @@ export function ThreadDetailsBlocks(props: {
       ),
     });
   };
-  const groupTitles = { workspace: gt("Workspace"), versionControl: gt("Version Control") };
+  const groupTitles = {
+    workspace: gt("Workspace"),
+    versionControl: gt("Version Control"),
+    usage: gt("Usage"),
+  };
   const sortableIds = sameIdsAsBefore(
     shown.map((block) => block.id).filter((id) => !hiddenWhileDragging.has(id)),
   );
@@ -191,10 +197,17 @@ export function ThreadDetailsBlocks(props: {
                   <ThreadDetailsSection
                     headingId={`thread-details-${run[0]!.id}-group-heading`}
                     title={groupTitles[group]}
-                    showHeading={false}
+                    showHeading={group === "usage" && index === firstUsageRun}
                     separated={false}
                   >
-                    <div className="flex flex-col">{rows}</div>
+                    <div
+                      className={cn(
+                        "flex flex-col",
+                        group === "usage" && "rounded-lg bg-foreground/[0.035] py-1",
+                      )}
+                    >
+                      {rows}
+                    </div>
                   </ThreadDetailsSection>
                 )}
               </div>

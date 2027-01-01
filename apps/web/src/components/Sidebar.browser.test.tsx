@@ -1190,6 +1190,66 @@ describe("sidebar settled placement", () => {
   });
 });
 
+describe("sidebar settled archive all", () => {
+  it("archives every settled thread without toggling the shelf", async () => {
+    using stack = new DisposableStack();
+    const activeProject = project("active");
+    const threads = [0, 1, 2].map((index) => ({
+      ...threadShell(activeProject.id, index),
+      settledOverride: "settled" as const,
+      settledAt: "2026-01-01T00:00:00.000Z",
+    }));
+    const keys = threads.map((thread) =>
+      scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+    );
+    stack.defer(() => {
+      for (const key of keys) ThreadUndo.invalidate("archive", key);
+    });
+    const archive = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(
+      new Set([activeProject.environmentId]),
+    );
+    vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
+    vi.mocked(useOrchestrationCommand).mockReturnValue(archive);
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    vi.mocked(readThreadShell).mockImplementation(
+      (ref) => threads.find((thread) => thread.id === ref.threadId) ?? null,
+    );
+    stack.defer(() => {
+      vi.mocked(readEnvironmentScope).mockReset();
+      vi.mocked(readThreadShell).mockReset();
+      vi.mocked(useProjects).mockReset();
+      vi.mocked(useQuietThreadShells).mockReset();
+      vi.mocked(useServerConfigEnvironmentIds).mockReset();
+      vi.mocked(readEnvironmentServerConfigLoaded).mockReset();
+      vi.mocked(useOrchestrationCommand).mockReset();
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: "/" },
+    );
+    const shelf = () =>
+      screen.container.querySelector<HTMLElement>('[data-sidebar-row="shelf:settled"]');
+    const archiveAll = () =>
+      screen.container.querySelector<HTMLElement>('[data-testid="sidebar-settled-archive-all"]');
+    await expect.poll(archiveAll).not.toBeNull();
+    const expanded = shelf()!.getAttribute("aria-expanded");
+
+    await act(() => archiveAll()!.click());
+
+    await expect.poll(() => archive.mock.calls.length).toBe(3);
+    expect(archive.mock.calls.map(([call]) => call.input.threadId).toSorted()).toEqual(
+      threads.map((thread) => thread.id).toSorted(),
+    );
+    expect(shelf()!.getAttribute("aria-expanded")).toBe(expanded);
+  });
+});
+
 async function useDesktopViewport() {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   await page.viewport(1280, 800);
@@ -1218,13 +1278,13 @@ describe("sidebar thread card layout", () => {
   const RUNNING_TERMINALS = ["term-1"];
   // Heights per thread state, in the order above, including the li's py-0.5.
   it.each([
-    { name: "default", layout: {}, heights: [82, 82, 82, 82, 82] },
+    { name: "default", layout: {}, heights: [40, 40, 40, 40, 40] },
     // Heights are measured back at the 16px default, so the card must scale with its contents.
     {
       name: "default, 20px interface font",
       layout: {},
       fontSize: 20,
-      heights: [82, 82, 82, 82, 82],
+      heights: [40, 40, 40, 40, 40],
     },
     {
       name: "everything on one line",

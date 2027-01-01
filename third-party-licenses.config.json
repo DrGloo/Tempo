@@ -1,6 +1,18 @@
 {
   "customNotices": [
     {
+      "name": "J3 Code interface components",
+      "bundles": ["desktop", "web"],
+      "license": "MIT",
+      "sourceUrl": "https://github.com/jeremy-prt/j3-code/tree/11ab8cac29a5983aea6185e6922d11e2e7a9212c",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2026 T3 Tools Inc."]
+        }
+      ]
+    },
+    {
       "bundles": ["desktop", "mobile"],
       "license": "MIT",
       "name": "Apple Speech engine (adapted from @react-native-ai/apple)",
