@@ -10,6 +10,7 @@ import {
 } from "@drgloo/contracts/baseSchemas";
 import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
+import * as NodeAssert from "node:assert";
 import { describe, expect, it } from "vite-plus/test";
 import {
   formatWorkingDurationLabel,
@@ -28,12 +29,19 @@ const environmentId = EnvironmentId.make("environment-v2");
 describe("V2 client presentation", () => {
   it("changes the shown working duration exactly when its label changes", () => {
     let changes = 0;
+    let previousLabel = formatWorkingDurationLabel(-1_250);
+    let previousShown = workingDurationShownMs(-1_250);
+    let shownLabel = formatWorkingDurationLabel(previousShown);
     for (let ms = -1_000; ms <= 2 * 60 * 60 * 1_000; ms += 250) {
       const shown = workingDurationShownMs(ms);
-      expect(formatWorkingDurationLabel(shown)).toBe(formatWorkingDurationLabel(ms));
-      const labelChanged = formatWorkingDurationLabel(ms) !== formatWorkingDurationLabel(ms - 250);
-      expect(shown !== workingDurationShownMs(ms - 250)).toBe(labelChanged);
+      const label = formatWorkingDurationLabel(ms);
+      const labelChanged = label !== previousLabel;
+      if (shown !== previousShown) shownLabel = formatWorkingDurationLabel(shown);
+      NodeAssert.strictEqual(shownLabel, label);
+      NodeAssert.strictEqual(shown !== previousShown, labelChanged);
       if (labelChanged) changes++;
+      previousLabel = label;
+      previousShown = shown;
     }
     // Each second up to 59s, then each minute up to 2h 0m.
     expect(changes).toBe(59 + 120);
