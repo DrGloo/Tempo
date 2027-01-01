@@ -1,3 +1,4 @@
+export * as BackgroundActivity from "./backgroundActivity.ts";
 export * from "./client.ts";
 export * from "./clientGroup.ts";
 export * from "./http.ts";

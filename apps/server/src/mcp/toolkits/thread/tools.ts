@@ -7,6 +7,7 @@ import {
   ThreadId,
   NodeId,
   RunId,
+  RunAttemptId,
   NonNegativeInt,
   PositiveInt,
   ProjectId,
@@ -20,6 +21,8 @@ import {
   ThreadGroup,
 } from "@drgloo/contracts/orchestrationV2";
 import {
+  OrchestratorMcpDelegationClaimsInput,
+  OrchestratorMcpDelegationClaimsResult,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   OrchestratorMcpModelSelection,
@@ -121,7 +124,7 @@ const QUEUE_READ_ACTIONS = ["list", "read"] as const;
 const QueueTool = Tool.make("tempo_queue", {
   ...commandTool,
   description:
-    "Manage a thread's queue. Omit `threadId` for this thread. list: send order, paged by `cursor` and `limit`. read: up to 16,000 chars of one. edit: replace its `text`; attachments stay. cancel. reorder: before `beforeRunId`, or last with null. promote_to_steer: steer with it now. resume a `held` queue.",
+    "Queued messages (default: this thread). list: send order (cursor, limit). read: 16,000 chars max. edit: text only. cancel. reorder: beforeRunId (null for last). promote_to_steer: steer now. resume: release a held queue. Only if asked to interrupt for a skill, pass list's targetRunId and restartForSkillAttemptId.",
   parameters: Schema.Struct({
     action: Schema.Literals([
       ...QUEUE_READ_ACTIONS,
@@ -137,6 +140,7 @@ const QueueTool = Tool.make("tempo_queue", {
     text: Schema.optional(Schema.String.check(Schema.isMaxLength(100000))),
     beforeRunId: Schema.optional(Schema.NullOr(RunId)).annotateKey({ advertiseNull: true }),
     targetRunId: Schema.optional(RunId),
+    restartForSkillAttemptId: Schema.optional(RunAttemptId),
     cursor: Schema.optional(NonNegativeInt),
     limit: Schema.optional(clampedPositiveInt(100)),
   }),
@@ -145,6 +149,8 @@ const QueueTool = Tool.make("tempo_queue", {
       held: Schema.Boolean,
       items: Schema.Array(queueEntry),
       nextCursor: Schema.NullOr(NonNegativeInt),
+      targetRunId: Schema.optional(RunId),
+      restartForSkillAttemptId: Schema.optional(RunAttemptId),
     }),
     queueEntry,
     OrchestrationV2DispatchCommandResult,
@@ -254,7 +260,7 @@ const ThreadTransferTool = Tool.make("tempo_thread_transfer", {
 const ThreadSearchTool = Tool.make("tempo_thread_search", {
   ...commandTool,
   description:
-    "Search active non-subagent threads by title, branch, PR, project, then messages. `projectId`: one project, else yours, else all outside a thread. Not exhaustive.",
+    "Search active non-subagent threads by title, branch, PR, project, then messages. `projectId` default: yours; all outside a thread. `limit`: 1-50. Not exhaustive.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     ...OrchestrationSearchThreadsInput.fields,
@@ -315,6 +321,18 @@ const SubmitOutputTool = Tool.make("tempo_submit_output", {
   .annotate(Tool.Destructive, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const ThreadDelegationClaimsTool = Tool.make("tempo_thread_delegation_claims", {
+  ...commandTool,
+  description:
+    "List the threads here that claim a parent in `parentEnvironmentId`, or release the claims in `release` so those threads stand on their own.",
+  parameters: OrchestratorMcpDelegationClaimsInput,
+  success: OrchestratorMcpDelegationClaimsResult,
+  dependencies: [...commandTool.dependencies, RemoteDelegation.RemoteDelegation],
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
+
 export const ThreadToolkit = Toolkit.make(
   ScheduledTaskRunTool,
   ThreadSearchTool,
@@ -325,4 +343,5 @@ export const ThreadToolkit = Toolkit.make(
   PendingRequestTool,
   QueueTool,
   SubmitOutputTool,
+  ThreadDelegationClaimsTool,
 );

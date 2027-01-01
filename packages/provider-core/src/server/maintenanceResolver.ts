@@ -13,7 +13,11 @@ import { stripAppImageRuntimeEnv } from "@drgloo/shared/appImageRuntimeEnv";
 import { compareSemverVersions, satisfiesSemverRange } from "@drgloo/shared/semver";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import { causeErrorTag } from "@drgloo/shared/observability";
-import { resolveCommandPath, resolveSpawnCommand } from "@drgloo/shared/shell";
+import {
+  CommandResolutionCache,
+  resolveCommandPath,
+  resolveSpawnCommand,
+} from "@drgloo/shared/shell";
 import * as Arr from "effect/Array";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
@@ -1350,8 +1354,10 @@ const resolveNpmGlobalPrefix = Effect.fn("resolveNpmGlobalPrefix")(function* (
   const hasManifest = (prefix: string) =>
     exists(path.join(prefix, "node_modules", ...packageName.split("/"), "package.json"));
   // Windows npm shims sit beside node_modules; POSIX project checkouts can mimic this layout.
+  // npm writes only `<name>`, `<name>.cmd` and `<name>.ps1`, so it never updates an .exe beside them.
   const shimDir = path.dirname(context.resolvedCommandPath);
-  if (yield* hasManifest(shimDir)) {
+  const isNpmShim = /^(?:\.cmd|\.ps1)?$/i.test(path.extname(context.resolvedCommandPath));
+  if (isNpmShim && (yield* hasManifest(shimDir))) {
     return shimDir;
   }
   // A native binary sits below `<prefix>\node_modules\<pkg>\`. Only a global install also has
@@ -1569,7 +1575,8 @@ export const makeCachedProviderMaintenanceResolution = Effect.fn(
   const cache = yield* Cache.make({
     capacity: 1,
     timeToLive: MAINTENANCE_CAPABILITIES_CACHE_TTL,
-    lookup: () => resolve,
+    // A fresh check must see installers added or removed since the last PATH lookup.
+    lookup: () => resolve.pipe(Effect.provideService(CommandResolutionCache, new Map())),
   });
   const cached = Cache.get(cache, undefined);
   return (options?: { readonly fresh?: boolean }) =>

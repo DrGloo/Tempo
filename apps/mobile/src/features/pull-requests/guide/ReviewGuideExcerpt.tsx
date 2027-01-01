@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Pressable, View } from "react-native";
 import type { FileDiffMetadata } from "@pierre/diffs";
 import type { PullRequestReviewGuideExcerpt } from "@drgloo/contracts/pullRequestReviewGuide";
-import { excerptRows, fileDiffRows, rowsToPatch } from "@drgloo/client-runtime/review-guide-tour";
+import { fileDiffExcerpt, rowsToPatch } from "@drgloo/client-runtime/review-guide-tour";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { resolveNativeReviewDiffView } from "../../diffs/nativeReviewDiffSurface";
@@ -144,7 +144,7 @@ function excerptPatch(
     return rowsToPatch(
       excerpt.path,
       file.prevName ?? excerpt.path,
-      excerptRows(fileDiffRows(file), excerpt),
+      fileDiffExcerpt(file, excerpt).rows,
     );
   } catch {
     return "";

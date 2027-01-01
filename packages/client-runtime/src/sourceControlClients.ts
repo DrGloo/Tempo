@@ -7,14 +7,17 @@ import {
   type SourceControlDefinition,
 } from "@drgloo/source-control-core/shared/definition";
 import type { RepositoryIdentity } from "@drgloo/contracts/environment";
-import { PullRequestUnavailableError } from "@drgloo/contracts/pullRequest";
+import {
+  type PullRequestReferenceSigil,
+  PullRequestUnavailableError,
+} from "@drgloo/contracts/pullRequest";
 import type { ServerSettings } from "@drgloo/contracts/settings";
 import type {
   SourceControlAppAccessInput,
   SourceControlProviderDiscoveryItem,
   SourceControlProviderKind,
 } from "@drgloo/contracts/sourceControl";
-import { parseGitRemoteRepository } from "@drgloo/shared/git";
+import { decodeGitRemotePathSeparators, parseGitRemoteRepository } from "@drgloo/shared/git";
 import * as Option from "effect/Option";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
@@ -38,6 +41,11 @@ export {
 } from "@drgloo/source-control-core/shared/definition";
 
 export const sourceControlClients = builtInSourceControlDefinitions;
+
+/** What a host writes before a change request's number, as GitLab's `!12`. */
+export function changeRequestSigil(kind: string | null | undefined): PullRequestReferenceSigil {
+  return sourceControlClients.get(kind).changeRequestSigil ?? "#";
+}
 
 /**
  * What a forge is called where someone chooses or sets it up. Older servers report "Bitbucket" for
@@ -135,8 +143,7 @@ export function appSignInTargetForRemote(remoteUrl: string): {
   if (parsed === null || definition === undefined || appSignIn === undefined) return null;
   if (!appSignIn.hosts.includes(parsed.host)) return null;
   // The parser lowercases; keep the remote's own casing for display when it names the same path.
-  const asWritten = remoteUrl
-    .trim()
+  const asWritten = decodeGitRemotePathSeparators(remoteUrl.trim())
     .replace(/\.git\/?$/i, "")
     .split(/[/:]/)
     .slice(-2)

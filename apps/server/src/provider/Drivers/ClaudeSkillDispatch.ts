@@ -1,7 +1,7 @@
 import type { ServerProviderSkill } from "@drgloo/contracts/server";
 import { composerContextProviderGeneratedSpans } from "@drgloo/shared/composerContextReferences";
 import { userTextOfExpandedCitations } from "@drgloo/shared/assistantCitations";
-import { SKILL_MENTION_PATTERN } from "@drgloo/shared/composerInlineTokens";
+import { matchSkillMentions } from "@drgloo/shared/composerInlineTokens";
 
 /**
  * Claude expands one skill per message only when `/name` starts the text block.
@@ -10,10 +10,7 @@ import { SKILL_MENTION_PATTERN } from "@drgloo/shared/composerInlineTokens";
  */
 
 export function hasClaudeSkillMention(text: string, mentionsFrom = 0): boolean {
-  for (const match of text.matchAll(SKILL_MENTION_PATTERN)) {
-    if ((match.index ?? 0) + (match[1]?.length ?? 0) >= mentionsFrom) return true;
-  }
-  return false;
+  return matchSkillMentions(text).some((mention) => mention.start >= mentionsFrom);
 }
 
 export type ClaudeSkillTarget = Pick<ServerProviderSkill, "path" | "userInvocationOnly">;
@@ -44,13 +41,11 @@ export function planClaudeSkillDispatch(
 ): ClaudeSkillDispatch | undefined {
   // Attached context is data the user did not type, so a `$name` in it never runs a skill.
   const generated = composerContextProviderGeneratedSpans(prompt);
-  const mentions = [...prompt.matchAll(SKILL_MENTION_PATTERN)].flatMap((match) => {
-    const name = match[2] ?? "";
+  const mentions = matchSkillMentions(prompt).flatMap(({ name, start, end }) => {
     const skill = skills.get(name);
-    const start = (match.index ?? 0) + (match[1]?.length ?? 0);
     if (!skill || start < mentionsFrom) return [];
     if (generated.some((span) => start >= span.start && start < span.end)) return [];
-    return [{ name, skill, start, end: (match.index ?? 0) + match[0].length }];
+    return [{ name, skill, start, end }];
   });
   const last = mentions.at(-1);
   if (!last) {

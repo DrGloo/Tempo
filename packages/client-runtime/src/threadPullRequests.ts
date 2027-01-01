@@ -1,10 +1,12 @@
 import type { PullRequestSummary } from "@drgloo/contracts/pullRequest";
 import type { ThreadPullRequestLink } from "@drgloo/contracts/threadPullRequest";
+import { msg } from "gt-i18n";
 import { graphemeCutIndex } from "@drgloo/shared/String";
 import {
   makeThreadPullRequests,
   pullRequestListLines,
   type PullRequestListLine,
+  type ThreadPullRequestBadge,
 } from "@drgloo/source-control-core/shared/threadPullRequests";
 
 import { sourceControlClients } from "./sourceControlClients.ts";
@@ -34,6 +36,21 @@ export const {
   isThreadPullRequestDismissed,
   applyThreadPullRequestLinkUpdate,
 } = makeThreadPullRequests(sourceControlClients);
+
+export function threadPullRequestCountLabel(
+  badge: ThreadPullRequestBadge,
+  term: "pr" | "mr" | "cr",
+) {
+  return badge.kind === "stack"
+    ? msg(
+        "{term, select, mr {Merge requests in stack} cr {Change requests in stack} other {Pull requests in stack}}: {count}",
+        { term, count: badge.layers },
+      )
+    : msg(
+        "{term, select, mr {Merge requests} cr {Change requests} other {Pull requests}}: {count}",
+        { term, count: badge.others + 1 },
+      );
+}
 
 type ProjectThread = Parameters<typeof threadPullRequestsOf>[0] & { readonly projectId: string };
 

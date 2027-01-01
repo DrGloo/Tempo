@@ -74,8 +74,14 @@ function makeTestStores() {
 
   const dbService = MobileDatabase.MobileDatabase.of({
     loadCache: () => Effect.succeedNone,
+    loadCacheRow: () => Effect.succeedNone,
+    readAhead: () => {},
+    cacheRevision: () => 0,
+    clearCount: () => 0,
     listCache: () => Effect.succeed([]),
     saveCache: () => Effect.void,
+    saveCaches: () => Effect.succeed(true),
+    addHomeRow: () => Effect.void,
     removeCache: () => Effect.void,
     clearCacheKind: () => Effect.void,
     clearEnvironmentCache: () => Effect.void,

@@ -2,12 +2,13 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
 
 import { claudeTaskOutputRoot, tailClaudeTaskOutput } from "./ClaudeTaskOutputTail.ts";
-import * as Fiber from "effect/Fiber";
 
 const SESSION_ID = "0c91bb28-9e89-4889-bd22-3de9880233d3";
 const TASK_ID = "bk6xreeye";
@@ -16,8 +17,10 @@ const makeTaskFile = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "claude-task-output-" });
-  const tasks = path.join(root, "-private-tmp-project", SESSION_ID, "tasks");
-  return { root, tasks, file: path.join(tasks, `${TASK_ID}.output`) };
+  const ownDir = path.join(root, "-private-tmp-project");
+  const projectDir = yield* Ref.make(ownDir);
+  const tasks = path.join(ownDir, SESSION_ID, "tasks");
+  return { root, projectDir, tasks, file: path.join(tasks, `${TASK_ID}.output`) };
 });
 
 // TestClock cannot interleave with real filesystem I/O; tests that wait on a poll use the live clock.
@@ -26,10 +29,11 @@ describe("tailClaudeTaskOutput", () => {
     Effect.scoped(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
-        const { root, tasks, file } = yield* makeTaskFile;
+        const { root, projectDir, tasks, file } = yield* makeTaskFile;
         const chunks = yield* Queue.unbounded<string>();
         yield* tailClaudeTaskOutput({
           root,
+          projectDir,
           fallbackRoots: Effect.succeed([]),
           sessionId: SESSION_ID,
           taskId: TASK_ID,
@@ -57,7 +61,7 @@ describe("tailClaudeTaskOutput", () => {
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const { root, tasks } = yield* makeTaskFile;
+        const { root, projectDir, tasks } = yield* makeTaskFile;
         // The files the crafted ids resolve to, outside the session's tasks directory.
         const outsideFiles = [
           path.join(root, "outside", "tasks", `${TASK_ID}.output`),
@@ -74,6 +78,7 @@ describe("tailClaudeTaskOutput", () => {
         yield* tailClaudeTaskOutput({
           ...ids,
           root,
+          projectDir,
           fallbackRoots: Effect.succeed([]),
           stop,
           onChunk: (chunk) => Effect.sync(() => chunks.push(chunk)),
@@ -87,7 +92,7 @@ describe("tailClaudeTaskOutput", () => {
     Effect.scoped(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
-        const { root, tasks, file } = yield* makeTaskFile;
+        const { root, projectDir, tasks, file } = yield* makeTaskFile;
         yield* fileSystem.makeDirectory(tasks, { recursive: true });
         // End the first read inside the two-byte é.
         yield* fileSystem.writeFile(file, new TextEncoder().encode("café").subarray(0, 4));
@@ -95,6 +100,7 @@ describe("tailClaudeTaskOutput", () => {
         const stop = yield* Deferred.make<void>();
         yield* tailClaudeTaskOutput({
           root,
+          projectDir,
           sessionId: SESSION_ID,
           taskId: TASK_ID,
           fallbackRoots: Effect.succeed([]),
@@ -114,12 +120,13 @@ describe("tailClaudeTaskOutput", () => {
     Effect.scoped(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
-        const { root, tasks, file } = yield* makeTaskFile;
+        const { root, projectDir, tasks, file } = yield* makeTaskFile;
         yield* fileSystem.makeDirectory(tasks, { recursive: true });
         yield* fileSystem.writeFileString(file, "start\n");
         const chunks = yield* Queue.unbounded<string>();
         yield* tailClaudeTaskOutput({
           root,
+          projectDir,
           fallbackRoots: Effect.die("settings are read only when the file is missing"),
           sessionId: SESSION_ID,
           taskId: TASK_ID,
@@ -141,7 +148,7 @@ describe("tailClaudeTaskOutput", () => {
   it.effect("reads what was written last when the tool result stops it", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
-      const { root, tasks, file } = yield* makeTaskFile;
+      const { root, projectDir, tasks, file } = yield* makeTaskFile;
       yield* fileSystem.makeDirectory(tasks, { recursive: true });
       yield* fileSystem.writeFileString(file, "one\n");
       const chunks: Array<string> = [];
@@ -149,6 +156,7 @@ describe("tailClaudeTaskOutput", () => {
       const first = yield* Deferred.make<void>();
       const fiber = yield* tailClaudeTaskOutput({
         root,
+        projectDir,
         sessionId: SESSION_ID,
         taskId: TASK_ID,
         fallbackRoots: Effect.succeed([]),
@@ -186,8 +194,10 @@ describe("tailClaudeTaskOutput", () => {
           { sessionId: "../../outside", taskId: TASK_ID },
           { sessionId: SESSION_ID, taskId: `../../../../outside/tasks/${TASK_ID}` },
         ]) {
+          const projectDir = yield* Ref.make(path.join(root, "-private-tmp-project"));
           yield* tailClaudeTaskOutput({
             root,
+            projectDir,
             ...ids,
             fallbackRoots: Effect.succeed([]),
             stop,
@@ -197,6 +207,73 @@ describe("tailClaudeTaskOutput", () => {
         assert.deepEqual(chunks, []);
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live(
+    "searches the other checkouts' folders once, then goes straight to the one it found",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const { root, projectDir } = yield* makeTaskFile;
+          const tasks = path.join(root, "-hashed-project", SESSION_ID, "tasks");
+          yield* fileSystem.makeDirectory(tasks, { recursive: true });
+          for (const other of ["-another-checkout", "-zz-checkout"]) {
+            yield* fileSystem.makeDirectory(path.join(root, other));
+          }
+          yield* fileSystem.writeFileString(path.join(tasks, "first.output"), "first\n");
+          yield* fileSystem.writeFileString(path.join(tasks, "second.output"), "second\n");
+          const searches: Array<string> = [];
+          const lookups = yield* Queue.unbounded<string>();
+          const tail = Effect.fnUntraced(function* (taskId: string) {
+            const chunks: Array<string> = [];
+            const stop = yield* Deferred.make<void>();
+            const fiber = yield* tailClaudeTaskOutput({
+              root,
+              projectDir,
+              fallbackRoots: Effect.succeed([]),
+              sessionId: SESSION_ID,
+              taskId,
+              stop,
+              onChunk: (chunk) => Effect.sync(() => chunks.push(chunk)),
+            }).pipe(
+              Effect.provideService(FileSystem.FileSystem, {
+                ...fileSystem,
+                exists: (file) =>
+                  Queue.offer(lookups, file).pipe(Effect.andThen(fileSystem.exists(file))),
+                readDirectoryEntries: (directory) =>
+                  Effect.suspend(() => {
+                    searches.push(taskId);
+                    return fileSystem.readDirectoryEntries(directory);
+                  }),
+              }),
+              Effect.forkScoped,
+            );
+            return { chunks, stop, fiber };
+          });
+
+          for (const [taskId, text] of [
+            ["first", "first\n"],
+            ["second", "second\n"],
+          ] as const) {
+            const { chunks, stop, fiber } = yield* tail(taskId);
+            yield* Deferred.succeed(stop, undefined);
+            yield* Fiber.join(fiber);
+            assert.deepEqual(chunks, [text]);
+          }
+          assert.deepEqual(searches, ["first"]);
+
+          // Later polls for a file that never appears look in one folder only.
+          yield* Queue.takeAll(lookups);
+          const never = yield* tail("never");
+          const expected = path.join(tasks, "never.output");
+          for (let polls = 0; polls < 4;) if ((yield* Queue.take(lookups)) === expected) polls += 1;
+          yield* Deferred.succeed(never.stop, undefined);
+          yield* Fiber.join(never.fiber);
+          assert.deepEqual(searches, ["first", "never"]);
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
   );
 });
 

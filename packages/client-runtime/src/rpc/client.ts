@@ -505,6 +505,11 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
                       if (options?.onDefect !== undefined && Cause.hasDies(cause)) {
                         return Stream.empty;
                       }
+                      // Closing an RpcClient (e.g. a failed opening route) fails its open streams
+                      // with an interrupt. Park until the next session rather than end for good.
+                      if (Cause.hasInterruptsOnly(cause)) {
+                        return Stream.empty;
+                      }
                       return Stream.failCause(cause);
                     }),
                   ),
@@ -522,7 +527,8 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
   );
 }
 
-function subscribeDynamic<TTag extends EnvironmentSubscriptionRpcTag>(
+/** `makeInput` runs for each session, and a session that ends interrupts it. */
+export function subscribeDynamic<TTag extends EnvironmentSubscriptionRpcTag>(
   tag: TTag,
   makeInput: (session: RpcSession) => Effect.Effect<EnvironmentRpcInput<TTag>>,
   options?: SubscriptionOptions<TTag>,

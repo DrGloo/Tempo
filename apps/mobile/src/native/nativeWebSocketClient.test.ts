@@ -4,9 +4,8 @@ import * as Base64 from "effect/encoding/Base64";
 import * as Socket from "effect/socket/Socket";
 import { vi } from "vite-plus/test";
 
-vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
-
-import * as NativeWebSocket from "./nativeWebSocket.ios";
+import { openLaunchPaintGate, shutLaunchPaintGate } from "../lib/launchPaintGate";
+import * as NativeWebSocket from "./nativeWebSocketClient";
 
 function setup() {
   const listeners = new Map<string, (event: never) => void>();
@@ -508,21 +507,93 @@ describe("NativeWebSocket", () => {
   });
 
   it("snapshots listeners and isolates exceptions during dispatch", () => {
-    const { emit, socket, id } = setup();
-    emit("open", { id });
-    const seen: Array<string> = [];
-    const addedLater = () => seen.push("later");
-    socket.addEventListener("message", () => {
-      seen.push("first");
-      socket.addEventListener("message", addedLater);
-      throw new Error("boom");
-    });
-    socket.addEventListener("message", (event) => {
-      seen.push(`second:${String(event.data)}`);
-    });
+    vi.useFakeTimers();
+    try {
+      const { emit, socket, id } = setup();
+      emit("open", { id });
+      const seen: Array<string> = [];
+      const addedLater = () => seen.push("later");
+      socket.addEventListener("message", () => {
+        seen.push("first");
+        socket.addEventListener("message", addedLater);
+        throw new Error("boom");
+      });
+      socket.addEventListener("message", (event) => {
+        seen.push(`second:${String(event.data)}`);
+      });
 
-    emit("message", { id, text: "hello" });
-    expect(seen).toEqual(["first", "second:hello"]);
+      emit("message", { id, text: "hello" });
+      expect(seen).toEqual(["first", "second:hello"]);
+      expect(() => vi.runAllTimers()).toThrow("boom");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("holds messages for a launch, but not the open, sends or close", () => {
+    const { native, emit, socket, events, id } = setup();
+    shutLaunchPaintGate();
+    try {
+      emit("open", { id });
+      socket.send("request");
+      emit("message", { id, text: "first" });
+      emit("message", { id, text: "second" });
+      expect(native.sendText).toHaveBeenCalledWith(id, "request");
+      expect(events).toEqual([{ type: "open" }]);
+      emit("close", { id, code: 1000, reason: "", wasClean: true });
+      expect(events.slice(1)).toEqual([
+        { type: "message", data: "first" },
+        { type: "message", data: "second" },
+        { type: "close", code: 1000, reason: "", wasClean: true },
+      ]);
+    } finally {
+      openLaunchPaintGate();
+    }
+  });
+
+  it("gives up held messages before the client closes the socket", () => {
+    const { native, emit, socket, events, id } = setup();
+    shutLaunchPaintGate();
+    try {
+      emit("open", { id });
+      emit("message", { id, text: "last" });
+      socket.close();
+      expect(events).toEqual([{ type: "open" }, { type: "message", data: "last" }]);
+      expect(native.close).toHaveBeenCalledOnce();
+      emit("message", { id, text: "late" });
+      openLaunchPaintGate();
+      expect(events).toHaveLength(2);
+    } finally {
+      openLaunchPaintGate();
+    }
+  });
+
+  it("delivers every held message when a listener throws or closes the socket", () => {
+    const { emit, socket, events, id } = setup();
+    const seen: Array<unknown> = [];
+    vi.useFakeTimers();
+    shutLaunchPaintGate();
+    try {
+      // Ahead of the listener that sees what is left.
+      for (const type of ["first", "second"]) {
+        socket.addEventListener("message", (event) => {
+          if (event.data !== type) return;
+          if (type === "second") throw new Error("unreadable");
+          socket.close();
+        });
+      }
+      socket.addEventListener("message", (event) => seen.push(event.data));
+      emit("open", { id });
+      for (const text of ["first", "second", "third"]) emit("message", { id, text });
+      openLaunchPaintGate();
+      emit("message", { id, text: "late" });
+      expect(seen).toEqual(["first", "second", "third"]);
+      expect(events.slice(1).map(({ data }) => data)).toEqual(seen);
+      expect(() => vi.runAllTimers()).toThrow("unreadable");
+    } finally {
+      openLaunchPaintGate();
+      vi.useRealTimers();
+    }
   });
 
   it("closes open sockets and stops listening when disposed", () => {

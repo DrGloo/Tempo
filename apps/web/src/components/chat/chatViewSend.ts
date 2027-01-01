@@ -16,8 +16,10 @@ import {
 import { readLocalApi } from "../../localApi";
 import {
   getUploadedAttachments,
+  readAttachmentUpload,
   refreshExpiredAttachmentUploads,
 } from "../../lib/attachmentUploadQueue";
+import { attachmentUploadFailureText } from "../../lib/attachmentUploadState";
 import { findRevertCheckpoint } from "@drgloo/client-runtime/state/thread-checkpoints";
 import { type ChatMessage } from "../../types";
 import { randomUUID } from "~/lib/utils";
@@ -548,8 +550,14 @@ export function prepareTurnAttachments(input: {
         });
         const uploaded = getUploadedAttachments({ environmentId, images: [attachment] })?.[0];
         if (!uploaded) {
+          const failure = m(
+            msg("Attachment ''{name}'' failed to upload.", { name: attachment.name }),
+          );
+          const upload = readAttachmentUpload(attachment.id);
           throw new Error(
-            m(msg("Attachment ''{name}'' failed to upload.", { name: attachment.name })),
+            upload?.status === "failed"
+              ? `${failure} ${attachmentUploadFailureText(upload, m)}`
+              : failure,
           );
         }
         return uploaded;

@@ -816,6 +816,7 @@ export function CommandPalette(props: {
                   contentMatchByKey,
                   query: search.query,
                 }}
+                onTouchStart={search.holdOrder}
                 keyboardShouldPersistTaps="handled"
                 keyExtractor={(item) => item.key}
                 getFixedItemSize={(_, index) =>

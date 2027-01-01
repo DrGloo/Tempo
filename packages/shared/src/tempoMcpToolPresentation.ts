@@ -485,6 +485,10 @@ const TEMPO_MCP_TOOL_DEFINITIONS = {
     ["Import", "Importing", "Imported", "a thread from another environment"],
     "thread-create",
   ),
+  tempo_thread_delegation_claims: tool(
+    ["Update", "Updating", "Updated", "Tempo thread metadata"],
+    "thread-update",
+  ),
   tempo_project_list: tool(["List", "Listing", "Listed", "projects"], "project-list"),
   tempo_project_read: tool(["Read", "Reading", "Read", "a project"], "project-read"),
   tempo_project_create: tool(

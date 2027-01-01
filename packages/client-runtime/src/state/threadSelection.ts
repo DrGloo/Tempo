@@ -105,18 +105,27 @@ function removeSelectedThreadKeys(
   return changed ? { active: true, phase: base.phase, selectedKeys: next } : state;
 }
 
+/** The selected keys that are available, in selection order. The same set when all of them are. */
+export function availableSelectedKeys(
+  selectedKeys: ReadonlySet<string>,
+  availableKeys: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const next = new Set<string>();
+  for (const key of selectedKeys) {
+    if (availableKeys.has(key)) next.add(key);
+  }
+  return next.size === selectedKeys.size ? selectedKeys : next;
+}
+
 export function pruneThreadSelection(
   state: ThreadSelectionState,
   availableKeys: ReadonlySet<string>,
 ): ThreadSelectionState {
-  if (!state.active || state.selectedKeys.size === 0) return state;
-  let changed = false;
-  const next = new Set<string>();
-  for (const key of state.selectedKeys) {
-    if (availableKeys.has(key)) next.add(key);
-    else changed = true;
-  }
-  return changed ? { active: true, phase: state.phase, selectedKeys: next } : state;
+  if (!state.active) return state;
+  const selectedKeys = availableSelectedKeys(state.selectedKeys, availableKeys);
+  return selectedKeys === state.selectedKeys
+    ? state
+    : { active: true, phase: state.phase, selectedKeys };
 }
 
 export type BulkPrimaryThreadAction = "settle" | "unsettle" | "archive" | null;

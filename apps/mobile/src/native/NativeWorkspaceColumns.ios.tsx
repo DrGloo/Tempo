@@ -2,6 +2,7 @@ import { requireOptionalNativeModule } from "expo";
 import { Platform } from "react-native";
 import { useDeadlinePassed } from "../lib/clock";
 import type { NativeLayoutMetrics } from "../lib/reserved-regions";
+import { knownWithoutHinge } from "./deviceHinge";
 import { useNativeLayoutMetrics, useNativeLayoutMetricsDeadline } from "./native-layout-metrics";
 
 export { NATIVE_METRICS_TIMEOUT_MS } from "./native-layout-metrics";
@@ -30,9 +31,7 @@ export function useNativeWorkspaceColumnsReady() {
     !(Platform.OS === "ios" && Platform.isPad) &&
     !!nativeControls?.ViewPrototypes?.TempoNativeControls_LayoutMetrics &&
     metrics === null &&
-    // Without a hinge the metrics cannot change which navigator renders, and the first ones
-    // arrive 200 ms or more after the first commit, with nothing on screen until then.
-    nativeControls.launchHasHinge !== false;
+    !knownWithoutHinge();
   // Without metrics by the deadline, use the compact navigator rather than staying blank.
   const timedOut = useDeadlinePassed(waiting ? metricsDeadline : null);
   return !waiting || timedOut;

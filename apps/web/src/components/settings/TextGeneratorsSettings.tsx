@@ -662,6 +662,7 @@ function TextGenerationTaskPicker({
                   selection ?? { instanceId, model },
                   instanceId,
                   model,
+                  targets.entries,
                 ),
               })
             }

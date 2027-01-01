@@ -30,7 +30,7 @@ Threads don't require a project. Pick **No project** (or press `mod+alt+n` on we
 
 ## Move a thread on the same machine
 
-Choose **Move to project…** from an idle thread's menu or the command palette. The thread keeps its conversation and link. The next message runs in the destination project folder. Files stay in the folder where you left them.
+Choose **Move to project…** from an idle thread's menu or the command palette. The thread keeps its conversation, its side chats and [subagents](./subagents.md), and its link. A side chat or subagent that is still working, or a subagent with its own worktree, blocks the move. The next message runs in the destination project folder. Files stay in the folder where you left them.
 
 If a turn fails because its workspace folder is missing, Tempo pauses sending and shows recovery options at the end of the conversation. If you restore the folder yourself, use **Check again** to re-enable sending.
 
@@ -122,7 +122,7 @@ Merging or closing a PR can settle the thread if you opened it there, checked it
 
 ## Usage limits, subagents, and thread details
 
-- **Usage limits**: When a provider hits a rate/usage limit (**Limited**), press **Resume** in an empty composer after reset (or send a message). If the provider reports a reset time, choose **Resume at reset** or **Snooze until reset**—or enable defaults in **Settings → Threads** (**Resume after usage limits** / **Snooze until limits reset**).
+- **Usage limits**: When a provider hits a rate/usage limit (**Limited**), press **Resume** in an empty composer after reset (or send a message). If the provider reports a reset time, choose **Resume at reset** or **Snooze until reset**—or enable defaults in **Settings → Threads** (**Resume after usage limits** / **Snooze until limits reset**). Delegated work can wait up to five minutes for a known quota reset; for longer waits, the parent receives the limit and reset time, and settling or archiving the parent prevents automatic retries of its local subagents.
 - **Subagents**: Follow delegated work in the conversation or tap the agent count beside the collapsed work duration on mobile. On web and desktop, you can also use **Lineage** or the right panel's **Subagents** tab. With proactive panels enabled, the tab opens automatically when a new subagent starts. After you dismiss it, it stays closed until another subagent starts or you reopen it. Stopping a parent thread also stops its delegated subagents. Subagents started internally by the provider are read-only. Message the parent thread instead.
 - **Running dev servers** (web/desktop): The thread details card lists local servers started by the thread's terminals or Claude agent with their ports. Click one to open it in the browser panel, or **Stop** to end it (macOS/Linux only).
 - **Customize thread details**: Right-click the thread details card or open **Settings → Appearance → Thread details** to show or hide rows. [Git actions](./source-control.md#show-git-actions) is hidden by default on web and desktop.

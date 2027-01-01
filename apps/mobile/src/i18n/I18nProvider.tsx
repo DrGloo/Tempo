@@ -1,4 +1,3 @@
-import { resolveLocaleSelection } from "@drgloo/client-runtime/locales";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { GTProvider, initializeGT, useLocale } from "gt-react-native";
@@ -10,7 +9,7 @@ import { mobilePreferencesAtom } from "../state/preferences";
 import { FormattingLocaleContext } from "./formattingLocale";
 import { ensurePluralRulesLocaleData } from "./intl-polyfills";
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from "./locales";
-import { readSystemLocales } from "./systemLocales";
+import { savedLanguageLocales } from "./savedLanguage";
 import { setActiveLocale } from "./messages";
 
 // Committed catalogs, so forks and offline installs never reach GT's CDN. English is the source.
@@ -61,13 +60,7 @@ export function useLanguagePreference(): string {
 export function I18nProvider(props: { readonly children: ReactNode }) {
   const language = useLanguagePreference();
   const { catalogLocale, formattingLocale } = useMemo(() => {
-    const resolved = resolveLocaleSelection(
-      language,
-      // The device languages, not GT's getLocale(): that answers with the language on screen.
-      readSystemLocales(),
-      SUPPORTED_LOCALES,
-      DEFAULT_LOCALE,
-    );
+    const resolved = savedLanguageLocales(language);
     ensurePluralRulesLocaleData(resolved.catalogLocale);
     return resolved;
   }, [language]);

@@ -5,6 +5,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { connectionStatusTitle } from "@drgloo/client-runtime/connection";
 import { isServerConfigPending } from "@drgloo/client-runtime/state/shared-settings";
 import { scheduledTaskDestinationRows } from "@drgloo/client-runtime/scheduled-task-destination";
+import type { RebasedDraft } from "@drgloo/client-runtime/scheduled-task-draft-rebase";
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
@@ -158,8 +159,8 @@ import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia } from "..
 import { Skeleton } from "../ui/skeleton";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
-import { createModelSelection } from "@drgloo/shared/model";
 import { AUTO_MODEL_ROUTING, previewAutoLeadRoute } from "@drgloo/client-runtime/auto-mode";
+import { createModelSelection, pickModelSelection } from "@drgloo/shared/model";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -1814,7 +1815,9 @@ function ScheduledTaskEditorForm({
   });
   const managedPolicy = useManagedPolicy(environmentId);
   const webhookDenial = managedCapabilityDenial(managedPolicy, "webhookTasks", messages);
-  const [session, setSession] = useState(() => {
+  const [session, setSession] = useState<
+    RebasedDraft<DraftState> & { readonly task: ScheduledTask | null }
+  >(() => {
     const opened: DraftState = task
       ? taskToDraft(task)
       : {
@@ -1832,13 +1835,15 @@ function ScheduledTaskEditorForm({
   if (updatedTask && updatedTask !== session.task) {
     setSession({ ...rebaseTaskDraft(session, updatedTask), task: updatedTask });
   }
-  // Pinned first. The chosen project stays listed after it is archived.
-  const projects = scopedProjects
+  // Pinned first. The chosen project stays listed after it is archived or leaves the Settings scope.
+  const projects = allProjects
     .filter(
       (project) =>
-        project.archivedAt == null ||
-        project.id === draft.projectId ||
-        project.id === session.task?.projectId,
+        project.environmentId === environmentId &&
+        ((project.archivedAt == null &&
+          matchesScheduledTaskScope(scope, environmentId, project.id)) ||
+          project.id === draft.projectId ||
+          project.id === session.task?.projectId),
     )
     .sort((left, right) => Number(right.pinnedAt != null) - Number(left.pinnedAt != null));
   const submissionPending = useRef(false);
@@ -1860,12 +1865,9 @@ function ScheduledTaskEditorForm({
     query: "",
   });
   const worktreeBaseRef = scheduledTaskWorktreeBaseRef(draft.baseRef, automaticBaseRefs.refs);
-  // Until the project's refs load, the automatic base would save as `main`. A failed lookup falls back to it.
+  // Until the project's refs load, the automatic base would save as `main`. A failed lookup is retried.
   const automaticBaseRefLoading =
-    automaticBaseRef &&
-    selectedProject !== undefined &&
-    automaticBaseRefs.data === null &&
-    automaticBaseRefs.error === null;
+    automaticBaseRef && selectedProject !== undefined && automaticBaseRefs.data === null;
   const instanceEntries = providerInstanceEntriesFor(
     providers,
     settings,
@@ -2372,7 +2374,7 @@ function ScheduledTaskEditorForm({
                     ...current,
                     modelSelection: unchanged
                       ? current.modelSelection
-                      : createModelSelection(instanceId, model),
+                      : pickModelSelection(activeSelection, instanceId, model, instanceEntries),
                     modelRouting: null,
                   }));
                 }}

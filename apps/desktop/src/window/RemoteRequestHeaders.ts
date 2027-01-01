@@ -70,29 +70,30 @@ function hasExactDesktopOriginHeader(
 
 function shouldPreserveOriginHeader(policy: MainWindowRequestHeaderPolicy, url: URL): boolean {
   if (!policy.isDevelopment) return false;
-  const hostname = normalizeHostname(url.hostname);
   if (policy.devServerOrigin !== undefined && toHttpOrigin(url) === policy.devServerOrigin) {
     return true;
   }
-  return isLoopbackHostname(hostname);
+  return isLoopbackHostname(normalizeHostname(url.hostname));
 }
 
 /**
  * Strips Electron's synthetic `Origin` (`tempo://app`) and `Sec-Fetch-*` headers on outbound
  * main-window requests so origin-checking reverse proxies treat Desktop like native Tempo clients.
  */
-export function stripDesktopOriginHeaders(
+export function rewriteMainWindowRequestHeaders(
   policy: MainWindowRequestHeaderPolicy,
   details: MainWindowRequestHeaderDetails,
 ): Record<string, string> | undefined {
   if (details.webContentsId !== policy.mainWebContentsId) return undefined;
   if (isSubframe(details)) return undefined;
+
+  const parsedUrl = URL.parse(details.url);
+  if (parsedUrl === null) return undefined;
+
   if (!hasExactDesktopOriginHeader(details.requestHeaders, policy.desktopOrigin)) {
     return undefined;
   }
-
-  const parsedUrl = URL.parse(details.url);
-  if (parsedUrl === null || shouldPreserveOriginHeader(policy, parsedUrl)) {
+  if (shouldPreserveOriginHeader(policy, parsedUrl)) {
     return undefined;
   }
 
@@ -112,7 +113,7 @@ export function installMainWindowRemoteRequestHeaderPolicy(
   session.webRequest.onBeforeSendHeaders(
     { urls: REMOTE_REQUEST_URL_PATTERNS },
     (details, callback) => {
-      const requestHeaders = stripDesktopOriginHeaders(policy, details);
+      const requestHeaders = rewriteMainWindowRequestHeaders(policy, details);
       callback(requestHeaders === undefined ? {} : { requestHeaders });
     },
   );

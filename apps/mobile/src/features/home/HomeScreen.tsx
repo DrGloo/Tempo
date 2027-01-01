@@ -94,7 +94,7 @@ import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollR
 import { ThreadJumpHintBadge } from "../keyboard/ThreadJumpHintBadge";
 import { useThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
 import { usePendingThreadOrder } from "../../state/thread-order";
-import { threadListEnvironmentsAtom } from "../../state/presentation";
+import { threadListEnvironmentsAtom, threadListSnoozePresetsAtom } from "../../state/presentation";
 import { threadRowPermissionsAtom } from "../../state/thread-row-permissions-atom";
 import {
   DEFAULT_THREAD_ROW_PERMISSIONS,
@@ -577,7 +577,6 @@ export function HomeScreen(props: HomeScreenProps) {
   const {
     projectFolders,
     scopeByKey: folderScopeByKey,
-    preferredProjectKey: preferredFolderProjectKey,
     toggleShowAll: toggleProjectFolderShowAll,
     resolveNewThreadProject,
   } = useThreadListProjectFolders({
@@ -600,7 +599,6 @@ export function HomeScreen(props: HomeScreenProps) {
     machineByEnvironmentId,
     settlementEnvironmentIds,
     snoozeEnvironmentIds,
-    snoozePresetsByEnvironmentId,
     pinningEnvironmentIds,
     autoSettleOptOutEnvironmentIds,
     pinReorderEnvironmentIds,
@@ -611,6 +609,7 @@ export function HomeScreen(props: HomeScreenProps) {
     props.bootFirstScreen && settlementEnvironmentIds.size === 0
       ? props.bootFirstScreen.settlementEnvironmentIds
       : settlementEnvironmentIds;
+  const snoozePresetsByEnvironmentId = useAtomValue(threadListSnoozePresetsAtom);
   const [readGroupDestinations] = useState(createThreadGroupDestinationsCache);
   const groupDestinationsOf = readGroupDestinations({
     threads: props.threads,
@@ -630,14 +629,11 @@ export function HomeScreen(props: HomeScreenProps) {
     },
     environmentLabel: (environmentId) => environmentLabelsById.get(environmentId) ?? null,
   });
-  const {
-    locale: snoozeMenuLocale,
-    minute: snoozePresetMinute,
-    presetsByEnvironment: resolvedSnoozePresets,
-  } = useThreadListSnoozePresets(
-    firstPaintReady ? snoozePresetsByEnvironmentId : EMPTY_SNOOZE_PRESETS,
-    now,
-  );
+  const { minute: snoozePresetMinute, presetsByEnvironment: resolvedSnoozePresets } =
+    useThreadListSnoozePresets(
+      firstPaintReady ? snoozePresetsByEnvironmentId : EMPTY_SNOOZE_PRESETS,
+      now,
+    );
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
   const {
@@ -732,7 +728,10 @@ export function HomeScreen(props: HomeScreenProps) {
       actions: props.bulkActions,
       onBeforeEnterSelection: () => openSwipeableRef.current?.close(),
     });
-  const homeListItems = insertThreadListShelfSpacer(threadListItems);
+  const homeListItems = useMemo(
+    () => insertThreadListShelfSpacer(threadListItems),
+    [threadListItems],
+  );
   const hasAnyThreads =
     threadListItems.length > 0 ||
     props.threads.some((thread) => thread.archivedAt === null) ||
@@ -1006,9 +1005,9 @@ export function HomeScreen(props: HomeScreenProps) {
         triageOnly={rowPermissions.triageOnly}
         canShareWithGuest={rowPermissions.canShareWithGuest}
         canMoveThreads={rowPermissions.canMoveThreads}
-        settlementSupported={settlementEnvironmentIds.has(thread.environmentId)}
+        settlementSupported={snoozePresetsByEnvironmentId.has(thread.environmentId)}
         onSettleThread={handleSettleThread}
-        snoozeSupported={snoozeEnvironmentIds.has(thread.environmentId)}
+        snoozeSupported={snoozePresetsByEnvironmentId.has(thread.environmentId)}
         snoozePresets={snoozePresetsByEnvironmentId.get(thread.environmentId)}
         pinningSupported={pinningEnvironmentIds.has(thread.environmentId)}
         autoSettleOptOutSupported={autoSettleOptOutEnvironmentIds.has(thread.environmentId)}
@@ -1035,7 +1034,6 @@ export function HomeScreen(props: HomeScreenProps) {
   const extraData = {
     jumpHintByKey,
     listedThreadGroups,
-    snoozeMenuLocale,
     activeNewTask,
     projectByKey,
     projectIconFallbacksByKey,
@@ -1054,7 +1052,6 @@ export function HomeScreen(props: HomeScreenProps) {
     selectedThreadKey,
     selectionMode,
     selectedThreadKeys,
-    preferredFolderProjectKey,
     folderScopeByKey,
     threadSearchMatchByKey,
     rowLayout,
@@ -1374,7 +1371,10 @@ export function HomeScreen(props: HomeScreenProps) {
                       shelfAnchor.sync();
                       if (firstPaintReady) activateVisibleRows(homeListItems);
                     }}
-                    onTouchStart={(event) => trackListTouches(event, true)}
+                    onTouchStart={(event) => {
+                      threadSearch.holdOrder?.();
+                      trackListTouches(event, true);
+                    }}
                     onTouchEnd={(event) => trackListTouches(event, false)}
                     onTouchCancel={(event) => trackListTouches(event, false)}
                     renderScrollComponent={Platform.OS === "ios" ? renderHomeScrollView : undefined}

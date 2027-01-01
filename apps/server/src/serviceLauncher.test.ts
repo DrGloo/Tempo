@@ -378,7 +378,7 @@ setInterval(() => {}, 1_000);
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-service-launcher-task-" });
       const unitPath = path.join(root, "tempo-task.xml");
       const unit = renderBootServiceTask(unitPlan(root, "1.1.0"), {
-        userId: "PC\\theo",
+        userId: "CÔTE\\alex",
         homeDir: "C:\\Users\\theo",
         conhostPath: "conhost.exe",
       });
@@ -386,16 +386,20 @@ setInterval(() => {}, 1_000);
       // Task Scheduler's copy: `tempo doctor` disabled it to keep the service stopped.
       let task = disabledServiceTask(unit.replace("1.1.0", "1.0.0"));
       const schtasks = async (...args: ReadonlyArray<string>) => {
-        if (args[0] === "/Create") task = decodeServiceUnit(await NodeFSP.readFile(args[2] ?? ""));
+        if (args[0] === "/Create") {
+          // schtasks reads a file without a BOM in the ANSI code page, not as UTF-8.
+          const bytes = await NodeFSP.readFile(args[2] ?? "");
+          task = bytes[0] === 0xff ? decodeServiceUnit(bytes) : bytes.toString("latin1");
+        }
         return { stdout: task };
       };
 
-      yield* Effect.promise(() => registerServiceTask(unitPath, "tempo-PC-theo", schtasks));
+      yield* Effect.promise(() => registerServiceTask(unitPath, "tempo-PC-alex", schtasks));
       assert.equal(task, disabledServiceTask(unit));
       assert.deepEqual(yield* fs.readDirectory(root), ["tempo-task.xml"]);
 
       task = unit.replace("1.1.0", "1.0.0");
-      yield* Effect.promise(() => registerServiceTask(unitPath, "tempo-PC-theo", schtasks));
+      yield* Effect.promise(() => registerServiceTask(unitPath, "tempo-PC-alex", schtasks));
       assert.equal(task, unit);
     }),
   );
@@ -960,7 +964,7 @@ if (context.update?.status === "pending") {
       render: (plan: Parameters<typeof renderBootServiceTask>[0]) =>
         renderBootServiceTask(
           { ...plan, program: [`${plan.program[0]}.exe`, "__service-launcher"] },
-          { userId: "PC\\theo", homeDir: "C:\\Users\\theo", conhostPath: "conhost.exe" },
+          { userId: "PC\\alex", homeDir: "C:\\Users\\alex", conhostPath: "conhost.exe" },
         ),
     },
   ])(

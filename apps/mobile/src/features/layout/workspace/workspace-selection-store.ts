@@ -484,6 +484,13 @@ export function settingsLinkPage() {
   return REMEMBERS && workspaceHasColumns() ? rememberedSettingsPage(selections) : undefined;
 }
 
+/** Whether a cold start without a link opens on the list, known before the saved selections are. */
+export function launchOpensOnList(): boolean {
+  if (!REMEMBERS) return true;
+  const knownWidth = currentNativeLayoutMetrics()?.width ?? Dimensions.get("window").width;
+  return !(Platform.OS === "ios" && Platform.isPad) && knownWidth < 600;
+}
+
 /**
  * The link that launched the app, if any. Reads synchronously from TempoNativeControls when
  * available, falling back to `Linking.getInitialURL().catch(() => null)`, and starts hydrating
@@ -523,9 +530,10 @@ function reopenedThreadURL(): string | null {
  * window's size alone answers, such as a phone's narrow window or a full-screen iPad.
  */
 export async function launchWorkspaceURL(): Promise<string | null> {
-  if (!REMEMBERS) return null;
+  if (launchOpensOnList()) return null;
   const metrics = launchColumnsKnown() ? null : firstNativeLayoutMetrics(NATIVE_METRICS_TIMEOUT_MS);
   await hydrateWorkspaceSelections();
+  if (!selections.threads) return null;
   maybeStartOpeningLaunchThread(selections.threads);
   await metrics;
   return reopenedThreadURL();

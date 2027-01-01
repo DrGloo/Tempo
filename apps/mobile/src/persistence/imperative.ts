@@ -27,6 +27,8 @@ export const reconcilePreferencesFallback = () =>
   runPreferences((store) => store.reconcileFallback);
 export const savePreferencesPatch = (patch: Partial<MobilePreferences.Preferences>) =>
   runPreferences((store) => store.savePatch(patch));
+export const saveNoticedPreferences = (patch: Partial<MobilePreferences.Preferences>) =>
+  runPreferences((store) => store.saveNoticed(patch));
 export const updatePreferences = (
   transform: (current: MobilePreferences.Preferences) => Partial<MobilePreferences.Preferences>,
 ) => runPreferences((store) => store.update(transform));

@@ -438,12 +438,14 @@ export function BranchToolbarBranchSelector({
         : null;
   const [isBranchActionPending, startBranchActionTransition] = useTransition();
   const totalBranchCount = branchRefState.data?.totalCount ?? 0;
-  const branchStatusText = hasNextPage
-    ? gt(
-        "{total, plural, one {Showing {shown} of {total} refs} other {Showing {shown} of {total} refs}}",
-        { total: totalBranchCount, shown: refs.length },
-      )
-    : null;
+  const branchStatusText =
+    branchRefState.error ??
+    (hasNextPage
+      ? gt(
+          "{total, plural, one {Showing {shown} of {total} refs} other {Showing {shown} of {total} refs}}",
+          { total: totalBranchCount, shown: refs.length },
+        )
+      : null);
 
   const copyBranchName = (branchName: string) => {
     void writeTextToClipboard(branchName, {

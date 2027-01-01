@@ -7,9 +7,9 @@ import {
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 
 import { useDebouncedValue } from "@tanstack/react-pacer";
-import { useRef, useState } from "react";
 import { T, useGT, Var } from "gt-react";
 import { useMessages } from "../i18n/messages";
+import { useId, useRef, useState } from "react";
 import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
 
 import {
@@ -82,6 +82,7 @@ export function PullRequestThreadDialog({
   const m = useMessages();
   const gt = useGT();
   const referenceInputRef = useRef<HTMLInputElement>(null);
+  const validationMessageId = useId();
   const [reference, setReference] = useState(initialReference ?? "");
   const [referenceDirty, setReferenceDirty] = useState(false);
   const [preparingMode, setPreparingMode] = useState<"local" | "worktree" | null>(null);
@@ -257,6 +258,8 @@ export function PullRequestThreadDialog({
               </span>
               <Input
                 ref={referenceInputRef}
+                aria-invalid={validationMessage !== null || undefined}
+                aria-describedby={validationMessage !== null ? validationMessageId : undefined}
                 placeholder={gt(
                   "{term, select, mr {MR} cr {change request} other {PR}} URL, checkout command, or #42",
                   { term },
@@ -281,6 +284,7 @@ export function PullRequestThreadDialog({
               />
             </label>
             <p
+              id={validationMessageId}
               aria-live="polite"
               aria-atomic="true"
               className={validationMessage === null ? "sr-only" : "mt-4 text-destructive text-xs"}

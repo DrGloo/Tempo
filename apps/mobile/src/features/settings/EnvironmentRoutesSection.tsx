@@ -98,7 +98,7 @@ export function EnvironmentRoutesSection(props: {
             active,
             refusedRouteIds,
             failure: props.failure,
-            relayOffline: false,
+            relayStatus: null,
           },
           m,
         );

@@ -3,7 +3,9 @@ import * as Base64 from "effect/encoding/Base64";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as Socket from "effect/socket/Socket";
-import { requireOptionalNativeModule } from "expo";
+
+import { holdMessagesForLaunch } from "../lib/launchPaintGate";
+import { runEach } from "@drgloo/client-runtime/platform";
 
 type EventType = "open" | "message" | "error" | "close";
 
@@ -171,6 +173,10 @@ export class Connection implements WebSocketWithUpgradeStatus {
   #closeListenerEverAttached = false;
   #drainedManually = false;
   #closeDispatched = false;
+  readonly #messages = holdMessagesForLaunch((event: NativeEvents["message"]) => {
+    if (this.readyState === Connection.CLOSED) return;
+    this.#dispatch("message", { type: "message", data: event.text ?? event.data });
+  });
 
   constructor(
     sockets: Sockets,
@@ -307,6 +313,9 @@ export class Connection implements WebSocketWithUpgradeStatus {
 
   close(code = 1000, reason = ""): void {
     if (this.readyState >= Connection.CLOSING) return;
+    // They came while it was open. Handling one can close it, too.
+    this.#messages.flush();
+    if (this.readyState >= Connection.CLOSING) return;
     this.#pendingBuffered = [];
     this.#pendingError = undefined;
     this.readyState = Connection.CLOSING;
@@ -326,6 +335,7 @@ export class Connection implements WebSocketWithUpgradeStatus {
   }
 
   handleMessage(event: NativeEvents["message"]): void {
+    // Checked as it arrives: one that was held since before a local close is still delivered.
     if (this.readyState !== Connection.OPEN) return;
     if (
       this.earlyClaimed &&
@@ -341,12 +351,13 @@ export class Connection implements WebSocketWithUpgradeStatus {
     }
     this.#flushBufferedMessages();
     if (this.readyState !== Connection.OPEN) return;
-    this.#dispatch("message", { type: "message", data: event.text ?? event.data });
+    this.#messages.receive(event);
   }
 
   handleError(event: NativeEvents["error"]): void {
     if (this.readyState === Connection.CLOSED) return;
     if (this.readyState === Connection.CONNECTING) this.upgradeStatus = event.status;
+    this.#messages.flush();
     if (this.#hasListeners("message")) {
       this.#flushBufferedMessages();
     }
@@ -361,7 +372,8 @@ export class Connection implements WebSocketWithUpgradeStatus {
   }
 
   handleClose(event: NativeEvents["close"]): void {
-    if (this.#closeDispatched) return;
+    if (this.#closeDispatched || this.readyState === Connection.CLOSED) return;
+    this.#messages.flush();
     if (this.#hasListeners("message")) {
       this.#flushBufferedMessages();
     }
@@ -459,13 +471,7 @@ export class Connection implements WebSocketWithUpgradeStatus {
       type,
       entries.filter((entry) => !entry.once),
     );
-    for (const entry of snapshot) {
-      try {
-        entry.listener(event);
-      } catch {
-        // Isolate failing listeners so remaining handlers still observe socket lifecycle events.
-      }
-    }
+    runEach(snapshot, (entry) => entry.listener(event));
   }
 }
 
@@ -543,35 +549,3 @@ export function layerFromModule(native: NativeModule): Layer.Layer<Socket.WebSoc
     ),
   );
 }
-
-const native = requireOptionalNativeModule<NativeModule>("TempoWebSocket");
-
-export const supportsUpgradeHeaders = native?.connectWithHeaders !== undefined;
-
-export function hasMatchingEarlySocket(
-  url: string,
-  protocols: ReadonlyArray<string>,
-  authorization: string,
-): boolean {
-  return native?.hasMatchingEarlySocket?.(url, protocols, authorization) === true;
-}
-
-export function setLaunchHint(hint: string): void {
-  native?.setLaunchHint?.(hint);
-}
-
-export function forgetLaunchHint(environmentId: string): void {
-  native?.forgetLaunchHint?.(environmentId);
-}
-
-export function forgetRelayLaunchHint(): void {
-  native?.forgetRelayLaunchHint?.();
-}
-
-export function earlyConnectionStatus(): EarlyConnectionStatus | undefined {
-  return native?.earlyConnectionStatus?.();
-}
-
-// A dev client built before this module shipped still has SocketRocket.
-export const layer: Layer.Layer<Socket.WebSocketConstructor> =
-  native === null ? Socket.layerWebSocketConstructorGlobal : layerFromModule(native);

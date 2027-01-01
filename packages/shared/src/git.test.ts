@@ -59,6 +59,9 @@ describe("normalizeGitRemoteUrl", () => {
     expect(normalizeGitRemoteUrl("ssh://git@github.com/DrGloo/Tempo")).toBe(
       "github.com/drgloo/tempo",
     );
+    expect(normalizeGitRemoteUrl("ssh://git@github.com/DrGloo%2FTempo.git")).toBe(
+      "github.com/drgloo/tempo",
+    );
     expect(normalizeGitRemoteUrl("https://github.com/DrGloo/Tempo.git?view=compact")).toBe(
       "github.com/drgloo/tempo",
     );
@@ -429,6 +432,7 @@ describe("applyGitStatusStreamEvent", () => {
         baseUrl: "https://github.com",
       },
       hasPrimaryRemote: true,
+      hasOnlyOriginRemote: true,
       isDefaultRef: false,
       refName: "feature/demo",
       hasWorkingTreeChanges: true,

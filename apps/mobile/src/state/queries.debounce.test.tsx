@@ -1,11 +1,13 @@
 import { AuthFilesystemReadScope } from "@drgloo/contracts/auth";
-import { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { OrchestrationSearchThreadsResult } from "@drgloo/contracts/threadSearch";
+import { nextShownOrder, type ShownOrder } from "@drgloo/client-runtime/state/thread-search";
 import { RegistryContext } from "@effect/atom-react";
 import type { VcsRefTarget } from "@drgloo/client-runtime/state/vcs";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { act, useLayoutEffect } from "react";
+import { act, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -17,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   searchEntries: vi.fn((): unknown => mocks.searchEntriesAtom),
   pullRequestList: vi.fn((): unknown => mocks.pullRequestListAtom),
   listRefs: vi.fn(),
+  threadSearch: vi.fn(),
   refresh: vi.fn(),
 }));
 
@@ -36,9 +39,14 @@ vi.mock("./projects", () => ({
   projectEnvironment: { searchEntries: mocks.searchEntries },
 }));
 vi.mock("./atom-registry", () => ({ appAtomRegistry: { refresh: mocks.refresh } }));
-vi.mock("./orchestration", () => ({ orchestrationEnvironment: {} }));
+vi.mock("./orchestration", () => ({
+  orchestrationEnvironment: { threadSearch: mocks.threadSearch },
+}));
 vi.mock("./vcs", () => ({ vcsEnvironment: { listRefs: mocks.listRefs } }));
-vi.mock("./threads", () => ({ olderSettledThreads: {}, threadFamilies: {} }));
+vi.mock("./threads", () => ({
+  olderSettledThreads: { olderSettledAtom: () => Atom.make(null) },
+  threadFamilies: { mountRows: () => () => {} },
+}));
 vi.mock("./query", () => ({
   useEnvironmentQuery: (atom: unknown) => ({
     data:
@@ -93,6 +101,7 @@ import {
   useComposerPathSearch,
   useComposerPullRequestSearch,
   usePaginatedBranches,
+  useThreadSearch,
   type ComposerPathSearchTarget,
 } from "./queries";
 
@@ -384,4 +393,104 @@ it.each([
   act(() => root.render(<Probe query={query} />));
   act(() => vi.advanceTimersByTime(180));
   expect(latest!.entries.map((entry) => entry.number)).toEqual([number]);
+});
+
+it("keeps ordering unlocked through the final environment response and resets after clearing", () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.useFakeTimers();
+  const registry = AtomRegistry.make();
+  const envA = EnvironmentId.make("env-a");
+  const envB = EnvironmentId.make("env-b");
+  const projectA = ProjectId.make("proj-a");
+  const projectB = ProjectId.make("proj-b");
+  const atomA = Atom.make(
+    AsyncResult.success({
+      matches: [
+        {
+          threadId: ThreadId.make("a-weak"),
+          projectId: projectA,
+          source: "assistant" as const,
+          snippet: "redis",
+          messageCreatedAt: "2026-10-01T00:00:00.000Z",
+        },
+      ],
+    }),
+  ).pipe(Atom.keepAlive);
+  const atomB = Atom.make<AsyncResult.AsyncResult<OrchestrationSearchThreadsResult, Error>>(
+    AsyncResult.initial(true),
+  ).pipe(Atom.keepAlive);
+  mocks.threadSearch.mockImplementation(({ environmentId }: { environmentId: EnvironmentId }) =>
+    environmentId === envA ? atomA : atomB,
+  );
+  const root = createRoot(document.createElement("div"));
+  using _cleanup = {
+    [Symbol.dispose]() {
+      act(() => root.unmount());
+      registry.dispose();
+      vi.useRealTimers();
+    },
+  };
+  let latestSearch: ReturnType<typeof useThreadSearch> | null = null;
+  let latestOrder: ShownOrder | null = null;
+  function Probe({ query }: { readonly query: string }) {
+    const search = useThreadSearch([envA, envB], query);
+    const [shownOrder, setShownOrder] = useState<ShownOrder | null>(null);
+    const ranked = [...search.matches]
+      .sort((left, right) => right.environmentId.localeCompare(left.environmentId))
+      .map((match) => `${match.environmentId}:${match.threadId}`);
+    const order = nextShownOrder(shownOrder, search.query, ranked, 1, {
+      locked: search.isSettled,
+    });
+    if (order !== shownOrder) setShownOrder(order);
+    useLayoutEffect(() => {
+      latestSearch = search;
+      latestOrder = order;
+    });
+    return null;
+  }
+  const render = (query: string) =>
+    act(() =>
+      root.render(
+        <RegistryContext.Provider value={registry}>
+          <Probe query={query} />
+        </RegistryContext.Provider>,
+      ),
+    );
+
+  render("");
+  render("redis");
+  act(() => vi.advanceTimersByTime(180));
+  expect(latestSearch!.isSettled).toBe(false);
+  expect(latestOrder!.keys.slice(0, latestOrder!.shown)).toEqual(["env-a:a-weak"]);
+
+  act(() => vi.advanceTimersByTime(1_000));
+  act(() => {
+    registry.set(
+      atomB,
+      AsyncResult.success({
+        matches: [
+          {
+            threadId: ThreadId.make("b-strong"),
+            projectId: projectB,
+            source: "user",
+            snippet: "redis",
+            messageCreatedAt: "2026-10-02T00:00:00.000Z",
+          },
+        ],
+      }),
+    );
+  });
+  expect(latestOrder!.keys.slice(0, latestOrder!.shown)).toEqual(["env-b:b-strong"]);
+  act(() => vi.advanceTimersByTime(0));
+  expect(latestSearch!.isSettled).toBe(true);
+
+  act(() => {
+    registry.set(atomB, AsyncResult.initial(true));
+  });
+  render("");
+  render("redis");
+  act(() => vi.advanceTimersByTime(180));
+  expect(latestSearch!.isSettled).toBe(false);
+  act(() => vi.advanceTimersByTime(2_000));
+  expect(latestSearch!.isSettled).toBe(true);
 });

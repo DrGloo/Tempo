@@ -4,7 +4,6 @@
   "type": "module",
   "exports": {
     "./shared-threads": "./src/sharedThreads.ts",
-    "./hidden-settings": "./src/hiddenSettings.ts",
     "./search-query-history": "./src/searchQueryHistory.ts",
     "./pull-request-diff-fold": "./src/pullRequestDiffFold.ts",
     "./zip/bounded-zip": "./src/zip/boundedZip.ts",
@@ -364,7 +363,10 @@
     "./chatgpt-accounts": "./src/chatGptAccounts.ts",
     "./model-ordering": "./src/modelOrdering.ts",
     "./acp-sessions": "./src/acpSessions.ts",
-    "./provider-instance-settings": "./src/providerInstanceSettings.ts"
+    "./provider-instance-settings": "./src/providerInstanceSettings.ts",
+    "./app-links": "./src/appLinks.ts",
+    "./app-commit": "./src/appCommit.ts",
+    "./state/grouped-updates": "./src/state/groupedUpdates.ts"
   },
   "dependencies": {
     "@drgloo/contracts": "workspace:*",

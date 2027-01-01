@@ -9,6 +9,7 @@ import {
 } from "@drgloo/contracts/auth";
 import type { ClientConnectionMethod } from "@drgloo/contracts/baseSchemas";
 import { encodeOAuthScope } from "@drgloo/shared/oauthScope";
+import { withSearchParams } from "@drgloo/shared/url";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
@@ -40,65 +41,53 @@ const clientMetadataTokenExchangeFields = (
   };
 };
 
-/** Optional connection owner ids. Tempo's reader leaves both unset. */
-export interface ClientOwnerParams {
-  readonly connect?: string;
-  readonly device?: string;
-}
-
-/** Tempo does not send Connect account or device ids on connection URLs. */
-const readClientOwnerParams = Effect.succeed({} satisfies ClientOwnerParams);
-
-export const appendClientConnectionParams = (
-  url: URL,
+/** Client presentation query parameters (no telemetry, account, or device IDs). */
+export const clientAnalyticsParams = (
   clientMetadata: AuthClientPresentationMetadata | undefined,
   connectionMethod?: ClientConnectionMethod,
-  owners?: ClientOwnerParams,
-): void => {
-  if (clientMetadata?.surface) {
-    url.searchParams.set("clientSurface", clientMetadata.surface);
-  }
-  if (clientMetadata?.appVersion) {
-    url.searchParams.set("clientAppVersion", clientMetadata.appVersion);
-  }
-  if (clientMetadata?.deviceType) {
-    const deviceType =
-      clientMetadata.deviceType === "mobile"
-        ? "phone"
-        : clientMetadata.deviceType === "desktop" || clientMetadata.deviceType === "tablet"
-          ? clientMetadata.deviceType
-          : "unknown";
-    url.searchParams.set("clientDeviceType", deviceType);
-  }
-  if (clientMetadata?.os) {
-    url.searchParams.set("clientOs", clientMetadata.os);
-  }
-  if (clientMetadata?.surface === "web") {
-    if (clientMetadata.webDeployment) {
-      url.searchParams.set("clientWebDeployment", clientMetadata.webDeployment);
+) =>
+  Effect.sync(() => {
+    const params: Record<string, string | undefined> = {};
+    if (clientMetadata?.surface) {
+      params.clientSurface = clientMetadata.surface;
     }
-    if (clientMetadata.browser) {
-      url.searchParams.set("clientBrowser", clientMetadata.browser);
+    if (clientMetadata?.appVersion) {
+      params.clientAppVersion = clientMetadata.appVersion;
     }
-  }
-  if (clientMetadata?.surface === "mobile") {
-    if (clientMetadata.osMajorVersion !== undefined) {
-      url.searchParams.set("clientOsMajorVersion", String(clientMetadata.osMajorVersion));
+    if (clientMetadata?.deviceType) {
+      params.clientDeviceType =
+        clientMetadata.deviceType === "mobile"
+          ? "phone"
+          : clientMetadata.deviceType === "desktop" || clientMetadata.deviceType === "tablet"
+            ? clientMetadata.deviceType
+            : "unknown";
     }
-    if (clientMetadata.deviceModel) {
-      url.searchParams.set("clientDeviceModel", clientMetadata.deviceModel);
+    if (clientMetadata?.os) {
+      params.clientOs = clientMetadata.os;
     }
-  }
-  if (connectionMethod) {
-    url.searchParams.set("connectionMethod", connectionMethod);
-  }
-  if (owners?.connect) {
-    url.searchParams.set("clientOwner", owners.connect);
-  }
-  if (owners?.device) {
-    url.searchParams.set("clientDevice", owners.device);
-  }
-};
+    if (clientMetadata?.surface === "web") {
+      if (clientMetadata.webDeployment) {
+        params.clientWebDeployment = clientMetadata.webDeployment;
+      }
+      if (clientMetadata.browser) {
+        params.clientBrowser = clientMetadata.browser;
+      }
+    }
+    if (clientMetadata?.surface === "mobile") {
+      if (clientMetadata.osMajorVersion !== undefined) {
+        params.clientOsMajorVersion = String(clientMetadata.osMajorVersion);
+      }
+      if (clientMetadata.deviceModel) {
+        params.clientDeviceModel = clientMetadata.deviceModel;
+      }
+    }
+    if (connectionMethod) {
+      params.connectionMethod = connectionMethod;
+    }
+    return params;
+  });
+
+export const currentClientAnalyticsParams = (socketUrl: string) => Effect.succeed(socketUrl);
 
 export const exchangeRemoteDpopAccessToken = Effect.fn(
   "clientRuntime.authorization.exchangeRemoteDpopAccessToken",
@@ -259,14 +248,72 @@ export const issueRemoteDpopWebSocketTicket = Effect.fn(
   );
 });
 
-export function rpcSocketUrl(wsBaseUrl: string): URL {
-  const url = new URL(wsBaseUrl);
-  if (url.pathname === "" || url.pathname === "/") {
-    url.pathname = "/ws";
-  }
-  return url;
-}
+/** The socket address on a host, at `/ws` unless the base address has a path, with `params`. */
+export const rpcSocketUrl = (
+  wsBaseUrl: string,
+  params: Readonly<Record<string, string | undefined>>,
+): string =>
+  withSearchParams(wsBaseUrl, params).replace(/^(\w+:\/\/[^/?#]+)\/?(?=[?#]|$)/, "$1/ws");
 
+export const resolveDirectBearerWebSocketConnection = Effect.fn(
+  "clientRuntime.authorization.resolveDirectBearerWebSocketConnection",
+)(function* (input: {
+  readonly wsBaseUrl: string;
+  readonly bearerToken: string;
+  readonly clientMetadata?: AuthClientPresentationMetadata;
+  readonly connectionMethod?: ClientConnectionMethod;
+}) {
+  const params = yield* clientAnalyticsParams(input.clientMetadata, input.connectionMethod);
+  return {
+    socketUrl: rpcSocketUrl(input.wsBaseUrl, params),
+    socketHeaders: { authorization: `Bearer ${input.bearerToken}` },
+  };
+});
+
+/** The HTTP request a server sees for an upgrade, which is what a DPoP proof signs. */
+const upgradeRequestUrl = (socketUrl: string) =>
+  socketUrl.replace(
+    /^(\w+):\/\/(?:[^/?#]*@)?([^?#]*).*$/,
+    (_url, scheme: string, hostAndPath: string) =>
+      `${scheme === "wss" ? "https" : "http"}://${hostAndPath}`,
+  );
+
+/** Where a direct socket opens, without any credential. */
+export const directWebSocketUrl = Effect.fnUntraced(function* (input: {
+  readonly wsBaseUrl: string;
+  readonly clientMetadata?: AuthClientPresentationMetadata;
+}) {
+  return rpcSocketUrl(
+    input.wsBaseUrl,
+    yield* clientAnalyticsParams(input.clientMetadata, "direct"),
+  );
+});
+
+/**
+ * Where the socket can set headers, a DPoP client authenticates the upgrade as
+ * it does any HTTP request, without waiting for a ticket.
+ */
+export const resolveDirectDpopWebSocketConnection = Effect.fn(
+  "clientRuntime.authorization.resolveDirectDpopWebSocketConnection",
+)(function* <E>(input: {
+  readonly url: string;
+  readonly accessToken: string;
+  readonly createProof: (input: {
+    readonly method: "GET";
+    readonly url: string;
+    readonly accessToken: string;
+  }) => Effect.Effect<string, E>;
+}) {
+  const upgradeProof = yield* input.createProof({
+    method: "GET",
+    url: upgradeRequestUrl(input.url),
+    accessToken: input.accessToken,
+  });
+  return {
+    socketUrl: input.url,
+    socketHeaders: { authorization: `DPoP ${input.accessToken}`, dpop: upgradeProof },
+  };
+});
 export const resolveRemoteWebSocketConnectionUrl = Effect.fn(
   "clientRuntime.authorization.resolveRemoteWebSocketConnectionUrl",
 )(function* (input: {
@@ -284,15 +331,10 @@ export const resolveRemoteWebSocketConnectionUrl = Effect.fn(
     ...(input.timeoutMs ? { timeoutMs: input.timeoutMs } : {}),
   });
 
-  const url = rpcSocketUrl(input.wsBaseUrl);
-  url.searchParams.set("wsTicket", Redacted.value(issued.ticket));
-  appendClientConnectionParams(
-    url,
-    input.clientMetadata,
-    input.connectionMethod,
-    yield* readClientOwnerParams,
-  );
-  return url.toString();
+  return rpcSocketUrl(input.wsBaseUrl, {
+    wsTicket: Redacted.value(issued.ticket),
+    ...(yield* clientAnalyticsParams(input.clientMetadata, input.connectionMethod)),
+  });
 });
 
 /**
@@ -334,19 +376,14 @@ export const resolveRemoteDpopWebSocketConnectionUrl = Effect.fn(
     ),
     ...(input.timeoutMs ? { timeoutMs: input.timeoutMs } : {}),
   });
-  const url = rpcSocketUrl(input.wsBaseUrl);
   const upgradeProof = yield* input.createProof({
     method: "GET",
-    url: `${url.protocol === "wss:" ? "https:" : "http:"}//${url.host}${url.pathname}`,
+    url: upgradeRequestUrl(rpcSocketUrl(input.wsBaseUrl, {})),
     accessToken: Redacted.value(issued.ticket),
   });
-  url.searchParams.set("wsTicket", Redacted.value(issued.ticket));
-  url.searchParams.set("dpop", upgradeProof);
-  appendClientConnectionParams(
-    url,
-    input.clientMetadata,
-    input.connectionMethod,
-    yield* readClientOwnerParams,
-  );
-  return url.toString();
+  return rpcSocketUrl(input.wsBaseUrl, {
+    wsTicket: Redacted.value(issued.ticket),
+    dpop: upgradeProof,
+    ...(yield* clientAnalyticsParams(input.clientMetadata, input.connectionMethod)),
+  });
 });

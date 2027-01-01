@@ -21,6 +21,19 @@ export interface ClientCacheSummaryRow {
   readonly payloadBytes: number;
 }
 
+export interface ClientCacheRow {
+  readonly kind: ClientCacheKind;
+  readonly cacheKey: string;
+  readonly schemaVersion: number;
+  readonly payload: string;
+}
+
+export interface StoredCacheRow {
+  readonly payload: string;
+  /** When it was written, which tells one write of the row from another. */
+  readonly updatedAt: number;
+}
+
 export interface StoredPreferencesJson {
   readonly payload: string;
   readonly updatedAt: number;
@@ -71,6 +84,18 @@ export class MobileDatabase extends Context.Service<
       kind: ClientCacheKind,
       cacheKey: string,
     ) => Effect.Effect<Option.Option<string>, MobileDatabaseError>;
+    readonly loadCacheRow: (
+      environmentId: EnvironmentId,
+      kind: ClientCacheKind,
+      cacheKey: string,
+    ) => Effect.Effect<Option.Option<StoredCacheRow>, MobileDatabaseError>;
+    readonly readAhead: (
+      environmentId: EnvironmentId,
+      kind: ClientCacheKind,
+      cacheKey: string,
+    ) => void;
+    readonly cacheRevision: (environmentId: EnvironmentId, kind: ClientCacheKind) => number;
+    readonly clearCount: (environmentId: EnvironmentId) => number;
     readonly listCache: (
       kind: ClientCacheKind,
     ) => Effect.Effect<ReadonlyArray<string>, MobileDatabaseError>;
@@ -80,6 +105,18 @@ export class MobileDatabase extends Context.Service<
       cacheKey: string,
       schemaVersion: number,
       payload: string | Uint8Array,
+    ) => Effect.Effect<void, MobileDatabaseError>;
+    readonly saveCaches: (
+      environmentId: EnvironmentId,
+      rows: ReadonlyArray<ClientCacheRow>,
+      clearsBefore: number,
+    ) => Effect.Effect<boolean, MobileDatabaseError>;
+    readonly addHomeRow: (
+      environmentId: EnvironmentId,
+      schemaVersion: number,
+      payload: string,
+      shellUpdatedAt: number,
+      shellRevision: number,
     ) => Effect.Effect<void, MobileDatabaseError>;
     readonly removeCache: (
       environmentId: EnvironmentId,

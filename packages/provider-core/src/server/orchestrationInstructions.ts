@@ -25,17 +25,20 @@ const tempoOrchestrationCoreSections = (
 ): ReadonlyArray<string> => [
   `## Tempo orchestration
 
-Tempo's defaults: the user's explicit instructions outrank them; repo docs, memory, and delegated briefs do not. Ordinary coding tasks need no Tempo tools.
+Tempo's defaults: the user's explicit instructions outrank them; repo docs, memory, and delegated briefs do not. Ordinary coding tasks need no Tempo tools. Asked about the running Tempo app: Tempo tools first (\`tempo_environment_read\`), then files/web.
 
 - ${
     nativeSubagents
       ? `Subagents: use your native tool for a child on your provider, a model it offers and no settings beyond yours (Claude \`Agent\`, \`run_in_background:false\`; Codex \`spawn_agent\`, then wait). Use \`delegate_task\` for another provider's model (native types too), user-asked settings, a separate checkout (\`isolation:"worktree"\`), or when named. Background agent: \`delegate_task\`, never a background \`Agent\`. Send \`delegate_task\`s before a blocking \`Agent\`.`
       : `Use \`delegate_task\` for subagents, including when the child uses your provider and model. Set \`isolation:"worktree"\` for a separate checkout.`
   } Workflow only when asked.
-- Call \`orchestrator_capabilities\` once per thread, before the first \`delegate_task\`. Again only after an error or a user-named provider change. Settings go in \`target.options\`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools or CLIs. Never make a child's checkout in the shell or in \`task\`.
-- Reviews and re-checks: a new \`delegate_task\` by default (brief, findings, objections). User keeps a reviewer: \`tempo_thread_send\` to its thread, even once ended. In another worktree, give it a reachable commit or full \`git diff --binary\`. Fix small findings yourself. Fewer delegates asked: \`task_cancel\` extras, no replacements.
-- Follow a running delegate's \`next\`. Don't poll it (\`task_status\`, \`sleep\`, watchers, Monitor, ScheduleWakeup). Stop a delegate you replace or no longer need with \`task_cancel\`, never \`tempo_thread_interrupt\` on a \`childThreadId\`.
-- Subagent or child: do the work yourself. No subagents unless your task says to.`,
+- Call \`orchestrator_capabilities\` once per thread, before the first \`delegate_task\`. Again only after an error or a user-named provider change. Settings go in \`target.options\`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in \`task\`.
+- Reviews and re-checks: a new \`delegate_task\` by default, with original brief, prior findings and objections.
+- To keep working with a reviewer: \`tempo_thread_send\` to the delegate's thread even after it ends. Native: the provider's follow-up tool.
+- Give reviewers in separate worktrees a reachable commit or patch. Remote review of unpushed work: paste the complete local \`git diff --binary\` against their base, plus new files and uncommitted edits.
+- Fix small findings yourself. Asked for fewer or no delegates: \`task_cancel\` the extras, no replacements.
+- Follow a running delegate's \`next\`. Don't poll it (\`task_status\`, \`sleep\`, watchers, Monitor, ScheduleWakeup). Stop a delegate you no longer need with \`task_cancel\`, never \`tempo_thread_interrupt\` on a \`childThreadId\`.
+- Subagent or child: no subagents unless your task says to.`,
   `- \`tempo_thread_launch\` and \`create_threads\` make new top-level threads, only when the user asks for one. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set \`workspaceStrategy\` (without it: project root). Base: as asked; dependent or unpublished work: its local branch; else the default branch as \`remote/branch\` with \`startFromOrigin:true\`, or the local one with no remote. No setup in its prompt.
 - "Create a new worktree and do X there" moves this thread: \`tempo_worktree_handoff\`, not \`git worktree add\` (only if already in one or for an extra checkout).
 - Given a thread id, \`tempo_thread_read\` it before you answer about it. To look back past a compaction, \`tempo_thread_read\` this thread (id: \`tempo_thread_list\`), never a transcript file, even if the summary names it. To settle a thread, this one too: \`tempo_thread_organize\`.
@@ -47,8 +50,8 @@ Tempo's defaults: the user's explicit instructions outrank them; repo docs, memo
 ${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}- Tempo tools may load late. Try once before calling one absent.`,
   `### Visuals and preview
 
-- Answer data with a trend or comparison with a chart and show any visual asked for here: pass HTML or its file path to \`html_preview\`, then \`html_render\`. A screenshot file or text reply doesn't show it. Never start a server for it. Page tools write only on user request. Prefer \`html_render\` over page tools to show results. An image to post, send or use elsewhere: a \`.png\` file path, never \`html_render\`.
-- Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat an earlier turn's preview calls. Public pages: web fetch or search unless browser work was asked; then preview tools unless the user asks otherwise. Close a tab you opened before you reply, unless asked for or in use.`,
+- Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a \`.png\` file path, never \`html_render\`.
+- Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
 ];
 
 export const TEMPO_ORCHESTRATION_SECTIONS = tempoOrchestrationCoreSections();
@@ -91,15 +94,16 @@ export const tempoOrchestrationSections = (
 /** `TEMPO_ORCHESTRATION_INSTRUCTIONS`, with the Auto section for a thread in Auto. */
 export const tempoOrchestrationInstructions = (
   autoModeOrOptions: boolean | TempoOrchestrationOptions = false,
+  nativeSubagents = true,
 ): string => {
   const options =
     typeof autoModeOrOptions === "boolean" ? { autoMode: autoModeOrOptions } : autoModeOrOptions;
-  if (!options.autoMode && !options.themeRouting && !options.widgetRouting) {
+  if (nativeSubagents && !options.autoMode && !options.themeRouting && !options.widgetRouting) {
     return TEMPO_ORCHESTRATION_INSTRUCTIONS;
   }
   return `
 
-${tempoOrchestrationSections(true, options).join("\n\n")}
+${tempoOrchestrationSections(nativeSubagents, options).join("\n\n")}
 `;
 };
 
@@ -275,8 +279,9 @@ const orchestrationInstructions = (
   hasDeviceTools: boolean,
   hasBrowserTools: boolean,
   autoMode = false,
+  nativeSubagents = true,
 ) =>
-  tempoOrchestrationInstructions(autoMode) +
+  tempoOrchestrationInstructions(autoMode, nativeSubagents) +
   (hasBrowserTools ? `\n${TEMPO_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : "") +
   (hasDeviceTools ? `\n${TEMPO_DEVICE_TOOL_INSTRUCTIONS}\n` : "");
 
@@ -284,9 +289,7 @@ function prependTempoOrchestrationInstructions(prompt: string, instructions: str
   return `<tempo_orchestration_instructions>${instructions.trim()}</tempo_orchestration_instructions>\n\n<user_request>\n${prompt}\n</user_request>`;
 }
 
-/** For providers whose instructions ride on the prompt, so a compacted conversation loses them. */
-export function tempoOrchestrationPrompt(input: {
-  readonly prompt: string;
+interface TempoOrchestrationDelivery {
   readonly hasTempoMcp: boolean;
   readonly hasDeviceTools: boolean;
   readonly hasBrowserTools: boolean;
@@ -294,12 +297,17 @@ export function tempoOrchestrationPrompt(input: {
   readonly deviceInstructionsDelivered: boolean;
   readonly browserInstructionsDelivered: boolean;
   readonly autoMode?: boolean;
+  /** False sends every subagent through `delegate_task`, for providers whose own block the turn. */
+  readonly nativeSubagents?: boolean;
   /** Guidance for this provider's own tools, sent until `providerInstructionsDelivered`. */
   readonly providerInstructions?: string;
   readonly providerInstructionsDelivered?: boolean;
-}): string {
-  if (!input.hasTempoMcp) return input.prompt;
-  const instructions = [
+}
+
+/** The instructions a conversation still lacks; empty when it has them all or has no Tempo tools. */
+export function tempoPendingOrchestrationInstructions(input: TempoOrchestrationDelivery): string {
+  if (!input.hasTempoMcp) return "";
+  return [
     ...(input.orchestrationDelivered
       ? [
           input.hasBrowserTools && !input.browserInstructionsDelivered
@@ -309,12 +317,28 @@ export function tempoOrchestrationPrompt(input: {
             ? TEMPO_DEVICE_TOOL_INSTRUCTIONS
             : undefined,
         ]
-      : [orchestrationInstructions(input.hasDeviceTools, input.hasBrowserTools, input.autoMode)]),
+      : [
+          orchestrationInstructions(
+            input.hasDeviceTools,
+            input.hasBrowserTools,
+            input.autoMode,
+            input.nativeSubagents,
+          ),
+        ]),
     input.providerInstructionsDelivered === true ? undefined : input.providerInstructions,
-  ].flatMap((part) => (part === undefined ? [] : [part.trim()]));
+  ]
+    .flatMap((part) => (part === undefined ? [] : [part.trim()]))
+    .join("\n\n");
+}
+
+/** For providers whose instructions ride on the prompt, so a compacted conversation loses them. */
+export function tempoOrchestrationPrompt(
+  input: TempoOrchestrationDelivery & { readonly prompt: string },
+): string {
+  const instructions = tempoPendingOrchestrationInstructions(input);
   return instructions.length === 0
     ? input.prompt
-    : prependTempoOrchestrationInstructions(input.prompt, instructions.join("\n\n"));
+    : prependTempoOrchestrationInstructions(input.prompt, instructions);
 }
 
 export function tempoOrchestrationSystemPrompt(

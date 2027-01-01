@@ -1,3 +1,4 @@
+import type { AppLinkContext } from "@drgloo/client-runtime/app-links";
 import { htmlRenderCitation } from "@drgloo/client-runtime/html-render-citation";
 import { projectPanelPath } from "@drgloo/client-runtime/project-entry-path";
 import { useAtomValue } from "@effect/atom-react";
@@ -101,6 +102,7 @@ import {
   resolveUserMessageFileCards,
   resolveUserMessagePresentation,
   splitUserMessageFileQuotes,
+  withLiteralBareMarkers,
   withoutVoiceReferences,
 } from "@drgloo/client-runtime/user-message";
 import { canForkProjectedAssistantItem } from "@drgloo/client-runtime/state/thread-workflows";
@@ -295,6 +297,7 @@ import {
   isHandoffRequestActivityGroup,
   isLinkRequestActivityGroup,
   isSecretRequestActivityGroup,
+  runFoldAgentsLink,
   type ThreadFeedDisplay,
   type ThreadFeedEntry,
   type ThreadFeedLatestRun,
@@ -338,6 +341,7 @@ import {
   type ViewedImageRenderer,
   WORK_GROUP_TOGGLE_HEIGHT,
 } from "./thread-work-log";
+import { SubagentStatusDot } from "./SubagentStatusDot";
 import { ThreadSubagentGroup } from "./thread-subagent-group";
 import {
   appendGuestPendingMessages,
@@ -487,6 +491,8 @@ export interface ThreadFeedHistoryControls {
 
 export interface ThreadFeedProps {
   readonly childThreadInputs?: ThreadFeedDisplay["childThreadInputs"];
+  readonly activeAgentCount?: number;
+  readonly workflowAgents?: ThreadFeedDisplay["workflowAgents"];
   readonly onOpenAgents?: (() => void) | undefined;
   /** The cached messages can be out of date while the thread checks in; they dim until it is current. */
   readonly syncing?: boolean;
@@ -1410,6 +1416,7 @@ function ThreadMediaVisibility(props: {
 type MarkdownLinkReply = Pick<OrchestrationV2ProjectedTurnItem, "sourceThreadId" | "sourceItemId">;
 
 interface MarkdownLinkHandlers {
+  readonly appLinkContext?: AppLinkContext;
   readonly onLinkPress: (href: string, reply?: MarkdownLinkReply) => void;
   /**
    * `checkpoints` are the latest of the thread that owns `reply` (the feed's own without one), for
@@ -2485,19 +2492,7 @@ function renderFeedEntry(
   }
 
   if (entry.type === "run-fold") {
-    const active = !entry.expanded && entry.agents?.active;
-    const count = !entry.expanded && (active || entry.agents?.total);
-    const agentsLabel = entry.agentsOnly
-      ? entry.label
-      : !count
-        ? null
-        : active
-          ? m(
-              msg("{count, plural, one {{count} active agent} other {{count} active agents}}", {
-                count,
-              }),
-            )
-          : m(msg("{count, plural, one {{count} agent} other {{count} agents}}", { count }));
+    const agentsLink = runFoldAgentsLink(entry, m);
     return (
       <View className="mb-1 flex-row items-center border-b border-border-subtle px-2">
         {entry.agentsOnly ? null : entry.workingSince && !entry.agents ? (
@@ -2519,19 +2514,23 @@ function renderFeedEntry(
             iconColor={iconSubtleColor}
           />
         )}
-        {agentsLabel ? (
+        {agentsLink ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={m(msg("Open agents, {agents}", { agents: agentsLabel }))}
+            accessibilityLabel={m(msg("Open agents, {agents}", { agents: agentsLink.label }))}
             accessibilityHint={m(msg("Opens this turn's subagents"))}
             onPress={props.onOpenAgents}
             className="min-h-[44px] max-w-[52%] flex-row items-center gap-1 pl-2 active:opacity-70"
           >
+            {agentsLink.active ? <SubagentStatusDot tone="working" halo /> : null}
             <Text
               numberOfLines={1}
-              className="shrink font-tempo-medium text-sm text-foreground-muted"
+              className={cn(
+                "shrink font-tempo-medium text-sm",
+                agentsLink.active ? "text-foreground tabular-nums" : "text-foreground-muted",
+              )}
             >
-              {agentsLabel}
+              {agentsLink.label}
             </Text>
             <SymbolView name="chevron.right" size={12} tintColor={iconSubtleColor} />
           </Pressable>
@@ -2764,7 +2763,10 @@ function renderFeedEntry(
       : presentation.text;
     const hasReviewCommentContext = presentation.text.includes("<review_comment");
     // Android does not reposition children after maxWidth clamps bubbles; definite width prevents wide-block overlap.
-    const hasWideBlock = hasWideMarkdownBlock(renderedText, WIDE_MARKDOWN_BLOCK_OPTIONS);
+    const hasWideBlock = hasWideMarkdownBlock(
+      withLiteralBareMarkers(renderedText),
+      WIDE_MARKDOWN_BLOCK_OPTIONS,
+    );
     const showAssistantMeta =
       entry.terminalAssistant &&
       !feedReplyIsInProgress(message, {
@@ -3520,7 +3522,7 @@ function UserMessageMarkdownContent(props: UserMessageContentProps) {
   if (!hasReviewComment) {
     return (
       <SelectableMarkdownText
-        markdown={text}
+        markdown={withLiteralBareMarkers(text)}
         userMessage
         contextClipboardFragment={contextClipboardFragment}
         skills={props.skills}
@@ -3554,7 +3556,7 @@ function UserMessageMarkdownContent(props: UserMessageContentProps) {
         return (
           <SelectableMarkdownText
             key={segment.id}
-            markdown={text}
+            markdown={withLiteralBareMarkers(text)}
             userMessage
             contextClipboardFragment={contextClipboardFragment}
             skills={props.skills}
@@ -3625,6 +3627,8 @@ function useThreadFeedPresentation(
       feedCache,
       {
         hasSubagents: props.onOpenAgents !== undefined,
+        activeAgentCount: props.activeAgentCount,
+        workflowAgents: props.workflowAgents,
         environmentId: props.environmentId,
         childThreadInputs: props.childThreadInputs,
         toolCallVisibility: props.toolCallVisibility ?? "showAll",
@@ -4298,6 +4302,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   });
   const { detailRef } = props;
   const markdownLinkHandlers: MarkdownLinkHandlers = {
+    appLinkContext: { environmentId: props.environmentId, cwd: props.workspaceRoot ?? null },
     fileEmbedLabel: (href, standalone) =>
       markdownFileEmbedLabel(
         href,
@@ -4561,32 +4566,20 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     storedSize,
     availableWidth = contentWidth,
   ) => {
-    const viewedImage = resolveViewedImageAsset(path, {
+    const viewedImage = viewedImageSource(path, {
+      environmentId: props.environmentId,
       threadId: props.threadId,
       workspaceRoot: props.workspaceRoot,
     });
-    const media = viewedImage
-      ? resolveMarkdownMediaPreview(viewedImageMarkdownSource(path), {
-          environmentId: props.environmentId,
-          threadId: props.threadId,
-          workspaceRoot: props.workspaceRoot,
-          imageEmbed: true,
-        })
-      : null;
-    const actionsSource = media?.source.actionsSource;
     return viewedImage ? (
       <MarkdownImageAvailableWidthContext value={availableWidth}>
         <ThreadMarkdownImage
           environmentId={props.environmentId}
           resource={viewedImage.resource}
-          alt={viewedImage.alt}
+          alt={viewedImage.name}
           storedSize={storedSize}
           srcFragment={viewedImage.srcFragment}
-          actionsSource={
-            actionsSource && "resource" in actionsSource
-              ? { ...actionsSource, resource: viewedImage.resource }
-              : undefined
-          }
+          actionsSource={viewedImage.actionsSource}
           onPressPreview={onPressPreview}
         />
       </MarkdownImageAvailableWidthContext>
@@ -5409,7 +5402,14 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     }
     switch (entry.type) {
       case "run-fold":
-        if (entry.agents || entry.agentsOnly || entry.deferredWorkItemIds?.length) return undefined;
+        if (
+          entry.agents ||
+          entry.agentsOnly ||
+          entry.threadActiveAgents ||
+          entry.deferredWorkItemIds?.length
+        ) {
+          return undefined;
+        }
         return resolveThreadFeedFixedItemSize(entry.type);
       case "work-toggle":
         return entry.thought || entry.streamingThoughtItemId ? undefined : WORK_GROUP_TOGGLE_HEIGHT;
@@ -5914,6 +5914,36 @@ function ThreadFeedLoadEarlierControl(props: ThreadFeedHistoryControls) {
   );
 }
 
+/** The thumbnail and its gallery page share this source, so a tap finds its own page. */
+function viewedImageSource(
+  path: string,
+  context: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    readonly workspaceRoot?: string | null | undefined;
+  },
+) {
+  const { environmentId, threadId, workspaceRoot } = context;
+  const asset = resolveViewedImageAsset(path, { threadId, workspaceRoot });
+  if (!asset) return null;
+  const { resource, alt: name, srcFragment } = asset;
+  const actionsSource = resolveMarkdownMediaPreview(viewedImageMarkdownSource(path), {
+    environmentId,
+    threadId,
+    workspaceRoot,
+    imageEmbed: true,
+  })?.source.actionsSource;
+  return {
+    kind: "image" as const,
+    name,
+    environmentId,
+    resource,
+    srcFragment,
+    actionsSource:
+      actionsSource && "resource" in actionsSource ? { ...actionsSource, resource } : undefined,
+  };
+}
+
 function MessageImageGalleryScope(props: {
   entry: ThreadFeedRow;
   environmentId: EnvironmentId;
@@ -5941,7 +5971,17 @@ function MessageImageGalleryScope(props: {
             current.environmentId,
           ),
         ]
-      : [];
+      : current.entry.type === "viewed-images"
+        ? current.entry.images.flatMap(({ path, pending }) =>
+            pending
+              ? []
+              : (viewedImageSource(path, {
+                  environmentId: current.environmentId,
+                  threadId: current.threadId,
+                  workspaceRoot: current.workspaceRoot,
+                }) ?? []),
+          )
+        : [];
   }, []);
   return (
     <FilePreviewGalleryProvider value={getGallery}>{props.children}</FilePreviewGalleryProvider>

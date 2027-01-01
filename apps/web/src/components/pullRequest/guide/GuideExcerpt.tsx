@@ -36,7 +36,7 @@ import {
   toViewerSide,
 } from "../PullRequestReviewAnnotation";
 import type { PendingReviewComment } from "../pullRequestReviewStore";
-import { excerptRows, fileDiffRows, rowsToPatch } from "@drgloo/client-runtime/review-guide-tour";
+import { fileDiffExcerpt, rowsToPatch } from "@drgloo/client-runtime/review-guide-tour";
 import type { PullRequestCompletionScope } from "../PullRequestMarkdownTextarea";
 import { excerptLoader } from "./GuideExcerpt.logic";
 import { GuideNoteMarker } from "./GuideNotes";
@@ -87,8 +87,7 @@ function excerptSlice(
   m: MessageResolver,
 ) {
   if (file === null) return null;
-  const rows = fileDiffRows(file);
-  const shown = excerptRows(rows, excerpt);
+  const { rows: shown, total } = fileDiffExcerpt(file, excerpt);
   if (shown.length === 0) return null;
   const parsed = getRenderablePatch(
     rowsToPatch(excerpt.path, resolveFileDiffPreviousPath(file), shown),
@@ -102,7 +101,7 @@ function excerptSlice(
     additions: new Set(shown.flatMap((row) => (row.newLine === null ? [] : [row.newLine]))),
     deletions: new Set(shown.flatMap((row) => (row.oldLine === null ? [] : [row.oldLine]))),
   };
-  return { fileDiff, rows: shown, shown: shown.length, total: rows.length, drawn };
+  return { fileDiff, rows: shown, shown: shown.length, total, drawn };
 }
 
 export function GuideExcerpt({

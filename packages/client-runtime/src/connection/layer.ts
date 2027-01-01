@@ -71,9 +71,10 @@ const watchDiscoveredCompatibility = Effect.fn("connection.watchDiscoveredCompat
   },
 );
 
-export type ConnectionLayerOptions = RpcSession.RpcSessionOptions & {
-  readonly routeOrder?: ConnectionDriver.RouteOrder;
-};
+export type ConnectionLayerOptions = RpcSession.RpcSessionOptions &
+  RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorizationOptions & {
+    readonly routeOrder?: ConnectionDriver.RouteOrder;
+  };
 
 export function layerWithOptions(options: ConnectionLayerOptions) {
   const layerRouteOrder = Layer.succeed(
@@ -109,7 +110,7 @@ export function layerWithOptions(options: ConnectionLayerOptions) {
   return layerConnectionStartup.pipe(
     Layer.provideMerge(layerConnectionServices),
     Layer.provideMerge(layerServerConfigSubscription),
-    Layer.provideMerge(RemoteEnvironmentAuthorization.layer),
+    Layer.provideMerge(RemoteEnvironmentAuthorization.layerWithOptions(options)),
   );
 }
 

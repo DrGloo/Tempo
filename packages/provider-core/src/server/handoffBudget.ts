@@ -461,11 +461,9 @@ export function selectHistory(input: {
           )
         : latestUser;
   tryAdd(task);
+  tryAdd(messages.findIndex(isUserInstruction));
   // An automated prompt may be the thread's brief: it yields to typed instructions, not to a reply.
-  if (latest !== latestUser) {
-    tryAdd(messages.findIndex(isUserInstruction));
-    tryAdd(latest);
-  }
+  tryAdd(messages.findLastIndex(isInstruction));
   const reply = messages.findLastIndex((message) => message.kind === "assistant_message");
   tryAdd(reply);
   // Keep partial text outside the delivered message IDs so the original remains recoverable.
@@ -531,7 +529,6 @@ export function selectHistory(input: {
   tryAdd(verification);
   tryAdd(latestUser);
   tryAdd(latest);
-  tryAdd(messages.findIndex(isUserInstruction));
   tryAdd(messages.findIndex(isInstruction));
   tryAdd(
     messages.findLastIndex((message) => !isTurn(message) && !REFERENCE_KINDS.has(message.kind)),

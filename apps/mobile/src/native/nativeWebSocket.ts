@@ -2,124 +2,121 @@ import * as Layer from "effect/Layer";
 import * as Socket from "effect/socket/Socket";
 import { requireOptionalNativeModule } from "expo";
 
+import { holdMessagesForLaunch } from "../lib/launchPaintGate";
+import {
+  layerFromModule,
+  type EarlyBufferedMessage,
+  type EarlyConnectionStatus,
+  type NativeModule,
+  type WebSocketWithUpgradeStatus,
+} from "./nativeWebSocketClient";
+
+export type { EarlyBufferedMessage, EarlyConnectionStatus, WebSocketWithUpgradeStatus };
+
 // OkHttp names the status of a refused upgrade only in the failure message,
 // which React Native passes on as the close reason.
 const REFUSED_UPGRADE = /^Expected HTTP 101 response but was '(\d{3})/;
 
 type SocketListener = Parameters<Socket.WebSocketLike["addEventListener"]>[1];
 
-/** A platform socket that keeps the HTTP status of a refused upgrade, which a browser's hides. */
-export interface WebSocketWithUpgradeStatus extends Socket.WebSocketLike {
-  readonly upgradeStatus?: number | undefined;
-  readonly earlyClaimed?: boolean | undefined;
-  readonly sentBootstrapFrames?: number | undefined;
-  readonly sentBootstrapFramePayloads?: ReadonlyArray<string> | undefined;
-  readonly bufferOverflowed?: boolean | undefined;
-  readonly bufferedMessages?: ReadonlyArray<EarlyBufferedMessage> | undefined;
+/** Android builds before the full module: it only cancels a socket of React Native's that is still connecting. */
+interface LegacyAndroidModule {
+  readonly connect?: undefined;
+  cancelConnecting(socketId: number): void;
 }
 
-/** How the socket opened at process start fared. Times are milliseconds before the call. */
-export interface EarlyConnectionStatus {
-  readonly outcome:
-    | "none"
-    | "pending"
-    | "claimed"
-    | "mismatch"
-    | "refused"
-    | "closed"
-    | "timeout"
-    | "forgotten"
-    | "overflow";
-  readonly startedMsAgo?: number;
-  readonly openedMsAgo?: number;
-  readonly sentBootstrapFrames?: number;
-  readonly bufferOverflowed?: boolean;
-}
+const native = requireOptionalNativeModule<NativeModule | LegacyAndroidModule>("TempoWebSocket");
+const fullNative: NativeModule | null =
+  native !== null && native.connect !== undefined ? native : null;
+const legacyNative: LegacyAndroidModule | null =
+  native !== null && native.connect === undefined ? native : null;
 
-export interface EarlyBufferedMessage {
-  readonly type: "text" | "binary";
-  /** UTF-8 string for `"text"`, base64-encoded bytes for `"binary"`. */
-  readonly data: string;
-}
-
-/** React Native's WebSocket, unlike a browser's, takes upgrade headers as a third argument. */
-const ReactNativeWebSocket: new (
-  url: string,
-  protocols: string | Array<string> | undefined,
-  options: { readonly headers: Record<string, string> },
-) => WebSocket = WebSocket;
-
-export const supportsUpgradeHeaders = true;
-
-// Android uses React Native's own WebSocket, which ignores a close before the socket opens and still
-// opens it. Only this module can cancel one.
-const native = requireOptionalNativeModule<{ cancelConnecting(socketId: number): void }>(
-  "TempoWebSocket",
-);
+export const supportsUpgradeHeaders =
+  fullNative === null || fullNative.connectWithHeaders !== undefined;
+export const supportsHeaders = supportsUpgradeHeaders;
 
 function cancelIfConnecting(socket: WebSocket) {
-  if (native !== null && socket.readyState === 0) {
-    native.cancelConnecting((socket as WebSocket & { readonly _socketId: number })._socketId);
+  if (legacyNative !== null && socket.readyState === 0) {
+    legacyNative.cancelConnecting((socket as WebSocket & { readonly _socketId: number })._socketId);
   }
 }
 
 export function hasMatchingEarlySocket(
-  _url: string,
-  _protocols: ReadonlyArray<string>,
-  _authorization: string,
+  url: string,
+  protocols: ReadonlyArray<string>,
+  authorization: string,
 ): boolean {
-  return false;
+  return fullNative?.hasMatchingEarlySocket?.(url, protocols, authorization) === true;
 }
 
-export function setLaunchHint(_hint: string): void {}
+export function setLaunchHint(hint: string): void {
+  fullNative?.setLaunchHint?.(hint);
+}
 
-export function forgetLaunchHint(_environmentId: string): void {}
+export function forgetLaunchHint(environmentId: string): void {
+  fullNative?.forgetLaunchHint?.(environmentId);
+}
 
-export function forgetRelayLaunchHint(): void {}
+export function forgetRelayLaunchHint(): void {
+  fullNative?.forgetRelayLaunchHint?.();
+}
 
 export function earlyConnectionStatus(): EarlyConnectionStatus | undefined {
-  return undefined;
+  return fullNative?.earlyConnectionStatus?.();
 }
 
 export function openWithHeaders(
   url: string,
   options: Socket.WebSocketClientOptions,
 ): WebSocketWithUpgradeStatus {
+  const ReactNativeWebSocket = globalThis.WebSocket as unknown as new (
+    url: string,
+    protocols: string | Array<string> | undefined,
+    options: { readonly headers: Record<string, string> },
+  ) => WebSocket;
   const socket = new ReactNativeWebSocket(url, options.protocols, {
     headers: { ...options.headers },
   });
   let hasOpened = false;
   let upgradeStatus: number | undefined;
-  // React Native reports a refused upgrade as "error" then "close", and only "close" carries
-  // the HTTP status. Hold pre-open errors until our first "close" listener parses the status.
   let failure: Socket.WebSocketEvent | undefined;
   const errorListeners = new Map<SocketListener, boolean>();
+  const messageListeners = new Map<SocketListener, boolean>();
 
-  const emitError = (event: Socket.WebSocketEvent) => {
-    const snapshot = [...errorListeners.entries()];
+  const emitTo = (listeners: Map<SocketListener, boolean>, event: Socket.WebSocketEvent) => {
+    const snapshot = [...listeners.entries()];
     for (const [listener, once] of snapshot) {
-      if (once) errorListeners.delete(listener);
+      if (once) listeners.delete(listener);
     }
     for (const [listener] of snapshot) {
       try {
         listener(event);
       } catch {
-        // One failing error listener must not prevent remaining error or close listeners from running.
+        // Isolate failing listeners so remaining handlers still run.
       }
     }
   };
 
+  const heldMessages = holdMessagesForLaunch((event: Socket.WebSocketEvent) =>
+    emitTo(messageListeners, event),
+  );
+
   socket.addEventListener("open", () => {
     hasOpened = true;
   });
+  socket.addEventListener("message", (event) => {
+    heldMessages.receive(event);
+  });
   socket.addEventListener("error", (event) => {
     if (hasOpened) {
-      emitError(event);
+      heldMessages.flush();
+      emitTo(errorListeners, event);
     } else {
       failure = event;
     }
   });
   socket.addEventListener("close", (event) => {
+    heldMessages.flush();
     if (!hasOpened) {
       const status = REFUSED_UPGRADE.exec(event.reason ?? "")?.[1];
       if (status !== undefined) upgradeStatus = Number(status);
@@ -127,7 +124,7 @@ export function openWithHeaders(
     if (failure !== undefined) {
       const pendingFailure = failure;
       failure = undefined;
-      emitError(pendingFailure);
+      emitTo(errorListeners, pendingFailure);
     }
   });
 
@@ -143,15 +140,21 @@ export function openWithHeaders(
         if (!errorListeners.has(listener)) {
           errorListeners.set(listener, listenerOptions?.once === true);
         }
+      } else if (type === "message") {
+        if (!messageListeners.has(listener)) {
+          messageListeners.set(listener, listenerOptions?.once === true);
+        }
       } else {
         socket.addEventListener(type, listener, listenerOptions);
       }
     },
     removeEventListener: (type, listener) => {
       if (type === "error") errorListeners.delete(listener);
+      else if (type === "message") messageListeners.delete(listener);
       else socket.removeEventListener(type, listener);
     },
     close: (code, reason) => {
+      heldMessages.flush();
       cancelIfConnecting(socket);
       socket.close(code, reason);
     },
@@ -159,14 +162,14 @@ export function openWithHeaders(
   };
 }
 
-export const layer: Layer.Layer<Socket.WebSocketConstructor> = Layer.succeed(
+const layerFallback: Layer.Layer<Socket.WebSocketConstructor> = Layer.succeed(
   Socket.WebSocketConstructor,
   (url, options) => {
     if (options !== undefined && typeof options !== "string" && !Array.isArray(options)) {
       return openWithHeaders(url, options);
     }
     const socket = new WebSocket(url, options);
-    if (native !== null) {
+    if (legacyNative !== null) {
       const close = socket.close.bind(socket);
       socket.close = (code, reason) => {
         cancelIfConnecting(socket);
@@ -176,3 +179,6 @@ export const layer: Layer.Layer<Socket.WebSocketConstructor> = Layer.succeed(
     return socket;
   },
 );
+
+export const layer: Layer.Layer<Socket.WebSocketConstructor> =
+  fullNative !== null ? layerFromModule(fullNative) : layerFallback;
