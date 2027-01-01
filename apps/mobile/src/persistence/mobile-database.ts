@@ -280,13 +280,14 @@ const makeLazy = Effect.fnUntraced(function* (open: () => Promise<SQLiteDatabase
     openedDatabase = database;
     managedDatabase = database;
     try {
+      // The timeout and foreign keys hold per connection, so every open sets them.
+      await database.execAsync(
+        "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;",
+      );
       const schema = await database.getFirstAsync<{ readonly user_version: number }>(
         "PRAGMA user_version",
       );
       if ((schema?.user_version ?? 0) < MOBILE_DATABASE_SCHEMA_VERSION) {
-        await database.execAsync(
-          "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;",
-        );
         await database.withExclusiveTransactionAsync(async (transaction) => {
           await transaction.execAsync(SCHEMA_SQL);
         });

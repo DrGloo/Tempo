@@ -33,7 +33,7 @@ import * as EventSink from "../../../orchestration-v2/EventSink.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
-
+import * as NativeTelemetryClient from "../../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as WindowsFixedDrives from "../../../resourceTelemetry/windowsFixedDrives.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
@@ -197,23 +197,29 @@ const layerEnvironment = (
           capabilities: new Set(["orchestration" as const]),
           issuedAt: 0,
         }),
-        Layer.mock(HostResources.HostResources)({
-          read: Effect.succeed({
-            sampledAt: 0,
-            cpuUtilization: 0.934,
-            cpuCount: 16,
-            availableMemoryBytes: 3.26e9,
-            totalMemoryBytes: 64e9,
-            diskFreeBytes: 812e9,
-            diskTotalBytes: 2e12,
-          }),
-          readPressure: Effect.succeed({
-            ...CALM_HOST_PRESSURE,
-            unmeasured: [],
-            memory: "severe",
-            cpu: "elevated",
-          }),
-        }),
+        overrides.host === undefined
+          ? Layer.mock(HostResources.HostResources)({
+              read: Effect.succeed({
+                sampledAt: 0,
+                cpuUtilization: 0.934,
+                cpuCount: 16,
+                availableMemoryBytes: 3.26e9,
+                totalMemoryBytes: 64e9,
+                diskFreeBytes: 812e9,
+                diskTotalBytes: 2e12,
+              }),
+              readPressure: Effect.succeed({
+                ...CALM_HOST_PRESSURE,
+                unmeasured: [],
+                memory: "severe",
+                cpu: "elevated",
+              }),
+            })
+          : HostResources.layer.pipe(
+              Layer.provide(NativeTelemetryClient.layerTest()),
+              Layer.provide(overrides.host),
+              Layer.provide(layerSignIn),
+            ),
         overrides.peerCall === undefined
           ? Layer.empty
           : Layer.effect(

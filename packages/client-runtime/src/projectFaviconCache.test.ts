@@ -299,7 +299,7 @@ describe("project favicon image loader", () => {
       expect.any(AbortSignal),
     );
     const vector = loader(new Response(bytes, { headers: { "content-type": "image/svg+xml" } }));
-    await expect(vector.load(url, signal())).rejects.toThrow("exceeds the cache limit");
+    expect(await vector.load(url, signal())).toBeNull();
     expect(vector.downscale).not.toHaveBeenCalled();
   });
 
@@ -315,7 +315,7 @@ describe("project favicon image loader", () => {
     const { load, downscale } = loader(
       new Response(stream, { headers: { "content-type": "image/png" } }),
     );
-    await expect(load(url, signal())).rejects.toThrow("too large");
+    expect(await load(url, signal())).toBeNull();
     expect(pulled).toBeLessThan(PROJECT_FAVICON_MAX_SOURCE_BYTES / chunk.byteLength + 3);
     expect(downscale).not.toHaveBeenCalled();
     let cancelled = false;
@@ -329,7 +329,7 @@ describe("project favicon image loader", () => {
         headers: { "content-type": "image/png", "content-length": String(2 ** 40) },
       }),
     );
-    await expect(declared.load(url, signal())).rejects.toThrow("too large");
+    expect(await declared.load(url, signal())).toBeNull();
     expect(cancelled).toBe(true);
     expect(declared.downscale).not.toHaveBeenCalled();
   });

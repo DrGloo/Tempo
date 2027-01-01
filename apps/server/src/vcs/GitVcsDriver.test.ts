@@ -2372,20 +2372,24 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
 
       const commands = yield* captureRecordingGitCommands(cwd, checkpointRef);
 
-      assert.deepStrictEqual(commands, [
-        "rev-parse",
-        "rev-parse",
-        "rev-parse",
-        "config",
-        "rev-parse",
-        "read-tree",
-        "add",
-        "write-tree",
-        "commit-tree",
-        "update-ref",
-        // Without a parsed top level, capture cannot rule out submodules.
-        "submodule",
-      ]);
+      // Without a parsed top level, capture cannot rule out submodules. That listing runs
+      // alongside the capture, so its position varies.
+      assert.strictEqual(commands.filter((command) => command === "submodule").length, 1);
+      assert.deepStrictEqual(
+        commands.filter((command) => command !== "submodule"),
+        [
+          "rev-parse",
+          "rev-parse",
+          "rev-parse",
+          "config",
+          "rev-parse",
+          "read-tree",
+          "add",
+          "write-tree",
+          "commit-tree",
+          "update-ref",
+        ],
+      );
       assert.strictEqual((yield* git(["show", `${checkpointRef}:file.txt`])).stdout, "unstaged\n");
       assert.deepEqual(yield* fileSystem.readFile(path.join(cwd, ".git", "index")), originalIndex);
       assert.deepStrictEqual(

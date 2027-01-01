@@ -2,10 +2,15 @@ import { Persistence } from "@drgloo/client-runtime/platform";
 import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import { vi } from "vite-plus/test";
 
 import * as EnvironmentOwnedDataCleanup from "../connection/environment-owned-data-cleanup";
 import { appAtomRegistry } from "./atom-registry";
 import { showStartupShells, startupListSettingsAtom, startupShellsAtom } from "./startup-shells";
+
+vi.mock("../persistence/imperative", () => ({
+  clearWorkspaceSelectionsPreferencesForEnvironment: vi.fn(async () => undefined),
+}));
 
 describe("startup shells", () => {
   it.effect("leave with an environment that is removed before its own shell was read", () =>

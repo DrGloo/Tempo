@@ -400,7 +400,7 @@ describe("chain selection and badge state", () => {
     },
   );
 
-  it("keeps the top native layer after completion and treats an unsynced layer as open", () => {
+  it("keeps the top native layer after completion and keeps an unsynced layer neutral", () => {
     const stack = {
       kind: "native" as const,
       id: "native-1",
@@ -424,7 +424,7 @@ describe("chain selection and badge state", () => {
     expect(resolveThreadPullRequestBadge([bottom, { ...top, snapshot: null }])).toEqual({
       kind: "stack",
       layers: 2,
-      state: "open",
+      state: null,
     });
   });
 

@@ -968,7 +968,8 @@ const layerBase: Layer.Layer<
         return yield* runOutcomes.prepare(storedEvents);
       });
 
-    // The events for which keepRecordedAnswer or keepNewerContextUsage reads a stored row.
+    // The events for which keepRecordedAnswer, keepNewerContextUsage or normalizeReviewSlots
+    // reads a stored row.
     const normalizationReadsStoredRow = (
       event: OrchestrationV2DomainEvent,
       keepStoredContextUsage = false,
@@ -980,7 +981,10 @@ const layerBase: Layer.Layer<
         event.payload.answers === undefined) ||
       (event.type === "turn-item.updated" &&
         event.payload.type === "user_input_request" &&
-        event.payload.questionAnswer === undefined);
+        event.payload.questionAnswer === undefined) ||
+      (event.type === "run.updated" &&
+        (event.payload.routing?.review !== undefined ||
+          (isTerminalRun(event.payload) && event.payload.workStartedAt !== undefined)));
 
     // One batch for a whole write: per event its position, insert and projections, so that each
     // projection's `last_insert_rowid()` is its own event, then the high-water mark and the outbox.

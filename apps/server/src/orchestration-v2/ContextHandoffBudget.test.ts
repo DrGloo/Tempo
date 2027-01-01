@@ -1257,7 +1257,7 @@ describe("handoff delivery", () => {
       });
       assert.include(result.context, "Agent teams");
       assert.notMatch(result.context, /(?:^|\s)\/(?:goal|swarm|teamwork)\b/u);
-      // regression: #43474 a raw DEL broke the Claude thread it was handed to.
+      // regression: a raw DEL broke the Claude thread it was handed to.
       assert.include(result.context, "DEL:␡.");
     }),
   );

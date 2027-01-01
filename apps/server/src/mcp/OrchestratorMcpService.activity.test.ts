@@ -1002,7 +1002,7 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
             runs: [makeRun({ id: activeRunId, ordinal: 1, status: "running" })],
           });
         const input = "echo /api/hooks/task/token\nprintf '😀'";
-        // regression: #43474 a raw DEL broke the Claude thread that read it.
+        // regression: a raw DEL broke the Claude thread that read it.
         const output = `\u007f${"😀a".repeat(30_000)}`;
         const rows = Array.from({ length: 60 }, (_, position) =>
           makeTimelineRow({

@@ -3062,7 +3062,12 @@ describe("CursorAdapter", () => {
       const session = yield* Effect.acquireRelease(
         runner.open({
           operation: "create",
-          options: liveAgentOptions("composer-2", home, "cursor-mcp-reuse", "auto-accept-edits"),
+          options: unsandboxedAgentOptions(
+            "composer-2",
+            home,
+            "cursor-mcp-reuse",
+            "auto-accept-edits",
+          ),
           threadId: ThreadId.make("cursor-mcp-reuse"),
           providerSessionId: ProviderSessionId.make("cursor-mcp-reuse"),
         }),
@@ -3166,7 +3171,12 @@ describe("CursorAdapter", () => {
       const session = yield* Effect.acquireRelease(
         runner.open({
           operation: "create",
-          options: liveAgentOptions("composer-2", home, "cursor-web-tools", "auto-accept-edits"),
+          options: unsandboxedAgentOptions(
+            "composer-2",
+            home,
+            "cursor-web-tools",
+            "auto-accept-edits",
+          ),
           threadId: ThreadId.make("cursor-web-tools"),
           providerSessionId: ProviderSessionId.make("cursor-web-tools"),
         }),
@@ -3205,7 +3215,12 @@ describe("CursorAdapter", () => {
       const session = yield* Effect.acquireRelease(
         runner.open({
           operation: "create",
-          options: liveAgentOptions("composer-2", home, "cursor-goal-hook", "auto-accept-edits"),
+          options: unsandboxedAgentOptions(
+            "composer-2",
+            home,
+            "cursor-goal-hook",
+            "auto-accept-edits",
+          ),
           threadId: ThreadId.make("cursor-goal-hook"),
           providerSessionId: ProviderSessionId.make("cursor-goal-hook"),
         }),
@@ -3298,7 +3313,12 @@ describe("CursorAdapter", () => {
       const session = yield* Effect.acquireRelease(
         runner.open({
           operation: "create",
-          options: liveAgentOptions("composer-2", home, "cursor-steer-images", "auto-accept-edits"),
+          options: unsandboxedAgentOptions(
+            "composer-2",
+            home,
+            "cursor-steer-images",
+            "auto-accept-edits",
+          ),
           threadId: ThreadId.make("cursor-steer-images"),
           providerSessionId: ProviderSessionId.make("cursor-steer-images"),
         }),
@@ -4367,6 +4387,13 @@ const liveAgentOptions = (model: string, cwd: string, threadId: string, runtimeM
     threadId: ThreadId.make(threadId),
     platform: "linux",
   });
+
+// No sandbox choice: skips the prewarm store and needs no sandbox support.
+const unsandboxedAgentOptions = (...args: Parameters<typeof liveAgentOptions>) => {
+  const options = liveAgentOptions(...args);
+  const { sandboxOptions: _, ...local } = options.local ?? {};
+  return { ...options, local };
+};
 
 const liveCursorEnv = Effect.fn("CursorTest.liveEnv")(function* (prefix: string) {
   const fileSystem = yield* FileSystem.FileSystem;
