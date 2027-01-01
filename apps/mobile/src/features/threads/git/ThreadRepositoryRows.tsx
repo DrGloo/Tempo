@@ -1,4 +1,3 @@
-import { formatDiffCount } from "@drgloo/client-runtime/diff-count";
 import { useAtomValue } from "@effect/atom-react";
 import {
   isAtomCommandInterrupted,
@@ -47,18 +46,7 @@ function repositoryRowDescription(
   if (summary === null) return error ?? resolve(msg("Checking status"));
   if (!summary.isRepository) return resolve(msg("Not a Git repository"));
   const branch = summary.branch ?? resolve(msg("Detached HEAD"));
-  if (summary.changedFiles === 0) return resolve(msg("{branch} · Clean", { branch }));
-  return resolve(
-    msg(
-      "{branch} · {count, plural, one {{count} file} other {{count} files}} · +{insertions} −{deletions}",
-      {
-        branch,
-        count: summary.changedFiles,
-        insertions: formatDiffCount(summary.insertions),
-        deletions: formatDiffCount(summary.deletions),
-      },
-    ),
-  );
+  return summary.changedFiles === 0 ? resolve(msg("{branch} · Clean", { branch })) : branch;
 }
 
 const RepositoryRow = memo(function RepositoryRow(props: {

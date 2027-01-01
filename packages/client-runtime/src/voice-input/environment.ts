@@ -67,6 +67,7 @@ const request = Effect.fn("clientRuntime.voiceInput.environmentRequest")(functio
     readonly client: EnvironmentApiClient<G>;
     readonly headers: { readonly authorization?: string; readonly dpop?: string };
   }) => Effect.Effect<A, E>;
+  readonly isUnauthorizedResponse?: (response: NoInfer<A>) => boolean;
 }) {
   return yield* executeAuthenticatedEnvironmentHttpRequest({
     group: input.group,
@@ -82,6 +83,7 @@ const request = Effect.fn("clientRuntime.voiceInput.environmentRequest")(functio
     requestInit: { redirect: "error" },
     request: (args) =>
       Effect.suspend(() => (input.canSend?.() === false ? Effect.interrupt : input.run(args))),
+    isUnauthorizedResponse: (response) => input.isUnauthorizedResponse?.(response) ?? false,
   });
 });
 
@@ -491,6 +493,11 @@ export const unloadEnvironmentSpeechModel = (prepared: PreparedConnection) =>
     },
   });
 
+const speechSynthesisAudioUrl = (endpoint: string, token: string) => {
+  const url = new URL(SPEECH_SYNTHESIS_AUDIO_PATH, endpoint);
+  url.searchParams.set("token", token);
+  return url.toString();
+};
 /** Starts synthesis and resolves, once audio exists, with the URL of its live MP3 stream and its token. */
 export const startSpeechSynthesis = (
   prepared: PreparedConnection,
@@ -514,11 +521,7 @@ export const startSpeechSynthesis = (
         ? error.cause
         : error,
     ),
-    Effect.map(({ token }) => {
-      const url = new URL(SPEECH_SYNTHESIS_AUDIO_PATH, endpoint);
-      url.searchParams.set("token", token);
-      return { url: url.toString(), token };
-    }),
+    Effect.map(({ token }) => ({ url: speechSynthesisAudioUrl(endpoint, token), token })),
   );
 };
 

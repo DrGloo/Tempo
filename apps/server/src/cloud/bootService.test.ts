@@ -23,10 +23,12 @@ import * as ProcessRunner from "../processRunner.ts";
 import { serviceLauncherLockPath } from "../serviceLauncher.ts";
 import * as BootService from "./bootService.ts";
 import { pinnedRuntimePaths } from "./pinnedRuntime.ts";
+import { runServicePreflight } from "./servicePreflight.ts";
 import { RESTORE_OOMD_WATCH_SCRIPT } from "./userManagerOom.ts";
 import {
   decodeServiceUnit,
   disabledServiceTask,
+  LIST_SCHEDULED_TASKS_SCRIPT,
   parseServiceState,
   serviceTaskIsDisabled,
   SERVICE_ENV_FILE,
@@ -55,9 +57,11 @@ vi.mock("node:fs", async (importOriginal) => {
 });
 
 const SCHTASKS = "D:\\WinNT\\System32\\schtasks.exe";
+const TASKKILL = "D:\\WinNT\\System32\\taskkill.exe";
+const POWERSHELL = "D:\\WinNT\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 
 const windowsTaskOptions = {
-  userId: "PC\\theo",
+  userId: "PC\\alex",
   homeDir: "C:\\Users\\theo",
   conhostPath: "C:\\Windows\\System32\\conhost.exe",
 };
@@ -238,6 +242,16 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     launcher?: { readonly close: () => void };
     /** Task Scheduler's own copy of the task. */
     task?: { xml: string; enabled: boolean };
+    /** A task whose record is damaged reads as missing, yet fails `/Create /F` until `/Delete`. */
+    taskUnloadable?: boolean;
+    userDomain?: string;
+    /**
+     * The name the task was registered under. Windows finds it by `/Query` in any case, but refuses
+     * to change it when a non-ASCII letter differs, and echoes back the name `/TN` asked for.
+     */
+    registeredTaskName?: string;
+    /** What Win32_Process lists for the launcher query. */
+    processes?: ReadonlyArray<object>;
   } = {
     failCommand: undefined,
     linger: "yes",
@@ -282,10 +296,21 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
         command.startsWith("launchctl print ") &&
         control.launchdExitProbes !== undefined &&
         control.launchdExitProbes-- <= 0;
+      const taskName = input.args[input.args.indexOf("/TN") + 1] ?? "";
+      const taskNameRefused =
+        input.command === SCHTASKS &&
+        input.args[0] !== "/Query" &&
+        control.registeredTaskName !== undefined &&
+        taskName !== control.registeredTaskName &&
+        taskName.toLowerCase() === control.registeredTaskName.toLowerCase();
       const failed =
         command === control.failCommand ||
         jobGone ||
-        (refusedStart && command === "systemctl --user restart tempo.service");
+        (refusedStart && command === "systemctl --user restart tempo.service") ||
+        taskNameRefused ||
+        (control.taskUnloadable === true &&
+          input.command === SCHTASKS &&
+          input.args[0] === "/Create");
       if (!failed && command.startsWith("loginctl enable-linger --no-ask-password ")) {
         control.linger = "yes";
         control.managerReachable ||= control.lingerStartsManager;
@@ -298,18 +323,29 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
         control.enabled = true;
       }
       const taskMissing =
-        input.command === SCHTASKS && input.args[0] !== "/Create" && control.task === undefined;
+        input.command === SCHTASKS &&
+        input.args[0] !== "/Create" &&
+        control.task === undefined &&
+        !(input.args[0] === "/Delete" && control.taskUnloadable === true);
       if (input.command === SCHTASKS && !failed) {
         if (input.args[0] === "/Create") {
-          const xml = decodeServiceUnit(yield* fs.readFile(input.args[2] ?? ""));
+          // schtasks reads a file without a BOM in the ANSI code page, not as UTF-8.
+          const bytes = yield* fs.readFile(input.args[2] ?? "");
+          const xml =
+            bytes[0] === 0xff ? decodeServiceUnit(bytes) : Buffer.from(bytes).toString("latin1");
           control.task = { xml, enabled: !serviceTaskIsDisabled(xml) };
         }
         if (control.task !== undefined && input.args[0] === "/Change") {
           control.task.enabled = input.args.includes("/ENABLE");
         }
-        if (input.args[0] === "/Delete") delete control.task;
-        if (input.args[0] === "/End") control.launcher?.close();
+        if (input.args[0] === "/Delete") {
+          delete control.task;
+          control.taskUnloadable = false;
+        }
+        // Ending a task that is not registered does not reach a launcher it started.
+        if (input.args[0] === "/End" && !taskMissing) control.launcher?.close();
       }
+      if (command === `${TASKKILL} /PID 4242 /F`) control.launcher?.close();
       if (
         !refusedStart &&
         !failed &&
@@ -338,32 +374,44 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
       }
       return {
         stdout:
-          input.command === "busctl"
-            ? JSON.stringify({
-                type: "as",
-                data: [
-                  "/usr/lib/systemd/user",
-                  `${managerUnitDir}.control`,
-                  "/run/user/501/systemd/transient",
-                  managerUnitDir,
-                  "/etc/systemd/user",
-                ],
-              })
-            : input.args[0] === "--version"
-              ? `tempo v${/versions[\\/]([^\\/]+)[\\/]/.exec(input.command)?.[1] ?? "1.2.3"}\n`
-              : input.command === SCHTASKS && input.args.includes("/XML")
-                ? control.task?.enabled === false
-                  ? disabledServiceTask(control.task.xml)
-                  : (control.task?.xml ?? "")
-                : input.command === "loginctl" && input.args[0] === "show-user"
-                  ? `${control.linger ?? ""}\n`
-                  : input.command === "launchctl" && input.args[0] === "print-disabled"
-                    ? `disabled services = {\n\t"${BootService.BOOT_SERVICE_LAUNCHD_LABEL}" => ${control.enabled ? "enabled" : "disabled"}\n}\n`
-                    : input.args[1] === "is-enabled"
-                      ? control.enabled
-                        ? "enabled\n"
-                        : "disabled\n"
-                      : "",
+          input.command === POWERSHELL
+            ? input.args.includes(LIST_SCHEDULED_TASKS_SCRIPT)
+              ? `${control.registeredTaskName ?? ""}\r\n`
+              : JSON.stringify(control.processes ?? [])
+            : input.command === "busctl"
+              ? JSON.stringify({
+                  type: "as",
+                  data: [
+                    "/usr/lib/systemd/user",
+                    `${managerUnitDir}.control`,
+                    "/run/user/501/systemd/transient",
+                    managerUnitDir,
+                    "/etc/systemd/user",
+                  ],
+                })
+              : input.args[0] === "--version"
+                ? `tempo v${/versions[\\/]([^\\/]+)[\\/]/.exec(input.command)?.[1] ?? "1.2.3"}\n`
+                : input.args[0] === "__service-preflight"
+                  ? JSON.stringify(
+                      runServicePreflight({
+                        version: /versions[\\/]([^\\/]+)[\\/]/.exec(input.command)?.[1] ?? "1.2.3",
+                        databasePath: input.args[2]!,
+                        launcherProtocol: Number(input.args[4]),
+                      }),
+                    )
+                  : input.command === SCHTASKS && input.args.includes("/XML")
+                    ? control.task?.enabled === false
+                      ? disabledServiceTask(control.task.xml)
+                      : (control.task?.xml ?? "")
+                    : input.command === "loginctl" && input.args[0] === "show-user"
+                      ? `${control.linger ?? ""}\n`
+                      : input.command === "launchctl" && input.args[0] === "print-disabled"
+                        ? `disabled services = {\n\t"${BootService.BOOT_SERVICE_LAUNCHD_LABEL}" => ${control.enabled ? "enabled" : "disabled"}\n}\n`
+                        : input.args[1] === "is-enabled"
+                          ? control.enabled
+                            ? "enabled\n"
+                            : "disabled\n"
+                          : "",
         stderr: "",
         code: ChildProcessSpawner.ExitCode(
           taskMissing && input.args.includes("/HRESULT")
@@ -439,9 +487,9 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
                 ...(xdgConfigHome === undefined ? {} : { XDG_CONFIG_HOME: xdgConfigHome }),
                 USERPROFILE: home,
                 LOCALAPPDATA: path.join(home, "AppData", "Local"),
-                USERDOMAIN: "PC",
+                USERDOMAIN: control.userDomain ?? "PC",
                 windir: "D:\\WinNT",
-                USERNAME: "theo",
+                USERNAME: "alex",
                 ...(environmentPath === undefined || environmentPath === ""
                   ? {}
                   : { PATH: environmentPath }),
@@ -1628,7 +1676,7 @@ process.disconnect();
       );
       expect(BootService.bootServiceProgramOf(task)).toBe(runtime.entryPath);
       expect(BootService.bootServiceBaseDirOf(task)).toBe(plan.baseDir);
-      expect(task).toContain("<UserId>PC\\theo</UserId>");
+      expect(task).toContain("<UserId>PC\\alex</UserId>");
       expect(task).toContain("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>");
       // schtasks decodes undeclared UTF-8 with the ANSI code page; UTF-16LE with a BOM is read as is.
       expect([...(yield* fs.readFile(plan.unitPath)).subarray(0, 2)]).toEqual([0xff, 0xfe]);
@@ -1637,8 +1685,8 @@ process.disconnect();
         activeVersion: "1.2.3",
       });
       expect(commands.filter((command) => command.startsWith(`${SCHTASKS} `))).toEqual([
-        `${SCHTASKS} /Create /XML ${plan.unitPath} /TN tempo-PC-theo /F`,
-        `${SCHTASKS} /Run /TN tempo-PC-theo`,
+        `${SCHTASKS} /Create /XML ${plan.unitPath} /TN tempo-PC-alex /F`,
+        `${SCHTASKS} /Run /TN tempo-PC-alex`,
       ]);
       // No launcher holds the lock here.
       expect(yield* service.status).toMatchObject({
@@ -1648,7 +1696,7 @@ process.disconnect();
       });
 
       // A task that Task Scheduler refuses to delete stays installed, so a retry finds it.
-      control.failCommand = `${SCHTASKS} /Delete /TN tempo-PC-theo /F`;
+      control.failCommand = `${SCHTASKS} /Delete /TN tempo-PC-alex /F`;
       expect((yield* service.uninstall.pipe(Effect.flip))._tag).toBe("BootServiceCommandError");
       expect((yield* service.status).installed).toBe(true);
       control.failCommand = undefined;
@@ -1656,9 +1704,9 @@ process.disconnect();
       commands.length = 0;
       expect(yield* service.uninstall).toBe(true);
       expect(commands).toEqual([
-        `${SCHTASKS} /Change /TN tempo-PC-theo /DISABLE`,
-        `${SCHTASKS} /End /TN tempo-PC-theo`,
-        `${SCHTASKS} /Delete /TN tempo-PC-theo /F`,
+        `${SCHTASKS} /Change /TN tempo-PC-alex /DISABLE`,
+        `${SCHTASKS} /End /TN tempo-PC-alex`,
+        `${SCHTASKS} /Delete /TN tempo-PC-alex /F`,
       ]);
       expect(control.task).toBeUndefined();
       expect((yield* service.status).installed).toBe(false);
@@ -1698,12 +1746,134 @@ process.disconnect();
       commands.length = 0;
       yield* service.withStopped(Effect.sync(() => commands.push("repair")));
       expect(commands.filter((command) => !command.includes("/Query"))).toEqual([
-        `${SCHTASKS} /Change /TN tempo-PC-theo /DISABLE`,
-        `${SCHTASKS} /End /TN tempo-PC-theo`,
+        `${SCHTASKS} /Change /TN tempo-PC-alex /DISABLE`,
+        `${SCHTASKS} /End /TN tempo-PC-alex`,
         "repair",
-        `${SCHTASKS} /Change /TN tempo-PC-theo /ENABLE`,
-        `${SCHTASKS} /Run /TN tempo-PC-theo`,
+        `${SCHTASKS} /Change /TN tempo-PC-alex /ENABLE`,
+        `${SCHTASKS} /Run /TN tempo-PC-alex`,
       ]);
+    }),
+  );
+
+  it.effect("restart registers a Windows task file that an older launcher saved as UTF-8", () =>
+    Effect.gen(function* () {
+      const { service, fs, control } = yield* makeHarness("win32");
+      const { unitPath } = yield* service.install();
+      const unit = decodeServiceUnit(yield* fs.readFile(unitPath));
+      yield* fs.writeFileString(unitPath, unit.replaceAll("PC\\alex", "CÔTE\\alex"));
+
+      expect(yield* service.restart).toBe("restarted");
+
+      expect(control.task?.xml).toContain("<UserId>CÔTE\\alex</UserId>");
+    }),
+  );
+
+  it.effect("restarts a Windows task registered with an accented letter in another case", () =>
+    Effect.gen(function* () {
+      const { control, makeService } = yield* makeHarness("win32");
+      control.userDomain = "CÔTE";
+      const service = yield* makeService();
+      yield* service.install();
+      control.registeredTaskName = "tempo-côte-alex";
+
+      const exit = yield* service.restart.pipe(Effect.exit);
+
+      expect(exit).toMatchObject({ _tag: "Success", value: "restarted" });
+      expect(control.task).toMatchObject({ enabled: true });
+    }),
+  );
+
+  it.effect("install stops a Windows launcher whose task was deleted while it ran", () =>
+    Effect.gen(function* () {
+      const { service, control, commands } = yield* makeHarness("win32");
+      const plan = yield* service.install();
+      const launcher = new NodeSqlite.DatabaseSync(serviceLauncherLockPath(plan.baseDir));
+      launcher.exec("BEGIN EXCLUSIVE");
+      control.launcher = launcher;
+      // As Win32_Process reports them: conhost quotes only the launcher arguments that need it.
+      const host = (baseDir: string) =>
+        `C:\\Windows\\System32\\conhost.exe --headless "C:\\tempo\\tempo.exe" "__service-launcher" "--base-dir" "${baseDir}" "--log-file" "C:\\tempo\\x.log"`;
+      const launcherOf = (baseDir: string) =>
+        `C:\\tempo\\tempo.exe __service-launcher --base-dir ${baseDir} --log-file C:\\tempo\\x.log`;
+      control.processes = [
+        {
+          ProcessId: 4242,
+          ParentProcessId: 8,
+          Name: "conhost.exe",
+          CommandLine: host(plan.baseDir),
+        },
+        {
+          ProcessId: 4243,
+          ParentProcessId: 4242,
+          Name: "tempo.exe",
+          CommandLine: launcherOf(plan.baseDir),
+        },
+        // Another home's launcher keeps running.
+        {
+          ProcessId: 5252,
+          ParentProcessId: 8,
+          Name: "conhost.exe",
+          CommandLine: host(`${plan.baseDir}2`),
+        },
+        {
+          ProcessId: 5253,
+          ParentProcessId: 5252,
+          Name: "tempo.exe",
+          CommandLine: launcherOf(`${plan.baseDir}2`),
+        },
+      ];
+      delete control.task;
+
+      const exit = yield* service.install().pipe(Effect.exit);
+      if (launcher.isOpen) launcher.close();
+
+      expect(exit).toMatchObject({ _tag: "Success" });
+      expect(commands.filter((command) => command.startsWith(TASKKILL))).toEqual([
+        `${TASKKILL} /PID 4242 /F`,
+      ]);
+    }),
+  );
+
+  it.effect("install replaces a Windows task that Task Scheduler cannot load", () =>
+    Effect.gen(function* () {
+      const { service, control } = yield* makeHarness("win32");
+      yield* service.install();
+      delete control.task;
+      control.taskUnloadable = true;
+
+      const exit = yield* service.install().pipe(Effect.exit);
+
+      expect(exit).toMatchObject({ _tag: "Success" });
+      expect(control.task).toMatchObject({ enabled: true });
+    }),
+  );
+
+  it.effect("repair starts again a Windows launcher whose task was deleted while it ran", () =>
+    Effect.gen(function* () {
+      const { service, control, commands } = yield* makeHarness("win32");
+      const plan = yield* service.install();
+      const launcher = new NodeSqlite.DatabaseSync(serviceLauncherLockPath(plan.baseDir));
+      launcher.exec("BEGIN EXCLUSIVE");
+      control.launcher = launcher;
+      control.processes = [
+        {
+          ProcessId: 4242,
+          ParentProcessId: 8,
+          Name: "conhost.exe",
+          CommandLine: `C:\\Windows\\System32\\conhost.exe --headless "C:\\tempo\\tempo.exe" "__service-launcher" "--base-dir" "${plan.baseDir}"`,
+        },
+        { ProcessId: 4243, ParentProcessId: 4242, Name: "tempo.exe", CommandLine: null },
+      ];
+      delete control.task;
+      commands.length = 0;
+
+      const repaired = yield* service.withStopped(Effect.succeed("repaired")).pipe(Effect.exit);
+      if (launcher.isOpen) launcher.close();
+
+      expect(repaired).toMatchObject({ _tag: "Success", value: "repaired" });
+      expect(commands).toContain(`${TASKKILL} /PID 4242 /F`);
+      expect(control.task).toMatchObject({ enabled: true });
+      expect(commands.at(-1)).toBe(`${SCHTASKS} /Run /TN tempo-PC-alex`);
     }),
   );
 
@@ -1723,9 +1893,9 @@ process.disconnect();
       const inside = yield* makeService(undefined, "1.2.4", undefined, true);
       const relayMarker = `${plan.baseDir}/runtime/${DESKTOP_UPDATE_RESTART_MARKER_FILE}`;
       const handoff = [
-        `${SCHTASKS} /Create /XML ${plan.unitPath} /TN tempo-PC-theo /F`,
-        `${SCHTASKS} /End /TN tempo-PC-theo`,
-        `${SCHTASKS} /Run /TN tempo-PC-theo`,
+        `${SCHTASKS} /Create /XML ${plan.unitPath} /TN tempo-PC-alex /F`,
+        `${SCHTASKS} /End /TN tempo-PC-alex`,
+        `${SCHTASKS} /Run /TN tempo-PC-alex`,
       ];
       commands.length = 0;
 

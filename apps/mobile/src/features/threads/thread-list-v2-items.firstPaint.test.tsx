@@ -104,6 +104,7 @@ vi.mock("./thread-list-row-appearance", async (importOriginal) => ({
 vi.mock("../settings/appearance/useScaledTextRole", () => ({
   useScaledTextRole: () => ({ fontSize: 15, lineHeight: 20 }),
 }));
+vi.mock("../../state/launch-fresh", () => ({ useLaunchFresh: () => true }));
 vi.mock("../../state/use-thread-pr", () => ({ useThreadPr: () => null }));
 vi.mock("./ThreadHostPressureIcon", () => ({
   ThreadHostPressureIcon: () => null,

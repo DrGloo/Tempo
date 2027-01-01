@@ -1,8 +1,13 @@
 import { HTML_RENDER_DEFAULT_FONTS, htmlRenderTheme } from "@drgloo/shared/htmlRender";
+import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@drgloo/contracts/environment";
+import * as Atom from "effect/reactivity/Atom";
 import { useSyncExternalStore } from "react";
 
 import { appearanceFontStack } from "../appearanceFonts";
+import { environmentPresentations } from "../state/presentation";
+import { previewEnvironment } from "../state/preview";
 import {
   getStandardThemeColors,
   getThemeColorsForMode,
@@ -50,7 +55,16 @@ export function useHtmlRenderTheme() {
   );
 }
 
-export function useThreadHtmlPreviewTheme(_threadRef: ScopedThreadRef) {
-  // Soft-merge: htmlPreviewTheme subscription is not wired in this sync tree yet.
-  useHtmlRenderTheme();
+const htmlPreviewThemeEnabledAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(environmentPresentations.serverConfigsAtom).get(environmentId)?.environment.capabilities
+        .htmlPreviewTheme === true,
+  ).pipe(Atom.withLabel(`html-preview-theme:enabled:${environmentId}`)),
+);
+
+export function useThreadHtmlPreviewTheme(threadRef: ScopedThreadRef) {
+  const theme = useHtmlRenderTheme();
+  const enabled = useAtomValue(htmlPreviewThemeEnabledAtom(threadRef.environmentId));
+  useAtomMount(previewEnvironment.htmlPreviewTheme(enabled ? threadRef : null, theme));
 }

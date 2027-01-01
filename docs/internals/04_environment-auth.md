@@ -24,10 +24,15 @@ overall threat model.
   stay stable, and a browser paired with a plain link gets a fresh cookie on the same session when
   it loads the app; CLI and desktop sessions never self-renew so revoking/unlinking cuts
   them off.
-- **WebSocket tickets and per-RPC authorization.** Bearer and DPoP clients mint short-lived tickets
-  over authenticated HTTP so long-lived tokens never appear in socket URLs. DPoP RPC tickets stay
-  proof-key bound at upgrade. A successful handshake grants no extra authority: every RPC declares
-  and checks its required scope in [`RpcAuthorization.ts`](../../apps/server/src/auth/RpcAuthorization.ts).
+- **WebSocket tickets, direct upgrade headers, and per-RPC authorization.** Never put long-lived
+  tokens in socket URLs. Bearer and DPoP clients mint short-lived tickets over authenticated HTTP
+  (keeping DPoP tickets proof-key bound at upgrade). Only send upgrade headers directly on verified
+  routes when pending connections can be cancelled on network change, starting ticket fallback
+  concurrently until [headers have worked at that address](../../packages/client-runtime/src/connection/headerAddressStore.ts);
+  a later ticket request must check a plain HTTP address again first, and only the connect that
+  made a check may rely on it [before the check expires](../../packages/client-runtime/src/connection/driver.ts)
+  (`ATTEMPT_CHECK_TTL_MS`) on the same network. A successful handshake grants no extra authority:
+  every RPC declares and checks its required scope in [`RpcAuthorization.ts`](../../apps/server/src/auth/RpcAuthorization.ts).
 - **Secret references need `providers:manage`.** A request that names a secret for the server to
   read needs `providers:manage` on top of its method's scope, whether the reference is saved in
   settings or used once, as in a secret request answered with a reference. Typed values need only

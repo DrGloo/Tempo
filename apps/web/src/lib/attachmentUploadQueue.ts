@@ -8,10 +8,11 @@ import {
   type ChatAttachment,
 } from "@drgloo/contracts/chatAttachment";
 import { parseScopedThreadKey } from "@drgloo/client-runtime/environment";
-import { translatableError, errorDisplayMessage } from "@drgloo/client-runtime/errors";
+import { translatableError, errorI18nMessage } from "@drgloo/client-runtime/errors";
 import { resolveAssetUrl } from "@drgloo/client-runtime/state/assets";
 import {
   ATTACHMENT_UPLOADS_PER_ENVIRONMENT,
+  attachmentUploadAdvice,
   attachmentUploadError,
   createAttachmentUploadRegistry,
 } from "@drgloo/client-runtime/state/attachment-uploads";
@@ -169,12 +170,17 @@ function uploadBytes(input: {
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve();
       } else {
-        reject(translatableError(msg("Upload rejected ({status})", { status: xhr.status })));
+        reject(
+          translatableError(
+            attachmentUploadAdvice(xhr.status) ??
+              msg("Upload rejected ({status})", { status: xhr.status }),
+          ),
+        );
       }
     });
     xhr.addEventListener("error", () => {
       input.onTransportFailure();
-      reject(translatableError(msg("Upload failed")));
+      reject(translatableError(msg("Check the connection and try again.")));
     });
     xhr.addEventListener("timeout", () => {
       input.onTransportFailure();
@@ -346,9 +352,8 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
           ? msg("Not connected")
           : msg("This connection cannot upload attachments.")
         : result.error instanceof Error
-          ? msg("{reason}", {
-              reason: errorDisplayMessage(result.error, m) ?? result.error.message,
-            })
+          ? (errorI18nMessage(result.error)?.[0] ??
+            msg("{reason}", { reason: result.error.message }))
           : msg("Upload failed"),
     result.attachmentId ?? undefined,
   );

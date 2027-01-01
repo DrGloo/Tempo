@@ -91,15 +91,16 @@ export const tempoOrchestrationSections = (
 /** `TEMPO_ORCHESTRATION_INSTRUCTIONS`, with the Auto section for a thread in Auto. */
 export const tempoOrchestrationInstructions = (
   autoModeOrOptions: boolean | TempoOrchestrationOptions = false,
+  nativeSubagents = true,
 ): string => {
   const options =
     typeof autoModeOrOptions === "boolean" ? { autoMode: autoModeOrOptions } : autoModeOrOptions;
-  if (!options.autoMode && !options.themeRouting && !options.widgetRouting) {
+  if (nativeSubagents && !options.autoMode && !options.themeRouting && !options.widgetRouting) {
     return TEMPO_ORCHESTRATION_INSTRUCTIONS;
   }
   return `
 
-${tempoOrchestrationSections(true, options).join("\n\n")}
+${tempoOrchestrationSections(nativeSubagents, options).join("\n\n")}
 `;
 };
 
@@ -275,8 +276,9 @@ const orchestrationInstructions = (
   hasDeviceTools: boolean,
   hasBrowserTools: boolean,
   autoMode = false,
+  nativeSubagents = true,
 ) =>
-  tempoOrchestrationInstructions(autoMode) +
+  tempoOrchestrationInstructions(autoMode, nativeSubagents) +
   (hasBrowserTools ? `\n${TEMPO_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : "") +
   (hasDeviceTools ? `\n${TEMPO_DEVICE_TOOL_INSTRUCTIONS}\n` : "");
 
@@ -284,9 +286,7 @@ function prependTempoOrchestrationInstructions(prompt: string, instructions: str
   return `<tempo_orchestration_instructions>${instructions.trim()}</tempo_orchestration_instructions>\n\n<user_request>\n${prompt}\n</user_request>`;
 }
 
-/** For providers whose instructions ride on the prompt, so a compacted conversation loses them. */
-export function tempoOrchestrationPrompt(input: {
-  readonly prompt: string;
+interface TempoOrchestrationDelivery {
   readonly hasTempoMcp: boolean;
   readonly hasDeviceTools: boolean;
   readonly hasBrowserTools: boolean;
@@ -294,12 +294,17 @@ export function tempoOrchestrationPrompt(input: {
   readonly deviceInstructionsDelivered: boolean;
   readonly browserInstructionsDelivered: boolean;
   readonly autoMode?: boolean;
+  /** False sends every subagent through `delegate_task`, for providers whose own block the turn. */
+  readonly nativeSubagents?: boolean;
   /** Guidance for this provider's own tools, sent until `providerInstructionsDelivered`. */
   readonly providerInstructions?: string;
   readonly providerInstructionsDelivered?: boolean;
-}): string {
-  if (!input.hasTempoMcp) return input.prompt;
-  const instructions = [
+}
+
+/** The instructions a conversation still lacks; empty when it has them all or has no Tempo tools. */
+export function tempoPendingOrchestrationInstructions(input: TempoOrchestrationDelivery): string {
+  if (!input.hasTempoMcp) return "";
+  return [
     ...(input.orchestrationDelivered
       ? [
           input.hasBrowserTools && !input.browserInstructionsDelivered
@@ -309,12 +314,28 @@ export function tempoOrchestrationPrompt(input: {
             ? TEMPO_DEVICE_TOOL_INSTRUCTIONS
             : undefined,
         ]
-      : [orchestrationInstructions(input.hasDeviceTools, input.hasBrowserTools, input.autoMode)]),
+      : [
+          orchestrationInstructions(
+            input.hasDeviceTools,
+            input.hasBrowserTools,
+            input.autoMode,
+            input.nativeSubagents,
+          ),
+        ]),
     input.providerInstructionsDelivered === true ? undefined : input.providerInstructions,
-  ].flatMap((part) => (part === undefined ? [] : [part.trim()]));
+  ]
+    .flatMap((part) => (part === undefined ? [] : [part.trim()]))
+    .join("\n\n");
+}
+
+/** For providers whose instructions ride on the prompt, so a compacted conversation loses them. */
+export function tempoOrchestrationPrompt(
+  input: TempoOrchestrationDelivery & { readonly prompt: string },
+): string {
+  const instructions = tempoPendingOrchestrationInstructions(input);
   return instructions.length === 0
     ? input.prompt
-    : prependTempoOrchestrationInstructions(input.prompt, instructions.join("\n\n"));
+    : prependTempoOrchestrationInstructions(input.prompt, instructions);
 }
 
 export function tempoOrchestrationSystemPrompt(

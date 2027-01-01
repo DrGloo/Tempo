@@ -19,6 +19,7 @@ import { onPostLaunchIdleReady } from "../features/home/home-launch-splash";
 import type { FoundationHotModule } from "../lib/foundation-fast-refresh";
 import { hotSwappableAtomRuntime } from "../lib/hot-swappable-atom-runtime";
 import * as Runtime from "../lib/runtime";
+import * as NativeWebSocket from "../native/nativeWebSocket";
 import * as MobileStorage from "../persistence/mobile-storage";
 import { appAtomRegistry } from "../state/atom-registry";
 import { markPerfProbe } from "./app-state-wakeups";
@@ -130,10 +131,13 @@ const layerProvidedClientConnection = layerClientState.pipe(
   Layer.provideMerge(layerSnapshotLoader),
   Layer.provideMerge(
     Connection.layerWithOptions({
-      routeOrder: Platform.OS === "android" ? "strict" : "responsive",
+      // Android stops the timers that a route race needs while the app is closed.
+      routeOrder: Platform.OS === "android" ? "responsive-in-foreground" : "responsive",
       ...MOBILE_RPC_SESSION_OPTIONS,
       modelCapabilityProfiles: true,
       sparseSettings: true,
+      // Bearer pairings keep tickets: they connect today through proxies that drop upgrade headers.
+      ...(NativeWebSocket.supportsHeaders ? { directWebSocketHeaders: "dpop" as const } : {}),
       // Halves idle pings.
       pingInterval: "10 seconds",
       // The default 15 s leaves a ping 5 s for its reply, too short on a weak mobile signal.

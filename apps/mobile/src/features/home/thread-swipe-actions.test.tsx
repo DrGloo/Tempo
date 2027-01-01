@@ -38,6 +38,7 @@ const swipeableHarness = vi.hoisted(() => ({
 
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
+  StyleSheet: { flatten: (style: unknown) => style },
   Pressable: (props: { children?: ReactNode }) => <>{props.children}</>,
   View: (props: { children?: ReactNode }) => <>{props.children}</>,
   useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),

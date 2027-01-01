@@ -16,6 +16,7 @@ import android.view.WindowManager
 import androidx.annotation.RequiresApi
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
+import com.facebook.react.bridge.ReactContext
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.functions.Queues
@@ -32,6 +33,7 @@ import okhttp3.OkHttpClient
 
 class TempoNativeControlsModule : Module() {
   private var filePreviewPromise: Promise? = null
+  private var idleFrameSignals: IdleFrameSignals? = null
 
   // Expo keeps its fetch client private. Found by type, because release builds rename the field.
   private fun fetchClient(): OkHttpClient? {
@@ -65,6 +67,16 @@ class TempoNativeControlsModule : Module() {
       runCatching { fetchClient()?.connectionPool?.evictAll() }
       Unit
     }
+
+    // Synchronous, so it runs on the JS thread it watches.
+    Function("enableIdleFrames") {
+      val context = appContext.reactContext as? ReactContext
+      if (idleFrameSignals == null && context != null) {
+        idleFrameSignals = IdleFrameSignals.attach(context)
+      }
+    }
+
+    OnDestroy { idleFrameSignals?.detach() }
 
     AsyncFunction("consumeLaunchIntent", ::consumeLaunchIntent).runOnQueue(Queues.MAIN)
 
@@ -247,7 +259,7 @@ private fun setScoutIcon(context: Context, name: String): Boolean {
   return true
 }
 
-private const val EXTRA_LAUNCH_INTENT_CONSUMED = "com.tempotools.tempo.LAUNCH_INTENT_CONSUMED"
+private const val EXTRA_LAUNCH_INTENT_CONSUMED = "com.drgloo.tempo.LAUNCH_INTENT_CONSUMED"
 
 internal fun isConsumableLaunchIntent(
   action: String?,

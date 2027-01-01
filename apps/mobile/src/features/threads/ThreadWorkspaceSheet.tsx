@@ -73,9 +73,7 @@ export function MissingWorkspaceCard({
               )
             }
           />
-          {thread.lineage.sideChat !== true ? (
-            <Button label={gt("Continue without project")} onPress={() => open("scratch")} />
-          ) : null}
+          <Button label={gt("Continue without project")} onPress={() => open("scratch")} />
         </View>
       ) : null}
       <Button

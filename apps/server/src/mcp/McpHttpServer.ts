@@ -37,7 +37,11 @@ import { DeviceToolError } from "@drgloo/contracts/device";
 import { managedCapabilityDenial } from "@drgloo/contracts/managedPolicy";
 import { OrchestrationV2LinkedSender } from "@drgloo/contracts/orchestrationV2";
 import { OrchestratorMcpFailure } from "@drgloo/contracts/orchestratorMcp";
-import { PreviewAutomationError } from "@drgloo/contracts/previewAutomation";
+import {
+  type PreviewAutomationConsoleEntry,
+  PreviewAutomationError,
+  type PreviewAutomationNetworkEntry,
+} from "@drgloo/contracts/previewAutomation";
 import { ProviderInteractionMode, RuntimeMode } from "@drgloo/contracts/providerPolicy";
 
 import packageJson from "../../package.json" with { type: "json" };
@@ -55,7 +59,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
-import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
+import { advertisedJsonSchema, linkOnlyParameters } from "./advertisedJsonSchema.ts";
 import * as McpClientInput from "./McpClientInput.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
@@ -232,6 +236,10 @@ const trackToolReplies = (
 const normalizeMcpHttpResponse = (
   response: HttpServerResponse.HttpServerResponse,
 ): HttpServerResponse.HttpServerResponse => {
+  // Progress must reach the agent as it is sent; compression can hold an event stream back.
+  if (response.body._tag === "Stream") {
+    return HttpServerResponse.setHeader(response, "cache-control", "no-store, no-transform");
+  }
   const bodyIsEmpty =
     response.body._tag === "Empty" ||
     (response.body._tag === "Uint8Array" && response.body.contentLength === 0) ||
@@ -625,6 +633,8 @@ const MAX_SNAPSHOT_VISIBLE_TEXT_CHARS = 8_000;
 const SNAPSHOT_TEXT_FLOOR_CHARS = 2_000;
 const MAX_SNAPSHOT_LOG_ENTRIES = 40;
 const MAX_SNAPSHOT_LOG_TEXT_CHARS = 500;
+// Per list, the failures that outlast page text and the ARIA tree above their floor.
+const RESERVED_SNAPSHOT_FAILURES = 5;
 const MAX_SNAPSHOT_IDENTIFIER_CHARS = 2_048;
 
 const encodeJsonText = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -651,8 +661,8 @@ type SnapshotMetadata = {
   readonly url: string;
   readonly title: string;
   readonly visibleText: string;
-  readonly consoleEntries: ReadonlyArray<unknown>;
-  readonly networkEntries: ReadonlyArray<unknown>;
+  readonly consoleEntries: ReadonlyArray<PreviewAutomationConsoleEntry>;
+  readonly networkEntries: ReadonlyArray<PreviewAutomationNetworkEntry>;
   readonly actionTimeline: ReadonlyArray<unknown>;
   readonly [key: string]: unknown;
 };
@@ -714,29 +724,42 @@ const boundSnapshotMetadata = (metadata: SnapshotMetadata) => {
     visibleText: cutText(metadata.visibleText, visibleTextChars),
     ...lists,
   });
+  const consoleLevel = (level: string) =>
+    bounded.consoleEntries.filter((entry) => entry.level === level);
+  const reserved = new Set<unknown>([
+    // Errors come last so that warnings never take their place.
+    ...[...consoleLevel("warning"), ...consoleLevel("error")].slice(-RESERVED_SNAPSHOT_FAILURES),
+    ...bounded.networkEntries
+      .filter((entry) => entry.failed || (entry.status ?? 0) >= 400)
+      .slice(-RESERVED_SNAPSHOT_FAILURES),
+  ]);
+  const isSpare = (entry: unknown) => !reserved.has(entry);
   let text = encodeJsonText(value());
   while (utf8Length(text) > MAX_SNAPSHOT_TEXT_BYTES) {
     // Logs shed first, oldest first. Below the floors, the locator-bearing tree goes last.
     const key =
-      shedOrder.find((candidate) => lists[candidate].length > 0) ??
+      shedOrder.find((candidate) => lists[candidate].some(isSpare)) ??
       (visibleTextChars > SNAPSHOT_TEXT_FLOOR_CHARS
         ? "visibleText"
         : ariaTreeChars > SNAPSHOT_TEXT_FLOOR_CHARS
           ? "accessibilityTree"
-          : visibleTextChars > 0
-            ? "visibleText"
-            : ariaTreeChars > 0
-              ? "accessibilityTree"
-              : undefined);
+          : (shedOrder.find((candidate) => lists[candidate].length > 0) ??
+            (visibleTextChars > 0
+              ? "visibleText"
+              : ariaTreeChars > 0
+                ? "accessibilityTree"
+                : undefined)));
     if (key === undefined) break;
     if (key === "visibleText") {
       visibleTextChars = halveToFloor(visibleTextChars);
     } else if (key === "accessibilityTree") {
       ariaTreeChars = halveToFloor(ariaTreeChars);
     } else {
-      const keep = Math.floor(lists[key].length / 2);
-      dropped[key] += lists[key].length - keep;
-      lists[key] = keep === 0 ? [] : lists[key].slice(-keep);
+      const spare = lists[key].filter(isSpare);
+      const candidates = spare.length > 0 ? spare : lists[key];
+      const shed = new Set(candidates.slice(0, Math.ceil(candidates.length / 2)));
+      dropped[key] += shed.size;
+      lists[key] = lists[key].filter((entry) => !shed.has(entry));
     }
     text = encodeJsonText(value());
   }
@@ -820,8 +843,9 @@ const decodeJsonText = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.U
  */
 const advertisedArgumentsOnly = (tool: Tool.Any) => {
   const { properties } = advertisedJsonSchema(tool);
-  const accepted = new Set(Predicate.isObject(properties) ? Object.keys(properties) : []);
-  const acceptedText = [...accepted].join(", ") || "none";
+  const advertised = Predicate.isObject(properties) ? Object.keys(properties) : [];
+  const accepted = new Set([...advertised, ...linkOnlyParameters(tool)]);
+  const acceptedText = advertised.join(", ") || "none";
   const targetSchema =
     tool.name === "delegate_task" && Predicate.isObject(properties) ? properties.target : undefined;
   const acceptedTarget =
@@ -1603,6 +1627,31 @@ export const layerInProcessMcpServer = McpServer.middleware<{
   { global: true },
 ).pipe(Layer.provideMerge(McpServer.McpServer.layer));
 
+// Well under the 60 s idle timeout of the MCP TypeScript SDK and the 120 s of Grok Build's.
+const PROGRESS_INTERVAL = Duration.seconds(30);
+const isProgressToken = Schema.is(McpSchema.ProgressToken);
+
+/**
+ * Secret cards, clones and device boots can take many minutes, while some MCP clients drop a call
+ * that stays silent. A call whose client asked for progress reports it until the call ends.
+ */
+const layerProgressHeartbeat = McpServer.middleware(
+  Effect.map(McpServer.McpServer, (server) => (effect, { method, requestContext }) => {
+    const progressToken = requestContext.requestMetadata?.progressToken;
+    if (method !== "tools/call" || !isProgressToken(progressToken)) return effect;
+    let progress = 0;
+    const heartbeat = Effect.suspend(() =>
+      server.notifications["notifications/progress"]({ progressToken, progress: ++progress }),
+    ).pipe(Effect.delay(PROGRESS_INTERVAL), Effect.forever);
+    return Effect.acquireUseRelease(
+      Effect.forkChild(heartbeat, { startImmediately: true }),
+      () => effect,
+      Fiber.interrupt,
+    );
+  }),
+  { global: true },
+);
+
 export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE, RR>) =>
   McpServer.layerHttp({
     name: "Tempo",
@@ -1610,7 +1659,7 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
     path: MCP_HTTP_PATH,
     protocols: mcpProtocols,
     allowSessionTermination: true,
-    registrations,
+    registrations: Layer.merge(registrations, layerProgressHeartbeat),
   }).pipe(Layer.provide(layerMcpAuthMiddleware));
 
 /** Every tool the Tempo MCP server advertises. AgentContextBudget.test.ts measures this set. */
@@ -1790,7 +1839,11 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
             ),
           })
           .pipe(
-            Effect.provideService(McpSchema.McpServerClient, client),
+            // The outer call already reports progress for this request's token.
+            Effect.provideService(McpSchema.McpServerClient, {
+              ...client,
+              requestMetadata: undefined,
+            }),
             Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
             Effect.catch(
               (

@@ -17,7 +17,6 @@ import type { ServerConfig as TempoServerConfig } from "@drgloo/contracts/server
 import { resolveReportedProviderEnabled } from "@drgloo/contracts/settings";
 import { type ServerProvider } from "@drgloo/contracts/server";
 import { normalizeSelectionOptions } from "@drgloo/shared/model";
-import { withStoredModelOptions } from "@drgloo/client-runtime/model-option-memory";
 import { resolveModelShortName } from "@drgloo/client-runtime/provider-clients";
 import { resolveProvidersForCwd } from "@drgloo/client-runtime/providerSkills";
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/models";
@@ -357,18 +356,6 @@ export function resolveThreadModelSelection(
       stickySelection: null,
       modelOptions: buildModelOptions(config, null, undefined, thread.projectId),
     }),
-  );
-}
-
-// Rows built after a pick on another instance carry no options for the thread's own model.
-export function withStoredThreadModelOptions(
-  option: ModelOption,
-  stored: ModelSelection,
-): ModelSelection {
-  return normalizeSelectionOptions(
-    withStoredModelOptions(option.selection, stored),
-    option.providerDriver,
-    option.capabilities,
   );
 }
 

@@ -61,6 +61,8 @@ const updateTimes = new WeakMap<ServerProviderUsageWindow, string>();
 // A usage or health check can omit the workspace id. Its windows are fresh, but
 // the retained id still dates from the last probe that supplied it.
 const retainedWorkspaceTime = new WeakMap<ServerProviderUsageLimits["windows"], string>();
+// Keep the credential digest with the auth that produced the reading, off the wire.
+export const usageCredentialKeys = new WeakMap<ServerProvider["auth"], string>();
 // A fallback credential can report its own limits after a workspace confirmed no budgets.
 export const workspaceUsage = new WeakMap<ServerProviderUsageLimits, ServerProviderUsageLimits>();
 
@@ -198,6 +200,14 @@ export function resolveUsageLimitsAfterProbe(input: {
   const revoked =
     supersedes && published.continuesOnCredits === false && probed.continuesOnCredits === true;
   const creditOverride = revoked ? { continuesOnCredits: false } : {};
+  // Bare unsupported means the account has no limits. With a message it asks for a sign-in or
+  // update that may since have happened, so a failed read replaces it.
+  if (
+    published.unavailable?.reason === "unsupported" &&
+    !published.unavailable.message &&
+    probed?.unavailable?.reason === "probeFailed"
+  )
+    return published;
   // Sparse windows streamed in before any probe succeeded are not kept through another failure.
   if (
     published.unavailable &&

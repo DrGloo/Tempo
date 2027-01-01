@@ -7,7 +7,8 @@ consume the runtime. Keeping retry and session ownership here prevents competing
 ## One transport retry owner
 
 - The [supervisor](../../packages/client-runtime/src/connection/supervisor.ts) is the sole owner of
-  transport retries. Endpoint resolution and opening an RPC session are single attempts. Transient
+  transport retries. Within an attempt, the [driver](../../packages/client-runtime/src/connection/driver.ts)
+  tries a failed route once more only while silent routes are still being checked. Transient
   failures use jittered, capped exponential backoff that a short-lived connection does not reset;
   offline and auth failures wait for an explicit wakeup.
 - Foregrounding, network changes, explicit retries, offline reports, and a request the socket

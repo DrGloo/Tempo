@@ -46,6 +46,8 @@ export function SubagentTooltipContent(props: {
   providers?: ReadonlyArray<ServerProvider> | undefined;
   driver?: ProviderDriverKind | undefined;
   elapsed?: ReactNode;
+  /** Leaves out the status and timer when they may be out of date. */
+  hideActivity?: boolean;
   parentThread?: Pick<OrchestrationV2ThreadShell, "projectId" | "worktreePath"> | undefined;
   childThread?:
     | Pick<OrchestrationV2ThreadShell, "branch" | "worktreePath" | "modelSelection">
@@ -175,40 +177,42 @@ export function SubagentTooltipContent(props: {
           ) : null}
         </span>
       </div>
-      <div className="flex min-w-0 items-center justify-between gap-4">
-        <span
-          className={cn(
-            "inline-flex items-center gap-1 rounded-sm font-medium capitalize",
-            working
-              ? "text-info"
-              : failed
-                ? "text-error"
-                : props.status === "completed"
-                  ? "text-success"
-                  : "text-muted-foreground",
-          )}
-        >
-          <StatusIcon aria-hidden className="size-3 shrink-0" />
-          {props.status === "idle"
-            ? gt("idle", { $context: "subagent status" })
-            : props.status === "pending"
-              ? gt("pending", { $context: "subagent status" })
-              : props.status === "running"
-                ? gt("running", { $context: "subagent status" })
-                : props.status === "waiting"
-                  ? gt("waiting", { $context: "subagent status" })
+      {props.hideActivity ? null : (
+        <div className="flex min-w-0 items-center justify-between gap-4">
+          <span
+            className={cn(
+              "inline-flex items-center gap-1 rounded-sm font-medium capitalize",
+              working
+                ? "text-info"
+                : failed
+                  ? "text-error"
                   : props.status === "completed"
-                    ? gt("completed", { $context: "subagent status" })
-                    : props.status === "failed"
-                      ? gt("failed", { $context: "subagent status" })
-                      : props.status === "cancelled"
-                        ? gt("cancelled", { $context: "subagent status" })
-                        : props.status === "interrupted"
-                          ? gt("interrupted", { $context: "subagent status" })
-                          : (props.status as string).replaceAll("_", " ")}
-        </span>
-        {props.elapsed}
-      </div>
+                    ? "text-success"
+                    : "text-muted-foreground",
+            )}
+          >
+            <StatusIcon aria-hidden className="size-3 shrink-0" />
+            {props.status === "idle"
+              ? gt("idle", { $context: "subagent status" })
+              : props.status === "pending"
+                ? gt("pending", { $context: "subagent status" })
+                : props.status === "running"
+                  ? gt("running", { $context: "subagent status" })
+                  : props.status === "waiting"
+                    ? gt("waiting", { $context: "subagent status" })
+                    : props.status === "completed"
+                      ? gt("completed", { $context: "subagent status" })
+                      : props.status === "failed"
+                        ? gt("failed", { $context: "subagent status" })
+                        : props.status === "cancelled"
+                          ? gt("cancelled", { $context: "subagent status" })
+                          : props.status === "interrupted"
+                            ? gt("interrupted", { $context: "subagent status" })
+                            : (props.status as string).replaceAll("_", " ")}
+          </span>
+          {props.elapsed}
+        </div>
+      )}
       {routing ? (
         <div data-subagent-routing className="flex min-w-0 items-center gap-2">
           <RouteIcon aria-hidden className="size-3 shrink-0" />

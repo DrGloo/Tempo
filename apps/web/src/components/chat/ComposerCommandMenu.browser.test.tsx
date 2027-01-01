@@ -9,6 +9,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { m } from "~/i18n/messages";
 import { render } from "../../../test/render";
 import { ComposerCommandMenu, type ComposerCommandItem } from "./ComposerCommandMenu";
+import { createComposerMenuHighlight } from "./composerMenuHighlight";
 import { ComposerCommandMenuLayer } from "./ComposerCommandMenuLayer";
 import { ComposerSurface, useComposerControlsHost } from "./ComposerSurface";
 import { organizeSlashMenuItems, type SlashSkillUsage } from "./composerSlashMenu.logic";
@@ -57,7 +58,7 @@ function SlashMenuHarness({
 }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [highlight] = useState(createComposerMenuHighlight);
   const groups = organizeSlashMenuItems(
     m,
     catalog ?? SLASH_ITEMS,
@@ -83,8 +84,8 @@ function SlashMenuHarness({
           resolvedTheme="dark"
           isLoading={false}
           triggerKind="slash-command"
-          activeItemId={activeId}
-          onHighlightedItemChange={setActiveId}
+          highlight={highlight}
+          searchKey={query}
           onSelect={onSelect}
           onDismiss={onDismiss}
         />
@@ -188,8 +189,8 @@ it("dismisses on outside clicks while staying open on clicks inside the drawer o
             isLoading={false}
             triggerKind="pull-request"
             emptyStateText="Pull requests are not available for this project."
-            activeItemId={null}
-            onHighlightedItemChange={() => {}}
+            highlight={createComposerMenuHighlight()}
+            searchKey={null}
             onSelect={() => {}}
             onDismiss={() => setOpen(false)}
           />
@@ -268,6 +269,7 @@ const UNAVAILABLE = "Pull requests are not available for this project.";
 function Composer() {
   const composerFormRef = useRef<HTMLFormElement>(null);
   const [open, setOpen] = useState(true);
+  const [highlight] = useState(createComposerMenuHighlight);
   return (
     <div>
       <button type="button">Conversation</button>
@@ -285,8 +287,8 @@ function Composer() {
           query=""
           triggerKind="pull-request"
           emptyStateText={UNAVAILABLE}
-          activeItemId={null}
-          onHighlightedItemChange={() => {}}
+          highlight={highlight}
+          searchKey="#"
           onSelect={() => {}}
           onDismiss={() => setOpen(false)}
         />

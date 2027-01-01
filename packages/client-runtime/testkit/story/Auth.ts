@@ -238,12 +238,15 @@ export const Auth = {
         case "direct-dpop": {
           const connectionId = options.connectionId ?? defaultConnectionId(ref);
           return runAuthCall(
-            state.auth().authorizeDirectDpop({
-              connectionId,
-              expectedEnvironmentId: ref.environmentId,
-              httpBaseUrl: host.httpBaseUrl,
-              wsBaseUrl: host.wsBaseUrl,
-            }),
+            Effect.flatMap(
+              state.auth().authorizeDirectDpop({
+                connectionId,
+                expectedEnvironmentId: ref.environmentId,
+                httpBaseUrl: host.httpBaseUrl,
+                wsBaseUrl: host.wsBaseUrl,
+              }),
+              (s) => ("withTicket" in s ? s.withTicket : Effect.succeed(s)),
+            ),
             options.expectFailure,
             (prepared) => {
               if (options.expectHttpAuthTag !== undefined) {
@@ -257,12 +260,15 @@ export const Auth = {
         }
         case "dpop":
           return runAuthCall(
-            state.auth().authorizeDpop({
-              expectedEnvironmentId: ref.environmentId,
-              ...(options.directEndpoint === undefined
-                ? {}
-                : { directEndpoint: options.directEndpoint }),
-            }),
+            Effect.flatMap(
+              state.auth().authorizeDpop({
+                expectedEnvironmentId: ref.environmentId,
+                ...(options.directEndpoint === undefined
+                  ? {}
+                  : { directEndpoint: options.directEndpoint }),
+              }),
+              (s) => ("withTicket" in s ? s.withTicket : Effect.succeed(s)),
+            ),
             options.expectFailure,
             (prepared) => {
               if (options.expectHttpBaseUrl !== undefined)

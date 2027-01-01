@@ -6,9 +6,11 @@ import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@drgloo/shared/composerContext
 import { ScheduledTaskId } from "@drgloo/contracts/baseSchemas";
 
 import {
+  resolveUserMessageDelivery,
   resolveUserMessageFileCards,
   resolveUserMessageGrouping,
   resolveUserMessagePresentation,
+  withLiteralBareMarkers,
 } from "./userMessage.ts";
 
 describe("resolveUserMessageGrouping", () => {
@@ -234,5 +236,45 @@ describe("resolveUserMessagePresentation", () => {
         scheduledTaskId: "task:daily-audit",
       });
     }
+  });
+});
+
+describe("resolveUserMessageDelivery", () => {
+  const steer = (status: "pending" | "completed") => ({
+    role: "user",
+    text: "steer",
+    inputIntent: "steer" as const,
+    projectedItem: { item: { status } },
+  });
+
+  it.each([
+    { previous: "completed", label: { isSteer: true, state: "unread" } },
+    { previous: "pending", label: null },
+  ] as const)("labels an unread steer below a $previous one: $label", ({ previous, label }) => {
+    const current = steer("pending");
+    expect(
+      resolveUserMessageDelivery({
+        intent: current.inputIntent,
+        status: current.projectedItem.item.status,
+        continuesSteer: resolveUserMessageGrouping(current, steer(previous), undefined)
+          .continuesSteer,
+      }),
+    ).toEqual(label);
+  });
+});
+
+describe("withLiteralBareMarkers", () => {
+  it.each([
+    ["1.", "1\\."],
+    ["-", "\\-"],
+    ["##", "\\##"],
+    [">", "\\>"],
+    ["1.\r\n\n2)", "1\\.\r\n\n2\\)"],
+  ])("keeps the typed marker of %j visible", (text, literal) => {
+    expect(withLiteralBareMarkers(text)).toBe(literal);
+  });
+
+  it.each(["1. a\n2.", "# Title", "---"])("leaves %j as Markdown", (text) => {
+    expect(withLiteralBareMarkers(text)).toBe(text);
   });
 });

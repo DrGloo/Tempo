@@ -68,6 +68,8 @@ const leaveBatch = (threads: Threads, parentId: ThreadId, batch: Batch) =>
                   threadId: parentId,
                   group: null,
                   expectedGroup: group,
+                  // A thread can join after the read above.
+                  onlyIfAlone: true,
                 }),
           ),
           Effect.ignore,

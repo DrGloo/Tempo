@@ -273,7 +273,6 @@ describe("canSnooze", () => {
       ),
     ).toBe(false);
   });
-
   it("refuses a queued turn start — same invisible-pending-work rule as settle", () => {
     expect(
       canSnooze(
@@ -287,6 +286,21 @@ describe("canSnooze", () => {
         { now: NOW },
       ),
     ).toBe(true);
+  });
+
+  it("allows snoozing a failed v2 thread within the queued-turn start grace window", () => {
+    const failedV2 = {
+      ...makeShell({}),
+      runtime: { status: "failed", updatedAt: "2026-04-10T11:59:30.000Z" },
+      latestRun: {
+        status: "failed",
+        requestedAt: "2026-04-10T11:58:00.000Z",
+        startedAt: "2026-04-10T11:58:05.000Z",
+        completedAt: "2026-04-10T11:59:30.000Z",
+      },
+      latestUserMessageAt: "2026-04-10T11:59:45.000Z",
+    };
+    expect(canSnooze(failedV2, { now: NOW })).toBe(true);
   });
 });
 

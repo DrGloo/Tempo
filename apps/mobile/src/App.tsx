@@ -1,6 +1,8 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { enabledEnvironmentIds } from "@drgloo/client-runtime/state/connections";
+import { useEffect, useRef, useState } from "react";
 import { AppState, Platform, processColor, StatusBar } from "react-native";
+import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
 import {
   CommonActions,
   NavigationContainer,
@@ -17,10 +19,8 @@ import * as Linking from "expo-linking";
 import { markLaunchSplashHidden } from "./lib/launch-splash";
 import * as SplashScreen from "expo-splash-screen";
 import { useLocale } from "gt-react-native";
-import { useEffect, useRef, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
-import { SafeAreaProvider, initialWindowMetrics } from "react-native-safe-area-context";
 
 import {
   RootStack,
@@ -44,6 +44,7 @@ import {
 import { perfProbe } from "./features/development/perf-probe-hooks";
 import { connectHomeFirstPaintSignal } from "./features/home/home-first-paint-gate";
 import {
+  coverLaunchSplashHome,
   isPostLaunchIdleReady,
   launchSplashHomeRowsPending,
   markLaunchNonHomeRoutePainted,
@@ -117,7 +118,6 @@ import {
   linkToRootPath,
   rootNavigationRef,
 } from "./lib/rootNavigation";
-import { markLaunchSettled } from "./lib/launchSettled";
 import { useMobileNavigationTheme } from "./lib/useMobileNavigationTheme";
 import { consumeAndroidLaunchIntent } from "./native/androidLaunchIntent";
 import { consumeIosLaunchURL } from "./native/iosLaunchURL";
@@ -127,7 +127,13 @@ import { readBootSnapshotSync } from "./persistence/boot-snapshot";
 import { appAtomRegistry } from "./state/atom-registry";
 import { environmentShell, shellCachesReadAtom } from "./state/shell";
 import { appOpenedAtAtom, foregroundReturnsAtom } from "./state/threads";
+import { enableIdleFrames } from "./lib/idleFrames";
+import { openLaunchPaintGate } from "./lib/launchPaintGate";
+import { markLaunchSettled, whenLaunchSettled } from "./lib/launchSettled";
 
+// Bare, so that it loads now: it returns unsent answers to the draft when a request resolves, which
+// can happen before a thread opens.
+import "./state/use-selected-thread-requests";
 import "../global.css";
 
 if (process.env.EXPO_PUBLIC_SHOWCASE === "1") {
@@ -241,8 +247,10 @@ function handleNavigationStateChange(state: NavigationState | undefined): void {
     // Live Thread routes report readiness once ThreadFeed settles; non-Thread routes settle here.
     const activeRoute = state.routes[state.index];
     if (activeRoute && activeRoute.name !== "Home") {
+      coverLaunchSplashHome();
       settleLaunchSplashHomeRows();
       markLaunchNonHomeRoutePainted();
+      openLaunchPaintGate();
     }
     setAgentNotificationPathname(workspaceLocationFromState(state).pathname);
     recordAppShortcutNavigationState(state);
@@ -392,6 +400,12 @@ disposeOnFoundationReplace(typeof module === "undefined" ? undefined : module.ho
 
 type DeferredAppServicesModule = typeof import("./deferredAppServices");
 
+// The Markdown parser behind thread links is the one slow module that only an open thread uses. Load
+// it once Home is at rest, or the first thread to open waits for it.
+void whenLaunchSettled().then(() => {
+  setTimeout(() => void require("@drgloo/shared/threadLinks"), 1_000);
+});
+
 function installDeferredAppServices(): void {
   if (appServicesDisposed || deferredAppServicesInstalled) return;
   deferredAppServicesInstalled = true;
@@ -463,7 +477,12 @@ function SplashScreenCoordinator() {
     markLaunchSplashHidden();
     markPostSplashReady();
     // hide() lets the OS draw. Give the first frame a chance to paint before other startup work.
-    requestAnimationFrame(() => requestAnimationFrame(markLaunchSettled));
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        markLaunchSettled();
+        enableIdleFrames();
+      }),
+    );
   }, [
     homeBootSnapshotRowsRendered,
     homeRowsPending,

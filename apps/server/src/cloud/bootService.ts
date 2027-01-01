@@ -36,6 +36,7 @@ import {
   PinnedRuntimeInstallError,
 } from "./pinnedRuntime.ts";
 import {
+  LIST_SCHEDULED_TASKS_SCRIPT,
   SERVICE_LAUNCHER_PROTOCOL,
   SERVICE_RESTART_PENDING_FILE,
   SERVICE_STATE_FILE,
@@ -44,6 +45,8 @@ import {
   decodeServiceUnit,
   disabledServiceTask,
   encodeServiceTask,
+  schtasksArgsForRegisteredName,
+  schtasksMayNeedRegisteredName,
   serviceTaskIsDisabled,
   serviceUnitBaseDirOf as bootServiceBaseDirOf,
   serviceUnitEnvironmentValueOf,
@@ -495,8 +498,12 @@ export interface WindowsSession {
 
 /** The steps one `schtasks` command cannot do. */
 interface WindowsTaskSteps {
+  /** Registers the installed unit, replacing a task that Task Scheduler cannot load. */
+  readonly register: Effect.Effect<void, BootServiceCommandError>;
   /** Disables the task, or the repeating trigger restarts a service that should stay stopped. */
   readonly disable: Effect.Effect<void, BootServiceCommandError>;
+  /** Enables the task, registering it again if it was deleted. */
+  readonly enable: Effect.Effect<void, BootServiceCommandError>;
   /** Ends the task and waits for its launcher to exit; Task Scheduler does not wait. */
   readonly stopLauncher: Effect.Effect<void, BootServiceCommandError>;
   readonly remove: Effect.Effect<void, BootServiceCommandError>;
@@ -513,11 +520,7 @@ function schtasksManager(input: {
   const unitPath = scheduledTaskPath(input.path, input.session.localAppData);
   const schtasks = schtasksPath(input.session.systemRoot);
   const task = ["/TN", input.session.taskName];
-  const register = {
-    step: "registering the scheduled task",
-    command: schtasks,
-    args: ["/Create", "/XML", unitPath, ...task, "/F"],
-  };
+  const register = { step: "registering the scheduled task", run: input.steps.register };
   const run = { step: "starting the service", command: schtasks, args: ["/Run", ...task] };
   const stop: ReadonlyArray<BootServiceStep> = [
     { step: "disabling the scheduled task", run: input.steps.disable },
@@ -540,11 +543,7 @@ function schtasksManager(input: {
     // Registration also enables the task.
     activate: [register, run],
     restart: [
-      {
-        step: "enabling the scheduled task",
-        command: schtasks,
-        args: ["/Change", ...task, "/ENABLE"],
-      },
+      { step: "enabling the scheduled task", run: input.steps.enable },
       { ...run, step: "restarting the service after a failed update" },
     ],
     // Ending the task kills only its console host; the launcher sees the console close and
@@ -599,6 +598,45 @@ function selectBootServiceManager(input: {
     });
   }
   return undefined;
+}
+
+// Single quotes only: Windows argument quoting would escape double quotes for PowerShell's parser.
+const LIST_SERVICE_LAUNCHERS_SCRIPT =
+  "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); " +
+  "ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process " +
+  "-Filter 'CommandLine LIKE ''%service-launcher%''' " +
+  "| Select-Object ProcessId, ParentProcessId, Name, CommandLine)";
+
+const WindowsProcess = Schema.Struct({
+  ProcessId: Schema.Number,
+  ParentProcessId: Schema.Number,
+  Name: Schema.String,
+  CommandLine: Schema.NullOr(Schema.String),
+});
+
+const decodeWindowsProcesses = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Array(WindowsProcess)),
+);
+
+/**
+ * The console hosts still running a launcher for `baseDir`. A host keeps the task's own quoting
+ * of the launcher's arguments; the launcher's command line is quoted again by conhost.
+ */
+function launcherConsoleHostsOf(
+  processes: ReadonlyArray<typeof WindowsProcess.Type>,
+  baseDir: string,
+): ReadonlyArray<number> {
+  const launcherArguments = ["__service-launcher", "--base-dir", baseDir]
+    .map(quoteWindowsArgument)
+    .join(" ")
+    .toLowerCase();
+  return processes.flatMap((host) =>
+    host.Name.toLowerCase() === "conhost.exe" &&
+    ` ${host.CommandLine?.toLowerCase() ?? ""} `.includes(` ${launcherArguments} `) &&
+    processes.some((launcher) => launcher.ParentProcessId === host.ProcessId)
+      ? [host.ProcessId]
+      : [],
+  );
 }
 
 const decodeSystemdUnitPaths = Schema.decodeUnknownEffect(
@@ -874,13 +912,38 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     platform === "linux" && xdgRuntimeDir === "" && uid !== undefined && !rootUnderSudo
       ? { XDG_RUNTIME_DIR: `/run/user/${uid}` }
       : undefined;
+  const runWithRegisteredTaskName = Effect.fn("cloud.boot_service.run_with_registered_task_name")(
+    function* (request: ProcessRunner.ProcessRunInput) {
+      const result = yield* processRunner.run(request);
+      if (
+        result.code === 0 ||
+        request.command !== schtasks ||
+        !schtasksMayNeedRegisteredName(request.args)
+      ) {
+        return result;
+      }
+      const listed = yield* processRunner
+        .run({
+          command: powershell,
+          args: ["-NoProfile", "-NonInteractive", "-Command", LIST_SCHEDULED_TASKS_SCRIPT],
+          timeout: Duration.seconds(30),
+        })
+        .pipe(Effect.option);
+      const args = Option.isSome(listed)
+        ? schtasksArgsForRegisteredName(request.args, listed.value.stdout)
+        : undefined;
+      return args === undefined ? result : yield* processRunner.run({ ...request, args });
+    },
+  );
   const runner: ProcessRunner.ProcessRunner["Service"] =
-    userManagerEnv === undefined
-      ? processRunner
-      : {
-          run: (request) =>
-            processRunner.run({ ...request, env: { ...userManagerEnv, ...request.env } }),
-        };
+    platform === "win32"
+      ? { run: runWithRegisteredTaskName }
+      : userManagerEnv === undefined
+        ? processRunner
+        : {
+            run: (request) =>
+              processRunner.run({ ...request, env: { ...userManagerEnv, ...request.env } }),
+          };
   const host = input.host ?? { execPath: hostExecPath };
   const runtimePaths = pinnedRuntimePaths(path, input.baseDir, input.cliVersion, platform);
   const versionsDir = pinnedRuntimeVersionsDir(path, input.baseDir);
@@ -924,13 +987,65 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       (yield* windowsVariable("SystemRoot")) || (yield* windowsVariable("windir")) || "C:\\Windows",
   };
   // The unit is per user, so the launcher to stop is the one serving the installed unit's home.
+  const installedBaseDirOf = (unit: Option.Option<string>) =>
+    Option.getOrUndefined(Option.flatMapNullishOr(unit, bootServiceBaseDirOf)) ?? input.baseDir;
   const launcherLockPath = (unit: Option.Option<string>) =>
-    serviceLauncherLockPath(
-      Option.getOrUndefined(Option.flatMapNullishOr(unit, bootServiceBaseDirOf)) ?? input.baseDir,
-    );
+    serviceLauncherLockPath(installedBaseDirOf(unit));
   const windowsTask = ["/TN", windowsSession.taskName];
   const schtasks = schtasksPath(windowsSession.systemRoot);
-  /** Runs a command that changes the task; a task that is not registered has nothing to change. */
+  const taskkill = `${windowsSession.systemRoot}\\System32\\taskkill.exe`;
+  const powershell = `${windowsSession.systemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
+  const windowsTaskIsMissing = runner
+    .run({
+      command: schtasks,
+      args: ["/Query", ...windowsTask, "/HRESULT"],
+      timeout: Duration.seconds(5),
+    })
+    .pipe(Effect.map((queried) => Number(queried.code) >>> 0 === WINDOWS_TASK_NOT_FOUND));
+  // A task whose record is damaged reads as missing, yet `/Create /F` fails on it until it is
+  // deleted. `/Delete` fails on a task that really is missing, so the first error stands then.
+  const deleteUnloadableWindowsTask = Effect.gen(function* () {
+    if (!(yield* windowsTaskIsMissing)) return false;
+    const deleted = yield* runner.run({
+      command: schtasks,
+      args: ["/Delete", ...windowsTask, "/F"],
+    });
+    return deleted.code === 0;
+  }).pipe(Effect.orElseSucceed(() => false));
+  const createWindowsTask = Effect.fn("cloud.boot_service.create_windows_task")(function* (
+    xmlPath: string,
+  ) {
+    const step = "registering the scheduled task";
+    const create = (definitionPath: string) =>
+      runStep(step, schtasks, ["/Create", "/XML", definitionPath, ...windowsTask, "/F"]);
+    const toError = (cause: unknown) => new BootServiceCommandError({ step, cause });
+    const saved = yield* fs.readFile(xmlPath).pipe(Effect.mapError(toError));
+    const encoded = encodeServiceTask(decodeServiceUnit(saved));
+    if (Buffer.compare(saved, encoded) === 0) return yield* create(xmlPath);
+    // Older launchers saved the task as UTF-8. Register a copy: rewriting the unit needs its
+    // lease, which only some callers hold.
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const encodedPath = yield* fs
+          .makeTempFileScoped({ directory: path.dirname(xmlPath), prefix: ".service-task-" })
+          .pipe(Effect.mapError(toError));
+        yield* fs.writeFile(encodedPath, encoded).pipe(Effect.mapError(toError));
+        return yield* create(encodedPath);
+      }),
+    );
+  });
+  const registerWindowsTask = (xmlPath: string) => {
+    const create = createWindowsTask(xmlPath);
+    return create.pipe(
+      Effect.catch((error) =>
+        Effect.flatMap(deleteUnloadableWindowsTask, (deleted) =>
+          deleted ? create : Effect.fail(error),
+        ),
+      ),
+      Effect.asVoid,
+    );
+  };
+  /** Runs a command that changes the task; false when the task is not registered. */
   const changeWindowsTask = Effect.fn("cloud.boot_service.change_windows_task")(function* (
     step: string,
     verb: string,
@@ -940,15 +1055,8 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     const changed = yield* runner
       .run({ command: schtasks, args: [verb, ...windowsTask, flag] })
       .pipe(Effect.mapError(toError));
-    if (changed.code === 0) return;
-    const queried = yield* runner
-      .run({
-        command: schtasks,
-        args: ["/Query", ...windowsTask, "/HRESULT"],
-        timeout: Duration.seconds(5),
-      })
-      .pipe(Effect.mapError(toError));
-    if (Number(queried.code) >>> 0 === WINDOWS_TASK_NOT_FOUND) return;
+    if (changed.code === 0) return true;
+    if (yield* windowsTaskIsMissing.pipe(Effect.mapError(toError))) return false;
     return yield* new BootServiceCommandError({
       step,
       exitCode: Number(changed.code),
@@ -956,6 +1064,14 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       stderrLength: changed.stderr.length,
     });
   });
+  // A repair can stop a launcher whose task was deleted; starting it again needs the task.
+  const enableWindowsTask = changeWindowsTask(
+    "enabling the scheduled task",
+    "/Change",
+    "/ENABLE",
+  ).pipe(
+    Effect.flatMap((registered) => (registered ? Effect.void : registerWindowsTask(unitPath))),
+  );
   // Under the unit lease: a launcher registering its task again reads whether it is disabled
   // first, and must not do that around this.
   const disableWindowsTask = Effect.suspend(() =>
@@ -965,7 +1081,10 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
         catch: (cause) =>
           new BootServiceCommandError({ step: "disabling the scheduled task", cause }),
       }),
-      () => changeWindowsTask("disabling the scheduled task", "/Change", "/DISABLE"),
+      () =>
+        changeWindowsTask("disabling the scheduled task", "/Change", "/DISABLE").pipe(
+          Effect.asVoid,
+        ),
       (release) => Effect.sync(release),
     ),
   );
@@ -977,21 +1096,13 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   const refreshWindowsTask = Effect.fn("cloud.boot_service.refresh_windows_task")(function* (
     unit: string,
   ) {
-    const register = (xmlPath: string) =>
-      runStep("registering the scheduled task", schtasks, [
-        "/Create",
-        "/XML",
-        xmlPath,
-        ...windowsTask,
-        "/F",
-      ]);
     const registered = yield* probe(schtasks, ["/Query", ...windowsTask, "/XML"]);
     if (
       Option.isSome(registered) &&
       registered.value.code === 0 &&
       !serviceTaskIsDisabled(registered.value.stdout)
     ) {
-      return yield* register(unitPath);
+      return yield* registerWindowsTask(unitPath);
     }
     return yield* Effect.scoped(
       Effect.gen(function* () {
@@ -1000,7 +1111,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
           prefix: ".service-task-",
         });
         yield* fs.writeFile(disabledPath, encodeServiceTask(disabledServiceTask(unit)));
-        yield* register(disabledPath);
+        yield* registerWindowsTask(disabledPath);
       }),
     );
   });
@@ -1008,9 +1119,31 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   // Task Scheduler then reports the task stopped at once, so the lock says when it really is.
   const stopWindowsLauncher = Effect.gen(function* () {
     const unit = yield* readUnit().pipe(Effect.option);
-    yield* runner.run({ command: schtasks, args: ["/End", ...windowsTask] }).pipe(Effect.ignore);
+    const lockPath = launcherLockPath(unit);
+    const ended = yield* runner
+      .run({ command: schtasks, args: ["/End", ...windowsTask] })
+      .pipe(Effect.option);
+    // A launcher whose task was deleted while it ran is out of /End's reach; closing its console
+    // host stops it the same way.
+    if (Option.isNone(ended) || ended.value.code !== 0) {
+      const processes = yield* runner
+        .run({
+          command: powershell,
+          args: ["-NoProfile", "-NonInteractive", "-Command", LIST_SERVICE_LAUNCHERS_SCRIPT],
+          timeout: Duration.seconds(30),
+        })
+        .pipe(
+          Effect.flatMap((listed) => decodeWindowsProcesses(listed.stdout.trim() || "[]")),
+          Effect.orElseSucceed(() => []),
+        );
+      for (const consoleHost of launcherConsoleHostsOf(processes, installedBaseDirOf(unit))) {
+        yield* runner
+          .run({ command: taskkill, args: ["/PID", String(consoleHost), "/F"] })
+          .pipe(Effect.ignore);
+      }
+    }
     yield* Effect.tryPromise({
-      try: (signal) => waitForServiceLauncherExit(launcherLockPath(unit), signal),
+      try: (signal) => waitForServiceLauncherExit(lockPath, signal),
       catch: (cause) =>
         new BootServiceCommandError({ step: "stopping the installed service", cause }),
     });
@@ -1031,9 +1164,13 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
             windows: {
               session: windowsSession,
               steps: {
+                register: Effect.suspend(() => registerWindowsTask(unitPath)),
                 disable: disableWindowsTask,
+                enable: enableWindowsTask,
                 stopLauncher: stopWindowsLauncher,
-                remove: changeWindowsTask("removing the scheduled task", "/Delete", "/F"),
+                remove: changeWindowsTask("removing the scheduled task", "/Delete", "/F").pipe(
+                  Effect.asVoid,
+                ),
               },
             },
           }),

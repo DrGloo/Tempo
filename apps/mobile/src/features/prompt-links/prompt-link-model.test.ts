@@ -34,7 +34,7 @@ describe("promptLinkSearchFromParams", () => {
 });
 
 describe("stepPendingPromptLink", () => {
-  const waiting = "repo=tempotools%2Ftempo";
+  const waiting = "repo=drgloo%2Ftempo";
 
   it("holds a link on its screen until its target is ready, then resolves it once", () => {
     expect(stepPendingPromptLink(waiting, { screenOnStack: true, ready: false })).toEqual({

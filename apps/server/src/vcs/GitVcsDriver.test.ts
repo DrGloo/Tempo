@@ -898,6 +898,15 @@ it.effect.each([
       ),
   },
   {
+    name: "HEAD now has a submodule in place of captured files",
+    reuses: true,
+    setup: ({ write }: CaptureIndexChange) => write("nested.txt", "beside it\n"),
+    change: ({ git }: CaptureIndexChange) =>
+      git(["update-index", "--add", "--cacheinfo", `160000,${"1".repeat(40)},nested`]).pipe(
+        Effect.andThen(git(["commit", "--quiet", "-m", "add submodule"])),
+      ),
+  },
+  {
     name: "an untracked repository switched to an unborn branch",
     reuses: false,
     setup: makeNestedRepository,
@@ -1088,6 +1097,7 @@ it.effect.each([
       const path = yield* Path.Path;
       const liveProcess = yield* VcsProcess.VcsProcess;
       let rebuilt = 0;
+      let matched: string | undefined;
       let afterPublish: Effect.Effect<void> = Effect.void;
       const driver = yield* GitVcsDriver.makeVcsDriverShape().pipe(
         Effect.provideService(VcsProcess.VcsProcess, {
@@ -1097,6 +1107,20 @@ it.effect.each([
               input.args.includes("read-tree")
             )
               rebuilt++;
+            if (
+              input.operation === VcsProcess.CHECKPOINT_CAPTURE_OPERATION &&
+              input.args.includes("check-ignore")
+            ) {
+              // Without --no-index Git scans the whole index for each path it is asked about.
+              if (!input.args.includes("--no-index")) assert.strictEqual(input.stdin, matched);
+              return liveProcess.run(input).pipe(
+                Effect.tap((result) =>
+                  Effect.sync(() => {
+                    matched = result.exitCode === 0 ? result.stdout : undefined;
+                  }),
+                ),
+              );
+            }
             const onStdoutChunk = input.onStdoutChunk;
             if (cutListing && onStdoutChunk && input.args.includes("diff-tree")) {
               return liveProcess.run({
@@ -2348,20 +2372,24 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
 
       const commands = yield* captureRecordingGitCommands(cwd, checkpointRef);
 
-      assert.deepStrictEqual(commands, [
-        "rev-parse",
-        "rev-parse",
-        "rev-parse",
-        "config",
-        "rev-parse",
-        "read-tree",
-        "add",
-        "write-tree",
-        "commit-tree",
-        "update-ref",
-        // Without a parsed top level, capture cannot rule out submodules.
-        "submodule",
-      ]);
+      // Without a parsed top level, capture cannot rule out submodules. That listing runs
+      // alongside the capture, so its position varies.
+      assert.strictEqual(commands.filter((command) => command === "submodule").length, 1);
+      assert.deepStrictEqual(
+        commands.filter((command) => command !== "submodule"),
+        [
+          "rev-parse",
+          "rev-parse",
+          "rev-parse",
+          "config",
+          "rev-parse",
+          "read-tree",
+          "add",
+          "write-tree",
+          "commit-tree",
+          "update-ref",
+        ],
+      );
       assert.strictEqual((yield* git(["show", `${checkpointRef}:file.txt`])).stdout, "unstaged\n");
       assert.deepEqual(yield* fileSystem.readFile(path.join(cwd, ".git", "index")), originalIndex);
       assert.deepStrictEqual(
@@ -3123,7 +3151,56 @@ it.effect("restores and deletes checkpoints inside populated submodules", () =>
       );
     }
     yield* driver.checkpoints.deleteCheckpointRefs({ cwd: root, checkpointRefs: [copyRef] });
+
+    // A submodule the turn left alone is checkpointed again as of now, so a file saved again since
+    // the last one keeps its line endings through a restore; an edited one is captured.
+    const submodules = [path.join(root, "library"), path.join(root, "library", "nested")];
+    const setAttributes = (attributes: string) =>
+      Effect.forEach(submodules, (cwd) =>
+        git(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "info/attributes"]).pipe(
+          Effect.flatMap(({ stdout }) => fileSystem.writeFileString(stdout.trim(), attributes)),
+        ),
+      );
+    const saveSubmoduleFiles = Effect.forEach(files.slice(1), (file) =>
+      fileSystem.writeFileString(file, "captured\n"),
+    );
+    const turnRefs = [0, 1, 2].map((turn) =>
+      CheckpointRef.make(`refs/tempo/checkpoints/submodule-turns/${turn}`),
+    );
+    // Restore compares the capture time with the files' own times.
+    const captureTurn = (turn: number) =>
+      TestClock.withLive(
+        driver.checkpoints.captureCheckpoint({
+          cwd: root,
+          checkpointRef: turnRefs[turn]!,
+          ...(turn === 0 ? {} : { previousCheckpointRef: turnRefs[turn - 1]! }),
+        }),
+      );
+    yield* setAttributes("*.txt text eol=crlf\n");
+    yield* saveSubmoduleFiles;
+    yield* captureTurn(0);
+    yield* saveSubmoduleFiles;
+    yield* fileSystem.writeFileString(files[0]!, "turn 1\n");
+    yield* captureTurn(1);
+    yield* fileSystem.writeFileString(files[0]!, "turn 2\n");
+    yield* captureTurn(2);
+    yield* driver.checkpoints.restoreCheckpoint({
+      cwd: root,
+      checkpointRef: turnRefs[1]!,
+      fallbackToHead: false,
+    });
+    assert.deepStrictEqual(
+      yield* Effect.forEach(files, (file) => fileSystem.readFileString(file)),
+      ["turn 1\n", "captured\n", "captured\n"],
+    );
     yield* fileSystem.writeFileString(files[2]!, "edited\n");
+    yield* captureTurn(2);
+    assert.strictEqual(
+      (yield* git(submodules[1]!, ["show", `${turnRefs[2]}:file.txt`])).stdout,
+      "edited\n",
+    );
+    yield* driver.checkpoints.deleteCheckpointRefs({ cwd: root, checkpointRefs: turnRefs });
+    yield* setAttributes("");
     assert.isFalse(yield* copyIfUnchanged);
     assert.isFalse(
       yield* driver.checkpoints.hasCheckpointRef({ cwd: root, checkpointRef: copyRef }),
@@ -3311,6 +3388,8 @@ it.effect("copies a checkpoint only while a capture would record the same files"
       "a captured file becoming ignored",
       write(".git/info/exclude", "*.log\nuntracked.txt\n"),
     );
+    yield* refusesAfter("an ignored file being staged", git(["add", "--force", "untracked.txt"]));
+    assert.isTrue(yield* copy(ordinal, { excludePaths }));
     // Git hashes a file whose stat is unchanged by the rules it was first hashed under.
     yield* git(["config", "core.autocrlf", "input"]);
     assert.isFalse(yield* copy(ordinal, { excludePaths }));

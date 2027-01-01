@@ -3,7 +3,7 @@ import type * as AcpSchema from "effect-acp/compat";
 import * as AcpErrors from "effect-acp/errors";
 import type { AcpToolCallState } from "@drgloo/provider-acp/server/runtimeModel";
 import type { AcpAdapterSubagentUpdate } from "@drgloo/provider-acp/server/adapter";
-import { SKILL_MENTION_PATTERN } from "@drgloo/shared/composerInlineTokens";
+import { replaceSkillMentions } from "@drgloo/shared/composerInlineTokens";
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -66,9 +66,7 @@ function isDevinSessionScopedOrSingleUse(option: AcpSchema.PermissionOption): bo
 
 // Devin invokes skills as `/name`; Tempo composers insert `$name`.
 export function rewriteDevinSkillMentions(text: string, skillNames: ReadonlySet<string>): string {
-  return text.replace(SKILL_MENTION_PATTERN, (match, prefix: string, name: string) =>
-    skillNames.has(name) ? `${prefix}/${name}` : match,
-  );
+  return replaceSkillMentions(text, (name) => (skillNames.has(name) ? `/${name}` : undefined));
 }
 
 // Devin's plan exit offers several allow_once options in no promised order; Tempo never answers with bypass.

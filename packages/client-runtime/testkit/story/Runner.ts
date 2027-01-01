@@ -49,6 +49,7 @@ import * as EnvironmentRegistry from "../../src/connection/registry.ts";
 import * as ConnectionResolver from "../../src/connection/resolver.ts";
 import * as EnvironmentSupervisor from "../../src/connection/supervisor.ts";
 import * as ConnectionWakeups from "../../src/connection/wakeups.ts";
+import { yieldToHostTimer } from "../../src/platform/hostYield.ts";
 import * as Persistence from "../../src/platform/persistence.ts";
 import * as RpcHttp from "../../src/rpc/http.ts";
 import * as BoundedThreadSnapshotHttp from "../../src/state/boundedThreadSnapshotHttp.ts";
@@ -513,6 +514,7 @@ export const settle = (turns = 6): StoryStep => ({
   label: "settle fibers",
   run: () =>
     Effect.gen(function* () {
+      yield* yieldToHostTimer;
       for (let i = 0; i < turns; i += 1) {
         yield* Effect.yieldNow;
       }

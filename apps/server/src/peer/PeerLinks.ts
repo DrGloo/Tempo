@@ -125,6 +125,10 @@ export class PeerLinks extends Context.Service<
       input: PeerLinkCreateInput,
     ) => Effect.Effect<{ readonly link: PeerLink; readonly alreadyLinked: boolean }, PeerLinkError>;
     readonly list: Effect.Effect<ReadonlyArray<PeerLinkSummary>, PeerLinkError>;
+    /** One link as `list` shows it, asking only that peer. */
+    readonly summary: (
+      environmentId: EnvironmentId,
+    ) => Effect.Effect<Option.Option<PeerLinkSummary>, PeerLinkError>;
     /** The unexpired links' names, from what is stored, without asking any peer. */
     readonly names: Effect.Effect<ReadonlyArray<PeerLinkName>, PeerLinkError>;
     /** The stored link, without asking the peer whether it answers. */
@@ -810,7 +814,11 @@ const make = Effect.gen(function* () {
     now: DateTime.Utc,
   ): Effect.fn.Return<PeerLinkSummary, PeerLinkError> {
     const link = yield* toLink(row);
-    if (DateTime.isLessThanOrEqualTo(link.expiresAt, now)) return { ...link, status: "expired" };
+    const expired = DateTime.isLessThanOrEqualTo(link.expiresAt, now);
+    if (disabled !== undefined) {
+      return { ...link, status: expired ? "expired" : "unreachable", lastError: disabled };
+    }
+    if (expired) return { ...link, status: "expired" };
     // Without its token the link can make no call; like an expired one, only linking again helps.
     const stored = yield* secrets.get(row.secret_name).pipe(Effect.catch(failStorage));
     if (Option.isNone(stored)) return { ...link, status: "expired" };
@@ -830,14 +838,6 @@ const make = Effect.gen(function* () {
   const list: PeerLinks["Service"]["list"] = Effect.gen(function* () {
     const rows = yield* readRows;
     const now = yield* DateTime.now;
-    if (disabled !== undefined) {
-      const links = yield* Effect.forEach(rows, toLink);
-      return links.map((link) => ({
-        ...link,
-        status: DateTime.isLessThanOrEqualTo(link.expiresAt, now) ? "expired" : "unreachable",
-        lastError: disabled,
-      }));
-    }
     return yield* Effect.forEach(rows, (row) => statusOf(row, now), {
       concurrency: "unbounded",
     });
@@ -862,6 +862,14 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
+
+  const summary: PeerLinks["Service"]["summary"] = Effect.fn("PeerLinks.summary")(
+    function* (environmentId) {
+      const row = yield* readRow(environmentId);
+      if (Option.isNone(row)) return Option.none();
+      return Option.some(yield* statusOf(row.value, yield* DateTime.now));
+    },
+  );
 
   /** Best effort: a peer that is gone or too old to revoke lets its session expire instead. */
   const revokeAtPeer = Effect.fn("PeerLinks.revokeAtPeer")(
@@ -1029,6 +1037,7 @@ const make = Effect.gen(function* () {
     link,
     linkUnlessLinked,
     list,
+    summary,
     names,
     get,
     unlink,

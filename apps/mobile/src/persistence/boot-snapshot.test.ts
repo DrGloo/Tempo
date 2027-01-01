@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 const openDatabaseSync = vi.hoisted(() => vi.fn());
 
-vi.mock("expo-sqlite", () => ({ openDatabaseSync }));
+vi.mock("../lib/launchDatabase", () => ({
+  openClientDatabase: vi.fn(),
+  openClientDatabaseSync: openDatabaseSync,
+}));
 
 import { ORCHESTRATION_CACHE_SCHEMA_VERSION } from "@drgloo/client-runtime/platform";
 import * as MobileDatabase from "./mobile-database";

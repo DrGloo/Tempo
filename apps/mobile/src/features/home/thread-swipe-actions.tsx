@@ -27,7 +27,7 @@ import type {
   StyleProp,
   ViewStyle,
 } from "react-native";
-import { Platform, Pressable, View, useWindowDimensions } from "react-native";
+import { Platform, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import ReanimatedSwipeable, {
   type SwipeableMethods,
 } from "react-native-gesture-handler/ReanimatedSwipeable";
@@ -49,7 +49,11 @@ import Animated, {
 import { AppText as Text } from "../../components/ui/AppText";
 import type { MessageResolver } from "../../i18n/messages";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
-import { SwipeRowActivationContext, type SwipeRowActivation } from "./swipe-row-activation";
+import {
+  SwipeRowActivationContext,
+  type SwipeRowActivation,
+  useSwipeRowDormant,
+} from "./swipe-row-activation";
 import { registerThreadDismissal } from "./thread-dismissal";
 
 const ACTION_ITEM_WIDTH = 58;
@@ -243,6 +247,7 @@ interface ThreadSwipeableProps {
   readonly backgroundColor: ColorValue;
   readonly children: (close: () => void, accessibility: ThreadSwipeAccessibility) => ReactNode;
   readonly compactActions?: boolean;
+  readonly dormant?: boolean | undefined;
   readonly containerStyle?: StyleProp<ViewStyle>;
   readonly enabled?: boolean;
   readonly enableTrackpadSwipe?: boolean;
@@ -261,7 +266,8 @@ interface ThreadSwipeableProps {
   /** A third action, at the screen's edge, for what is asked about first. */
   readonly lastAction?: ThreadSwipeAction;
   readonly resetKey?: string;
-  readonly dormant?: boolean;
+  /** The row's key in its list's `SwipeRowActivation`; without one the row is always active. */
+  readonly activationKey?: string | undefined;
   readonly simultaneousWith?: ComponentProps<typeof ReanimatedSwipeable>["simultaneousWith"];
   readonly threadTitle: string;
 }
@@ -300,7 +306,10 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
   const fullSwipeAction =
     props.fullSwipeAction ?? (props.secondaryAction === undefined ? "delete" : "primary");
   const close = useCallback(() => swipeableRef.current?.close(), []);
-  const gateEnabled = use(SwipeableScrollGateContext);
+  // Read here and not in the row: waking a row must not render its content again.
+  const rowDormant = useSwipeRowDormant(props.activationKey);
+  const dormant = props.dormant === true || rowDormant;
+  const gateEnabled = !dormant && use(SwipeableScrollGateContext);
   const mountedRef = useRef(true);
   const dismissalRef = useRef<{ finished: Promise<void>; restore: () => void } | null>(null);
   const pendingDismissRef = useRef<{ id: number; resolve: () => void } | null>(null);
@@ -311,6 +320,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
     [props.resetKey, props.threadKey],
   );
   const contentRef = useRef(content);
+  const lastLayout = useRef({ height: 0, width: props.fullSwipeWidth });
   const [actionsFor, setActionsFor] = useState<{
     readonly content: typeof content;
     readonly rowHeight: number;
@@ -322,8 +332,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
   const onDelete = props.onDelete;
   const onSwipeableClose = props.onSwipeableClose;
   const listAnimatesLayout = props.listAnimatesLayout === true;
-  const { dormant, onSwipeableWillOpen, backgroundColor, containerStyle } = props;
-  const lastLayout = useRef({ height: 0, width: props.fullSwipeWidth });
+  const { onSwipeableWillOpen, backgroundColor, containerStyle } = props;
 
   const restoreRow = useCallback(() => {
     if (!mountedRef.current) return;
@@ -400,10 +409,10 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
 
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- closes the open swipeable when the row goes dormant
   useLayoutEffect(() => {
-    if (props.dormant && activeSwipeSlotRef.current && dismissalRef.current === null) {
+    if (dormant && activeSwipeSlotRef.current && dismissalRef.current === null) {
       restoreRow();
     }
-  }, [props.dormant, restoreRow]);
+  }, [dormant, restoreRow]);
 
   const animateSwipeSlide = useCallback(
     (
@@ -431,7 +440,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- registers this row's animated dismissal in the module-level thread dismissal registry
   useLayoutEffect(
     () =>
-      props.dormant
+      dormant
         ? undefined
         : registerThreadDismissal(props.threadKey, () => {
             if (dismissalRef.current) return dismissalRef.current;
@@ -470,8 +479,8 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
           }),
     [
       animateSwipeSlide,
+      dormant,
       onSwipeableClose,
-      props.dormant,
       props.fullSwipeWidth,
       props.threadKey,
       restoreRow,
@@ -522,7 +531,6 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
   }, [onSwipeableClose]);
   const onRowLayout = useCallback(({ nativeEvent: { layout } }: LayoutChangeEvent) => {
     if (layout.height !== lastLayout.current.height) {
-      // Only update React state if this row's swipe actions are currently open.
       setActionsFor((current) =>
         current === null || current.rowHeight === layout.height
           ? current
@@ -532,6 +540,10 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
     lastLayout.current = layout;
   }, []);
   const activeActions = actionsFor?.content === content ? actionsFor : null;
+  const containerMargin = StyleSheet.flatten(containerStyle)?.marginVertical;
+  const actionsHeight =
+    (activeActions?.rowHeight ?? 0) -
+    (typeof containerMargin === "number" ? containerMargin * 2 : 0);
   const { secondaryAction, lastAction, threadTitle } = props;
   /* oxlint-disable react/refs -- The refs are read only when a screen reader runs an action. */
   const swipeAccessibility = useMemo<ThreadSwipeAccessibility>(() => {
@@ -585,7 +597,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
             <ThreadSwipeActions
               backgroundColor={backgroundColor}
               compactProp={props.compactActions === true}
-              rowHeight={activeActions.rowHeight}
+              rowHeight={actionsHeight}
               fullSwipeAction={fullSwipeAction}
               fullSwipeThreshold={fullSwipeThreshold}
               onDelete={onDelete}
@@ -612,6 +624,12 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
       </View>
     );
   };
+  const { children } = props;
+  const rowContent = useMemo(
+    // oxlint-disable-next-line react/refs -- The render callback receives a close/open handler; only invoking that handler accesses the ref.
+    () => children(close, swipeAccessibility),
+    [children, close, swipeAccessibility],
+  );
   const childrenContainerStyle = useMemo(() => ({ backgroundColor }), [backgroundColor]);
   const swipeableContainerStyle = useMemo(
     () => [{ backgroundColor }, containerStyle],
@@ -643,11 +661,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
         // lets a diagonal swipe scroll the list, which the scroll gate turns into a closed row.
         simultaneousWith={Platform.OS === "ios" ? props.simultaneousWith : undefined}
       >
-        {
-          /* oxlint-disable react/refs -- The render callback receives a close/open handler; only invoking that handler accesses the ref. */
-          props.children(close, swipeAccessibility)
-          /* oxlint-enable react/refs */
-        }
+        {rowContent}
       </ReanimatedSwipeable>
     </View>
   );
@@ -849,7 +863,12 @@ function SwipeActionButton(props: {
     stretchesOnFullSwipe,
     translation,
   } = props;
-  const circleSize = props.compact ? COMPACT_ACTION_CIRCLE_SIZE : ACTION_CIRCLE_SIZE;
+  // An open row clips to its bounds, so a row too short for both gives the label its room first.
+  const compactCircleSize =
+    props.rowHeight > 0
+      ? Math.min(COMPACT_ACTION_CIRCLE_SIZE, props.rowHeight - ACTION_LABEL_MIN_HEIGHT)
+      : COMPACT_ACTION_CIRCLE_SIZE;
+  const circleSize = props.compact ? compactCircleSize : ACTION_CIRCLE_SIZE;
   const iconSize = props.compact ? COMPACT_ACTION_ICON_SIZE : ACTION_ICON_SIZE;
   const { fontScale } = useWindowDimensions();
   // Even compact actions can outgrow a short row at large app text sizes; shrink the label's

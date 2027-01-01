@@ -820,7 +820,7 @@ const SETTINGS_SCREENS = {
   }),
   SettingsEnvironments: createNativeStackScreen({
     screen: SettingsEnvironmentsRouteScreenLazy,
-    linking: "settings/environments",
+    linking: { path: "settings/environments", alias: ["settings/connections"] },
     options: settingsPage(),
   }),
   SettingsEnvironmentDetail: createNativeStackScreen({
@@ -909,12 +909,12 @@ const SETTINGS_SCREENS = {
   }),
   SettingsLabs: createNativeStackScreen({
     screen: SettingsLabsRouteScreenLazy,
-    linking: "settings/labs",
+    linking: { path: "settings/labs", alias: ["settings/beta"] },
     options: settingsPage(),
   }),
   SettingsProviderAccounts: createNativeStackScreen({
     screen: SettingsProviderAccountsRouteScreenLazy,
-    linking: "settings/provider-accounts",
+    linking: { path: "settings/provider-accounts", alias: ["settings/providers"] },
     options: settingsPage(),
   }),
   SettingsProviderEnvironments: createNativeStackScreen({
@@ -943,12 +943,12 @@ const SETTINGS_SCREENS = {
   }),
   SettingsEnvironmentMaintenance: createNativeStackScreen({
     screen: SettingsEnvironmentMaintenanceRouteScreenLazy,
-    linking: "settings/maintenance",
+    linking: { path: "settings/maintenance", alias: ["settings/storage"] },
     options: settingsPage(),
   }),
   SettingsThreads: createNativeStackScreen({
     screen: SettingsThreadsRouteScreenLazy,
-    linking: "settings/thread-preferences",
+    linking: { path: "settings/thread-preferences", alias: ["settings/threads"] },
     options: settingsPage(),
   }),
   SettingsAbout: createNativeStackScreen({
@@ -963,7 +963,7 @@ const SETTINGS_SCREENS = {
   }),
   SettingsArchive: createNativeStackScreen({
     screen: ArchivedThreadsRouteScreenLazy,
-    linking: "settings/archive",
+    linking: { path: "settings/archive", alias: ["settings/archived"] },
     options: settingsPage(),
   }),
   SettingsNavigation: createNativeStackScreen({
@@ -988,7 +988,7 @@ const SETTINGS_SCREENS = {
   }),
   SettingsOrganization: createNativeStackScreen({
     screen: SettingsProjectGroupingRouteScreenLazy,
-    linking: "settings/organization",
+    linking: { path: "settings/organization", alias: ["settings/general"] },
     options: settingsPage(),
   }),
   SettingsLanguage: createNativeStackScreen({
@@ -998,12 +998,12 @@ const SETTINGS_SCREENS = {
   }),
   SettingsProjectOverview: createNativeStackScreen({
     screen: SettingsProjectOverviewRouteScreenLazy,
-    linking: "settings/project",
+    linking: { path: "settings/project", alias: ["settings/projects"] },
     options: settingsPage(),
   }),
   SettingsKeyboard: createNativeStackScreen({
     screen: SettingsKeyboardRouteScreenLazy,
-    linking: "settings/keyboard",
+    linking: { path: "settings/keyboard", alias: ["settings/keybindings"] },
     options: settingsPage(),
   }),
   SettingsVoice: createNativeStackScreen({
@@ -1026,7 +1026,7 @@ const SETTINGS_SCREENS = {
   }),
   SettingsFollowUp: createNativeStackScreen({
     screen: SettingsFollowUpRouteScreenLazy,
-    linking: "settings/follow-ups",
+    linking: { path: "settings/follow-ups", alias: ["settings/chat"] },
     options: settingsPage(),
   }),
   SettingsTools: createNativeStackScreen({

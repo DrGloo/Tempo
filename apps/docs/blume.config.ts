@@ -56,7 +56,7 @@ export default defineConfig({
       },
       {
         label: "Android app",
-        href: "https://play.google.com/store/apps/details?id=com.tempotools.tempo",
+        href: "https://play.google.com/store/apps/details?id=com.drgloo.tempo",
       },
       { label: "Terms", href: "https://tempo.codes/terms-of-service" },
       { label: "Privacy", href: "https://tempo.codes/privacy-policy" },

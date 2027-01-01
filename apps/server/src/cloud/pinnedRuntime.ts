@@ -1032,7 +1032,7 @@ const shellLauncherTargets = Effect.fn("cloud.pinned_runtime.shell_launcher_targ
  * lines would also expose every other process's arguments, and Windows' `tempo.cmd` shim runs
  * `versions\<version>\tempo.exe` itself, so its executable path names the runtime too.
  */
-const runningExecutables = Effect.fn("cloud.pinned_runtime.running_executables")(function* () {
+export const runningExecutables = Effect.fn("cloud.pinned_runtime.executables")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const runner = yield* ProcessRunner.ProcessRunner;
   const platform = yield* HostProcess.Platform;

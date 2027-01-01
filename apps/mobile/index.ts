@@ -3,8 +3,11 @@ import "./src/features/development/render-counter-entry";
 import "./src/features/development/behavior-probe-entry";
 import "./src/connection/android-network-warmup";
 // Must load before anything that can load GT and capture Hermes's Intl constructors.
+// The keychain, the key for requests and the database take as long to answer as all of the below.
+import "./src/launch-reads-entry";
 import "./src/i18n/intl-polyfills";
 import "./src/features/files/text-decoder-polyfill";
+import { runWhenFibersWait } from "@drgloo/client-runtime/platform";
 // Pin the splash screen and start storage/connection startup before evaluating App's UI graph.
 import { waitForEarlyStartup } from "./src/startup";
 import { registerRootComponent } from "expo";
@@ -19,17 +22,22 @@ let loadedApp: ComponentType | null = null;
 let loadAppPromise: Promise<ComponentType> | null = null;
 
 function loadApp(): ComponentType {
-  if (loadedApp !== null) return loadedApp;
   require("react-native-gesture-handler");
   const { featureFlags } = require("react-native-screens") as typeof import("react-native-screens");
   // Enables iOS FormSheet sizing for nested native stacks in non-fitToContents sheets.
   featureFlags.experiment.synchronousScreenUpdatesEnabled = true;
-  loadedApp = (require("./src/App") as typeof import("./src/App")).default;
-  return loadedApp;
+  return (require("./src/App") as typeof import("./src/App")).default;
 }
 
 function startAppLoad(): Promise<ComponentType> {
-  loadAppPromise ??= waitForEarlyStartup().then(loadApp);
+  loadAppPromise ??= waitForEarlyStartup().then(async () => {
+    const App = loadApp();
+    // The first render is one long task. Reads that were ready while App loaded start before it,
+    // so they finish during it.
+    await new Promise<void>(runWhenFibersWait);
+    loadedApp = App;
+    return App;
+  });
   return loadAppPromise;
 }
 

@@ -198,6 +198,9 @@ const runRegister = (
     yield* handler.register(input.installedHandler ?? null);
   }).pipe(Effect.provide(layerHandler(recorded, input)));
 
+// Entry writes are staged next to the entry, then renamed over it.
+const isDesktopEntryWrite = (path: string) => path.endsWith(`.desktop.${process.pid}.tmp`);
+
 const emptyRecording = (): RecordedRegistration => ({
   directories: [],
   files: [],
@@ -284,10 +287,16 @@ describe("DesktopLinuxUrlHandler", () => {
         assert.equal(recorded.files.length, 1);
         assert.equal(
           recorded.files[0]?.path,
-          "/home/alice/.local/share/applications/com.drgloo.Tempo.desktop",
+          `/home/alice/.local/share/applications/com.drgloo.Tempo.desktop.${process.pid}.tmp`,
         );
         assert.include(recorded.files[0]?.content, `Exec=${HANDLER_PATH} %U`);
         assert.include(recorded.files[0]?.content, "MimeType=x-scheme-handler/tempo;");
+        assert.deepEqual(recorded.renames, [
+          {
+            from: recorded.files[0]?.path,
+            to: "/home/alice/.local/share/applications/com.drgloo.Tempo.desktop",
+          },
+        ]);
         assert.deepEqual(recorded.commands, [
           {
             command: "update-desktop-database",
@@ -310,7 +319,7 @@ describe("DesktopLinuxUrlHandler", () => {
 
       assert.equal(recorded.files[0]?.content, CURRENT_HANDLER);
       assert.notInclude(CURRENT_HANDLER, "TEMPO_HOME");
-      assert.deepEqual(recorded.renames, [{ from: recorded.files[0]?.path, to: HANDLER_PATH }]);
+      assert.deepEqual(recorded.renames[0], { from: recorded.files[0]?.path, to: HANDLER_PATH });
       assert.include(recorded.files[1]?.content, `Exec=${HANDLER_PATH} %U`);
 
       const refreshed = emptyRecording();
@@ -322,7 +331,7 @@ describe("DesktopLinuxUrlHandler", () => {
         refreshed.files[0]?.content,
         `[ -n "$TEMPO_HOME" ] || export TEMPO_HOME='/home/alice/Tempo'"'"'s $HOME'`,
       );
-      assert.deepEqual(refreshed.renames, [{ from: refreshed.files[0]?.path, to: HANDLER_PATH }]);
+      assert.deepEqual(refreshed.renames[0], { from: refreshed.files[0]?.path, to: HANDLER_PATH });
     });
   });
 
@@ -353,12 +362,12 @@ describe("DesktopLinuxUrlHandler", () => {
       yield* runRegister(recorded, { environment: { appImagePath: Option.none() } });
 
       // xdg-open's generic path takes the first Exec word without unquoting it.
-      const entry = recorded.files.find(({ path }) => path.endsWith(".desktop"))?.content ?? "";
+      const entry = recorded.files[0]?.content ?? "";
       const command = /^Exec=(\S+)/mu.exec(entry)?.[1];
       assert.match(command ?? "", /^\/[^"]*\/[^/"]+$/u);
       assert.notEqual(command, "/opt/Tempo");
       assert.equal(recorded.links[0]?.target, process.execPath);
-      assert.deepEqual(recorded.renames, [{ from: recorded.links[0]?.path, to: command }]);
+      assert.deepEqual(recorded.renames[0], { from: recorded.links[0]?.path, to: command });
     }).pipe(
       Effect.ensuring(
         Effect.sync(() => {
@@ -377,7 +386,7 @@ describe("DesktopLinuxUrlHandler", () => {
       });
 
       assert.include(
-        recorded.files.find(({ path }) => path.endsWith(".desktop"))?.content,
+        recorded.files.find(({ path }) => isDesktopEntryWrite(path))?.content,
         "Exec=/opt/Tempo/tempo %U",
       );
     });
@@ -396,7 +405,7 @@ describe("DesktopLinuxUrlHandler", () => {
         }),
       });
 
-      assert.equal(recorded.files.filter(({ path }) => path.endsWith(".desktop")).length, 0);
+      assert.equal(recorded.files.filter(({ path }) => isDesktopEntryWrite(path)).length, 0);
       assert.deepEqual(recorded.directories, []);
       assert.deepEqual(recorded.commands, [
         {
@@ -424,7 +433,7 @@ describe("DesktopLinuxUrlHandler", () => {
           iconPath,
         }),
       });
-      assert.equal(recorded.files.filter(({ path }) => path.endsWith(".desktop")).length, 0);
+      assert.equal(recorded.files.filter(({ path }) => isDesktopEntryWrite(path)).length, 0);
       assert.deepEqual(recorded.copies, [], "icon must not be copied out of the app bundle");
       assert.deepEqual(recorded.icons, [{ path: iconPath, bytes: [...ICON_BYTES] }]);
       assert.equal(recorded.commands.at(-1)?.command, "xdg-mime");
@@ -443,7 +452,7 @@ describe("DesktopLinuxUrlHandler", () => {
           description: "read-only icon directory",
         }),
       });
-      assert.equal(recorded.files.filter(({ path }) => path.endsWith(".desktop")).length, 1);
+      assert.equal(recorded.files.filter(({ path }) => isDesktopEntryWrite(path)).length, 1);
       assert.deepEqual(
         recorded.commands.map(({ command }) => command),
         ["update-desktop-database", "xdg-mime"],
@@ -466,7 +475,7 @@ describe("DesktopLinuxUrlHandler", () => {
 
       assert.deepEqual(nonLinux.files, []);
       assert.equal(
-        unpackaged.files.find(({ path }) => path.endsWith(".desktop"))?.path,
+        unpackaged.renames.find(({ from }) => isDesktopEntryWrite(from))?.to,
         "/home/alice/.local/share/applications/com.drgloo.Tempo.Development.desktop",
       );
       assert.deepEqual(unpackaged.commands, []);

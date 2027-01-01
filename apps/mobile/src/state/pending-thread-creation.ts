@@ -3,6 +3,7 @@ import { type EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell"
 import type { LocalThreadMessage } from "@drgloo/client-runtime/work-log/thread-feed";
 import { visibleThreadRefs } from "@drgloo/client-runtime/state/threads";
 import { asLaunchingThread } from "@drgloo/client-runtime/state/thread-inbox";
+import type { MessageId } from "@drgloo/contracts/baseSchemas";
 import * as Atom from "effect/reactivity/Atom";
 
 import { m, type MessageResolver } from "../i18n/messages";
@@ -92,6 +93,9 @@ export function resolvePendingThreadCreation(input: {
 export const pendingThreadCreationOutcomesAtom = Atom.make<
   Readonly<Record<string, PendingThreadCreationOutcome>>
 >({}).pipe(Atom.keepAlive, Atom.withLabel("mobile:pending-thread-creation:outcomes"));
+
+/** New tasks whose launch is on its way to the server; before that, a hold still stops the send. */
+export const launchingCreationIds = new Set<MessageId>();
 
 export function recordPendingThreadCreationOutcome(outcome: PendingThreadCreationOutcome): void {
   const key = scopedThreadKey(outcome.message.environmentId, outcome.message.threadId);

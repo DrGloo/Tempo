@@ -1,18 +1,20 @@
-import { environmentRenameLock } from "@drgloo/client-runtime/environment-identity";
+import {
+  environmentRenameLock,
+  resolveEnvironmentNameEdit,
+} from "@drgloo/client-runtime/environment-identity";
+import { AuthSettingsWriteScope } from "@drgloo/contracts/auth";
 import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { ENVIRONMENT_NAME_MAX_LENGTH } from "@drgloo/contracts/environment";
 import type { ServerConfig } from "@drgloo/contracts/server";
-import { AuthSettingsWriteScope } from "@drgloo/contracts/auth";
-import { useState } from "react";
-import { T, useGT } from "gt-react";
+import { useRef, useState } from "react";
+import { T, useGT, useMessages } from "gt-react";
 
-import { useMessages } from "../../i18n/messages";
-import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
-import { useEnvironmentScope } from "../../state/session";
+import { useUpdateEnvironmentSettings } from "~/hooks/useSettings";
+import { useEnvironmentScope } from "~/state/session";
 import { Button } from "../ui/button";
 import {
   Dialog,
-  DialogDescription,
+  DialogClose,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -20,15 +22,128 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { Label } from "../ui/label";
 
 interface RenameEnvironmentTarget {
   readonly environmentId: EnvironmentId;
+  /** The name the server reports, which every device shows. */
   readonly label: string;
-  /** Null while the environment is not connected, when its name cannot be saved. */
+  /** Null while this device is not connected to the environment. */
   readonly serverConfig: Pick<ServerConfig, "environment"> | null;
 }
 
-/** Renames a server for every client that connects to it. */
+// The popup unmounts when closed, so each open starts from the current name.
+function RenameEnvironmentForm({
+  target,
+  onSaveStart,
+}: {
+  readonly target: RenameEnvironmentTarget;
+  readonly onSaveStart: () => () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { environmentId, serverConfig } = target;
+  const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const blocked = environmentRenameLock(
+    { environment: serverConfig?.environment ?? null, canWriteSettings },
+    m,
+  );
+  // Follows the live name until edited, so a rename from another device is not undone here.
+  const [draft, setDraft] = useState<string | null>(null);
+  const name = draft ?? target.label;
+  const [saving, setSaving] = useState(false);
+  const updateSettings = useUpdateEnvironmentSettings(environmentId);
+  const trimmed = name.trim();
+  const canSave =
+    !saving &&
+    blocked === null &&
+    trimmed !== target.label &&
+    trimmed.length <= ENVIRONMENT_NAME_MAX_LENGTH;
+
+  // An input method's text is provisional until its composition ends, so the limit waits for that.
+  const textBeforeComposition = useRef<string | null>(null);
+  const changeName = (next: string) => setDraft(next === target.label ? null : next);
+  const acceptEdit = (input: HTMLInputElement, text: string) => {
+    const proposedText = input.value;
+    const afterCaret = proposedText.length - (input.selectionEnd ?? proposedText.length);
+    const next = resolveEnvironmentNameEdit({ text, proposedText, afterCaret });
+    if (next !== proposedText) {
+      const caret = Math.max(0, next.length - afterCaret);
+      // Written here because React moves the caret to the end when it corrects the value itself.
+      input.value = next;
+      input.setSelectionRange(caret, caret);
+    }
+    changeName(next);
+  };
+
+  const save = async () => {
+    if (!canSave) return;
+    const onDone = onSaveStart();
+    setSaving(true);
+    // An empty name gives the environment its machine's name. A failure shows its own toast.
+    const saved = await new Promise<boolean>((resolve) =>
+      updateSettings(
+        { environmentName: trimmed },
+        { onSaved: () => resolve(true), onFailed: () => resolve(false) },
+      ),
+    );
+    setSaving(false);
+    if (saved) onDone();
+  };
+
+  return (
+    <form
+      className="flex min-h-0 flex-col"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <DialogHeader>
+        <DialogTitle>
+          <T>Rename environment</T>
+        </DialogTitle>
+      </DialogHeader>
+      <DialogPanel>
+        <div className="grid gap-1.5">
+          <Label htmlFor="environment-label">
+            <T>Name</T>
+          </Label>
+          <Input
+            id="environment-label"
+            value={name}
+            onChange={(event) => {
+              if (textBeforeComposition.current === null) acceptEdit(event.currentTarget, name);
+              else changeName(event.currentTarget.value);
+            }}
+            onCompositionStart={(event) => {
+              textBeforeComposition.current = event.currentTarget.value;
+            }}
+            onCompositionEnd={(event) => {
+              const text = textBeforeComposition.current ?? name;
+              textBeforeComposition.current = null;
+              acceptEdit(event.currentTarget, text);
+            }}
+            placeholder={gt("Machine name")}
+            disabled={saving || blocked !== null}
+            autoFocus
+          />
+          {blocked !== null ? <p className="text-sm text-muted-foreground">{blocked}</p> : null}
+        </div>
+      </DialogPanel>
+      <DialogFooter>
+        <DialogClose render={<Button type="button" variant="outline" />}>
+          <T>Cancel</T>
+        </DialogClose>
+        <Button type="submit" disabled={!canSave}>
+          {saving ? gt("Saving…") : gt("Save")}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+/** Renames an environment on its server, so every device shows the new name. */
 export function RenameEnvironmentDialog({
   open,
   onOpenChange,
@@ -38,68 +153,25 @@ export function RenameEnvironmentDialog({
   readonly onOpenChange: (open: boolean) => void;
   readonly target: RenameEnvironmentTarget;
 }) {
+  const openingRef = useRef(0);
+  const handleOpenChange = (nextOpen: boolean) => {
+    openingRef.current += 1;
+    onOpenChange(nextOpen);
+  };
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogPopup className="max-w-md">
-        <RenameEnvironmentForm target={target} onClose={() => onOpenChange(false)} />
+        <RenameEnvironmentForm
+          target={target}
+          onSaveStart={() => {
+            const opening = openingRef.current;
+            return () => {
+              if (openingRef.current === opening) handleOpenChange(false);
+            };
+          }}
+        />
       </DialogPopup>
     </Dialog>
-  );
-}
-
-function RenameEnvironmentForm({
-  target,
-  onClose,
-}: {
-  readonly target: RenameEnvironmentTarget;
-  readonly onClose: () => void;
-}) {
-  const gt = useGT();
-  const m = useMessages();
-  const { environmentId, serverConfig } = target;
-  const [name, setName] = useState(target.label);
-  const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
-  const updateSettings = useUpdateEnvironmentSettings(environmentId);
-  const lock = environmentRenameLock(
-    { environment: serverConfig?.environment ?? null, canWriteSettings: canWrite },
-    m,
-  );
-  return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (lock !== null) return;
-        updateSettings({ environmentName: name.trim() });
-        onClose();
-      }}
-    >
-      <DialogHeader>
-        <DialogTitle>
-          <T>Rename environment</T>
-        </DialogTitle>
-        <DialogDescription>
-          {lock ?? gt("Every device sees this name. Leave it empty to use the machine name.")}
-        </DialogDescription>
-      </DialogHeader>
-      <DialogPanel>
-        <Input
-          autoFocus
-          dir="auto"
-          aria-label={gt("Environment name")}
-          maxLength={ENVIRONMENT_NAME_MAX_LENGTH}
-          value={name}
-          disabled={lock !== null}
-          onChange={(event) => setName(event.target.value)}
-        />
-      </DialogPanel>
-      <DialogFooter variant="bare">
-        <Button type="button" variant="outline" onClick={onClose}>
-          <T>Cancel</T>
-        </Button>
-        <Button type="submit" disabled={lock !== null}>
-          <T>Rename</T>
-        </Button>
-      </DialogFooter>
-    </form>
   );
 }
