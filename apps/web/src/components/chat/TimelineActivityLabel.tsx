@@ -5,8 +5,13 @@ import { nextActivity, type DisplayedActivity } from "./timelineActivityLabel.lo
 function useDeadlinePassed(deadlineMs: number | null): boolean {
   const subscribe = (onStoreChange: () => void) => {
     if (deadlineMs === null || deadlineMs <= Date.now()) return () => undefined;
-    const delay = deadlineMs - Date.now();
-    const timer = window.setTimeout(onStoreChange, delay);
+    let timer: number;
+    const checkDeadline = () => {
+      const remaining = deadlineMs - Date.now();
+      if (remaining > 0) timer = window.setTimeout(checkDeadline, remaining);
+      else onStoreChange();
+    };
+    timer = window.setTimeout(checkDeadline, deadlineMs - Date.now());
     return () => window.clearTimeout(timer);
   };
   const getSnapshot = () => deadlineMs !== null && Date.now() >= deadlineMs;

@@ -48,7 +48,9 @@ function SlashMenuHarness({
   query,
   onSelect,
   onDismiss = () => {},
+  catalog,
 }: {
+  catalog?: ComposerCommandItem[];
   query: string;
   onSelect: (item: ComposerCommandItem) => void;
   onDismiss?: () => void;
@@ -58,9 +60,9 @@ function SlashMenuHarness({
   const [activeId, setActiveId] = useState<string | null>(null);
   const groups = organizeSlashMenuItems(
     m,
-    SLASH_ITEMS,
+    catalog ?? SLASH_ITEMS,
     SEED_USAGE,
-    null,
+    catalog ? "skills" : null,
     Date.UTC(2026, 11, 25),
     query,
   );
@@ -100,6 +102,20 @@ it("opens the slash menu with names only, no active row, and no tooltip", async 
   expect(document.querySelector('[data-slot="command-item"][data-active]')).toBeNull();
   expect(document.body.textContent).not.toContain("Description");
   expect(tooltipPopup()).toBeNull();
+});
+
+it("renders a window of a large skill catalog and scrolls to the last option", async () => {
+  const catalog = Array.from({ length: 250 }, (_, i) =>
+    skill("entry-" + String(i).padStart(3, "0")),
+  );
+  await using _screen = await render(
+    <SlashMenuHarness query="" onSelect={vi.fn()} catalog={catalog} />,
+  );
+  await expect.element(page.getByRole("option", { name: "entry-000" })).toBeVisible();
+  expect(page.getByRole("option").all().length).toBeLessThan(catalog.length);
+  const viewport = document.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+  viewport.scrollTop = viewport.scrollHeight;
+  await expect.element(page.getByRole("option", { name: "entry-249" })).toBeVisible();
 });
 
 it("shows the description tooltip to the right on hover and selects on click", async () => {

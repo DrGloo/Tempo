@@ -40,8 +40,20 @@ function cornerRadius(thumbnail: HTMLElement): number {
 function resolveKeyframe(image: HTMLElement, thumbnail: HTMLElement) {
   const from = image.getBoundingClientRect();
   const to = thumbnail.getBoundingClientRect();
-  const offscreen = to.bottom <= 0 || to.top >= window.innerHeight;
-  if (!thumbnail.isConnected || !from.width || !to.width || offscreen) return null;
+  const view = thumbnail.ownerDocument.defaultView;
+  if (!view || !thumbnail.isConnected || !from.width || !from.height || !to.width || !to.height)
+    return null;
+  if (to.bottom <= 0 || to.top >= view.innerHeight || to.right <= 0 || to.left >= view.innerWidth)
+    return null;
+  const strip = thumbnail.closest("[data-image-gallery]")?.getBoundingClientRect();
+  if (
+    strip &&
+    (to.right <= strip.left ||
+      to.left >= strip.right ||
+      to.bottom <= strip.top ||
+      to.top >= strip.bottom)
+  )
+    return null;
   const inner = {
     x: to.x + thumbnail.clientLeft,
     y: to.y + thumbnail.clientTop,
@@ -107,7 +119,7 @@ function siblingThumbnails(thumbnail: HTMLElement, count: number): HTMLElement[]
 const slideOf = (image: HTMLElement) => image.closest<HTMLElement>("[data-image-slide]") ?? image;
 
 function leaveGhost(image: HTMLElement): HTMLElement | null {
-  const popup = image.closest<HTMLElement>('[data-slot="dialog-popup"]');
+  const popup = image.closest<HTMLElement>('[data-slot="media-dialog-popup"]');
   if (!popup || !image.querySelector("img")?.complete) return null;
   const slide = slideOf(image);
   const from = slide.getBoundingClientRect();
@@ -140,6 +152,12 @@ export function createImageFlight(thumbnail: HTMLElement | null, start: number, 
   let leaving = false;
   let waiting: { ghost: HTMLElement; timer: number } | null = null;
 
+  const discardWaiting = () => {
+    if (!waiting) return;
+    window.clearTimeout(waiting.timer);
+    waiting.ghost.remove();
+    waiting = null;
+  };
   const slideAway = (nextWidth: number): number => {
     if (!waiting) return 0;
     const { ghost, timer } = waiting;
@@ -190,8 +208,8 @@ export function createImageFlight(thumbnail: HTMLElement | null, start: number, 
     depart(nextIndex: number) {
       direction = nextIndex > index ? 1 : -1;
       index = nextIndex;
+      discardWaiting();
       if (!image?.isConnected) return;
-      slideAway(0);
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       const ghost = leaveGhost(image);
       if (!ghost) return;
@@ -200,6 +218,7 @@ export function createImageFlight(thumbnail: HTMLElement | null, start: number, 
     },
     leave(onDone: () => void) {
       if (leaving) return;
+      discardWaiting();
       const target = index === start ? thumbnail : thumbnails[index];
       if (image) for (const animation of slideOf(image).getAnimations()) animation.finish();
       if (!image?.isConnected || !target || !flyImageBack(image, target)) {

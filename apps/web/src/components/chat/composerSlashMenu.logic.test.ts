@@ -84,12 +84,20 @@ describe("organizeSlashMenuItems", () => {
     ]);
   });
 
-  it("recognizes previously used skills surfaced as provider commands before skills finish scanning", () => {
-    const items = ["goal", "design-review", "ship"].map(command);
+  it("only treats native commands backed by skills as skills", () => {
+    const items = [
+      command("goal"),
+      command("ship"),
+      { ...command("design-review"), skillName: "design-review" },
+    ];
     expect(labels(organizeSlashMenuItems(m, items, SEED_USAGE, null, NOW))).toEqual([
       "/design-review",
-      "/ship",
       "All commands",
+    ]);
+    expect(labels(organizeSlashMenuItems(m, items, SEED_USAGE, "commands", NOW))).toEqual([
+      "All commands",
+      "/goal",
+      "/ship",
     ]);
   });
 
@@ -142,6 +150,20 @@ describe("organizeSlashMenuItems", () => {
     const items = [command("model"), command("btw"), skill("ship")];
     expect(labels(search(items, "mo"))).toEqual(["/model"]);
     expect(labels(search(items, "side"))).toEqual(["/skill:ship", "/model", "/btw"]);
+  });
+
+  it("keeps exact commands ahead of namespaced skills and honors explicit skill searches", () => {
+    const model = {
+      id: "slash:model",
+      type: "slash-command",
+      command: "model",
+      label: "/model",
+      description: "",
+    } as const;
+    expect(labels(search([model, skill("plugin:model")], "model"))[0]).toBe("/model");
+    const skills = [skill("skill-review"), skill("ship")];
+    for (const query of ["skill", "skill:"]) expect(labels(search(skills, query))).toHaveLength(2);
+    expect(labels(search(skills, "skill:ship"))).toEqual(["/skill:ship"]);
   });
 
   it("promotes an exact name match within and across groups", () => {

@@ -1,3 +1,4 @@
+import { isElementOfAnyWindow, isHTMLElementOfAnyWindow } from "~/lib/ownerWindow";
 import { formatProviderSkillDisplayName } from "@drgloo/shared/inlineSkills";
 import type { ComposerPathSearchTarget } from "@drgloo/client-runtime/state/threads";
 import {
@@ -74,6 +75,7 @@ export type ComposerCommandItem =
       type: "provider-slash-command";
       provider: ProviderDriverKind;
       command: ServerProviderSlashCommand;
+      skillName?: string | undefined;
       label: string;
       description: string;
     }
@@ -136,7 +138,7 @@ const HIDDEN_BY_MODAL = '[aria-hidden="true"], [inert]';
 
 function isOwnFocusTarget(list: HTMLElement, listId: string, node: EventTarget | null) {
   return (
-    node instanceof Element &&
+    isElementOfAnyWindow(node) &&
     (list.contains(node) || node.closest(`[aria-controls="${CSS.escape(listId)}"]`) !== null)
   );
 }
@@ -293,7 +295,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
         onScrollCapture={(event) => {
           // Keeping the highlighted row in view must not close the tooltip it just opened.
           if (
-            event.target instanceof HTMLElement &&
+            isHTMLElementOfAnyWindow(event.target) &&
             event.target.scrollTop === highlightScrollTopRef.current
           ) {
             return;
@@ -312,7 +314,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
             className={cn("min-h-0", !floating && "scroll-pb-6")}
             scrollAreaClassName={floating ? "max-h-104" : "max-h-84"}
           >
-            {!floating ? (
+            {!floating || virtualized ? (
               <CommandGroup
                 ref={
                   virtualized
@@ -342,17 +344,20 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
               groups.map((group, groupIndex) => (
                 <Fragment key={group.title ?? "items"}>
                   {floating && groupIndex > 0 ? (
-                    <div role="separator" className="my-1 h-px bg-border" />
+                    <div aria-hidden="true" className="my-1 h-px bg-border" />
                   ) : null}
                   <CommandGroup data-menu-group={group.title}>
                     {group.title === null ? null : (
                       <CommandGroupLabel>{group.title}</CommandGroupLabel>
                     )}
-                    {group.items.map((item) => (
+                    {group.items.map((item, index) => (
                       <Fragment key={item.id}>
-                        {renderRow({ item, index: props.items.indexOf(item) })}
+                        {renderRow({
+                          item,
+                          index: index + (groupIndex === 0 ? 0 : groups[0]!.items.length),
+                        })}
                         {floating && item.id === SLASH_MENU_BACK_ID ? (
-                          <div role="separator" className="mx-2 my-1.25 h-px bg-border" />
+                          <div aria-hidden="true" className="mx-2 my-1.25 h-px bg-border" />
                         ) : null}
                       </Fragment>
                     ))}
@@ -437,6 +442,9 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
       aria-posinset={props.index + 1}
       aria-setsize={props.itemCount}
       aria-selected={props.isActive}
+      aria-description={
+        props.triggerKind === "slash-command" ? props.item.description || undefined : undefined
+      }
       value={props.item.id}
       data-composer-item-id={props.item.id}
       active={props.isActive}

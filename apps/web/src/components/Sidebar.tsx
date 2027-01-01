@@ -144,6 +144,7 @@ import {
   useThreadActions,
 } from "../hooks/useThreadActions";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { beginThreadUndoBatch } from "../hooks/showThreadUndoNotice";
 import { newThreadOnBranch } from "../hooks/useThreadActionMenu";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
@@ -1046,6 +1047,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
+  const archivingAllSettledRef = useRef(false);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const threadPopoutWindowsEnabled = useClientSettings((s) => s.threadPopoutWindowsEnabled);
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
@@ -3805,10 +3807,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const archivableSettledThreads = settledThreads.filter(
     (thread) => threadRuntimeCanArchive(thread.runtime) && canOperateThreads([thread]),
   );
-  // Each archive joins one "Archived N" undo notice, so the shortcut restores them all.
-  const archiveAllSettled = async () => {
-    const targets = archivableSettledThreads;
-    if (targets.length === 0) return;
+  // One batch, so a single Undo restores the whole shelf and appears only once every archive ends.
+  const archiveSettledThreads = async (candidates: readonly ScopedThreadRef[]) => {
     if (confirmThreadArchive) {
       const confirmed = await settlePromise(async () => {
         const api = readLocalApi();
@@ -3816,7 +3816,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ? api.dialogs.confirm(
               gt(
                 "{count, plural, one {Archive {count} settled thread?} other {Archive {count} settled threads?}}",
-                { count: targets.length },
+                { count: candidates.length },
               ),
             )
           : false;
@@ -3824,16 +3824,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       if (confirmed._tag === "Failure" || !confirmed.value) return;
     }
     let failed = 0;
-    const queue = [...targets];
+    const undoBatch = beginThreadUndoBatch();
+    const queue = [...candidates];
     // A few at a time, so a long shelf does not flood the connection.
     await Promise.all(
       Array.from({ length: Math.min(ARCHIVE_ALL_CONCURRENCY, queue.length) }, async () => {
-        for (let thread = queue.shift(); thread; thread = queue.shift()) {
-          const result = await archiveThread(scopeThreadRef(thread.environmentId, thread.id));
+        for (let ref = queue.shift(); ref; ref = queue.shift()) {
+          // The shelf can change during the dialog or the batch; only still-settled threads go.
+          const thread = readThreadShell(ref);
+          if (
+            !thread ||
+            thread.archivedAt != null ||
+            thread.settledOverride !== "settled" ||
+            !threadRuntimeCanArchive(thread.runtime) ||
+            !canOperateThreads([thread])
+          ) {
+            continue;
+          }
+          const result = await archiveThread(ref, { undoBatch });
           if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) failed += 1;
         }
       }),
-    );
+    ).finally(undoBatch.close);
     if (failed > 0) {
       toastManager.add(
         stackedThreadToast({
@@ -3845,6 +3857,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }),
       );
     }
+  };
+  const archiveAllSettled = async () => {
+    if (archivingAllSettledRef.current) return;
+    const candidates = archivableSettledThreads.map((thread) =>
+      scopeThreadRef(thread.environmentId, thread.id),
+    );
+    if (candidates.length === 0) return;
+    archivingAllSettledRef.current = true;
+    await archiveSettledThreads(candidates).finally(() => {
+      archivingAllSettledRef.current = false;
+    });
   };
 
   const viewed = newThreadContext.activeThread ?? newThreadContext.activeDraftThread;

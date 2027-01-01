@@ -33,6 +33,7 @@ import type { DraftId } from "../../composerDraftStore";
 import { basenameOfPath } from "../../pierre-icons";
 import {
   dedupeSlashMenuItems,
+  providerSkillSearchText,
   getProviderSkillsForSlashMenu,
   getProviderSlashCommandsForSlashMenu,
 } from "@drgloo/client-runtime/providerSkills";
@@ -61,7 +62,6 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import {
   EMPTY_SLASH_SKILL_USAGE,
   organizeSlashMenuItems,
-  SLASH_SKILL_USAGE_STORAGE_KEY,
   SlashSkillUsageSchema,
   type SlashMenuGroup,
   type SlashMenuSection,
@@ -97,6 +97,7 @@ export function useComposerMenuItems({
   compactSlashCommandAvailable,
   slashCommandAtPromptStart,
   slashSection,
+  skillUsageKey,
   selectedProvider,
   selectedProviderSkills,
   selectedProviderSlashCommands,
@@ -120,6 +121,7 @@ export function useComposerMenuItems({
   readonly secretAvailable: boolean;
   readonly compactSlashCommandAvailable: boolean;
   readonly slashCommandAtPromptStart: boolean;
+  readonly skillUsageKey: string;
   readonly slashSection: SlashMenuSection | null;
   readonly selectedProvider: ProviderDriverKind;
   readonly selectedProviderSkills: ServerProvider["skills"];
@@ -137,7 +139,7 @@ export function useComposerMenuItems({
   // Thread mentions rank by recency as of when the composer mounted.
   const [now] = useState(() => Date.now());
   const [skillUsage] = useLocalStorage(
-    SLASH_SKILL_USAGE_STORAGE_KEY,
+    skillUsageKey,
     EMPTY_SLASH_SKILL_USAGE,
     SlashSkillUsageSchema,
   );
@@ -307,6 +309,9 @@ export function useComposerMenuItems({
       selectedProviderSkills,
       showSkillsInSlashMenu,
     );
+    const skillNames = new Map(
+      slashMenuSkills.map(({ name }) => [providerSkillSearchText(name.trim()), name]),
+    );
     const providerSlashCommandItems = getProviderSlashCommandsForSlashMenu(
       selectedProviderSlashCommands,
       selectedProviderSkills,
@@ -317,6 +322,7 @@ export function useComposerMenuItems({
       type: "provider-slash-command" as const,
       provider: selectedProvider,
       command,
+      skillName: skillNames.get(providerSkillSearchText(command.name.trim())),
       label: `/${command.name}`,
       description: command.description ?? command.input?.hint ?? gt("Run provider command"),
     }));

@@ -532,17 +532,20 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
       shimmer={live}
     />
   );
-  const activity = (
-    <TimelineActivityLabel
-      threadKey={ctx.routeThreadKey}
-      groupId={row.groupId ?? "none"}
-      activityId={statusText ?? "reasoning"}
-      thinking
-      turnStartedAt={row.createdAt}
-    >
-      {activityLabel}
-    </TimelineActivityLabel>
-  );
+  const activity =
+    statusText != null || row.groupId !== undefined ? (
+      activityLabel
+    ) : (
+      <TimelineActivityLabel
+        threadKey={ctx.routeThreadKey}
+        groupId="none"
+        activityId="reasoning"
+        thinking
+        turnStartedAt={row.createdAt}
+      >
+        {activityLabel}
+      </TimelineActivityLabel>
+    );
   const { groupId } = row;
   if (groupId === undefined) return activity;
   return (
@@ -714,6 +717,40 @@ export function LiveWorkEntryTimelineRow({
     !thoughtIsStatus && row.entry.itemType === "reasoning"
       ? sliceThoughtPreviewSource(row.entry.detail ?? label)
       : null;
+  const activity = (
+    <LiveActivityRow
+      label={
+        thoughtIsStatus ? (
+          row.active ? (
+            gt("Thinking")
+          ) : (
+            gt("Thought")
+          )
+        ) : thoughtPreview !== null ? (
+          <ChatMarkdown
+            inline
+            text={thoughtPreview}
+            cwd={ctx.markdownCwd}
+            parseRawHtml={false}
+            extensions={
+              row.active
+                ? thoughtPreviewMarkdown(gt("Thinking"))
+                : thoughtPreviewMarkdown(gt("Thought"))
+            }
+          />
+        ) : threadLabel ? (
+          <ThreadReadLabel label={threadLabel} linked={false} />
+        ) : (
+          label
+        )
+      }
+      dir={thoughtPreview === null ? undefined : thoughtPreviewDirection(thoughtPreview)}
+      iconName={workEntryIconName(row.entry)}
+      toolIcon={row.entry.toolIcon ?? row.entry.toolSource?.icon ?? serverIcon}
+      failed={failed}
+      active={row.active}
+    />
+  );
   return (
     <button
       type="button"
@@ -759,45 +796,18 @@ export function LiveWorkEntryTimelineRow({
           />
         </div>
       ) : null}
-      <TimelineActivityLabel
-        threadKey={ctx.routeThreadKey}
-        groupId={row.groupId}
-        activityId={row.entry.itemType === "reasoning" ? "reasoning" : row.entry.id}
-        thinking={row.entry.itemType === "reasoning"}
-      >
-        <LiveActivityRow
-          label={
-            thoughtIsStatus ? (
-              row.active ? (
-                gt("Thinking")
-              ) : (
-                gt("Thought")
-              )
-            ) : thoughtPreview !== null ? (
-              <ChatMarkdown
-                inline
-                text={thoughtPreview}
-                cwd={ctx.markdownCwd}
-                parseRawHtml={false}
-                extensions={
-                  row.active
-                    ? thoughtPreviewMarkdown(gt("Thinking"))
-                    : thoughtPreviewMarkdown(gt("Thought"))
-                }
-              />
-            ) : threadLabel ? (
-              <ThreadReadLabel label={threadLabel} linked={false} />
-            ) : (
-              label
-            )
-          }
-          dir={thoughtPreview === null ? undefined : thoughtPreviewDirection(thoughtPreview)}
-          iconName={workEntryIconName(row.entry)}
-          toolIcon={row.entry.toolIcon ?? row.entry.toolSource?.icon ?? serverIcon}
-          failed={failed}
-          active={row.active}
-        />
-      </TimelineActivityLabel>
+      {failed ? (
+        activity
+      ) : (
+        <TimelineActivityLabel
+          threadKey={ctx.routeThreadKey}
+          groupId={row.groupId}
+          activityId={row.entry.itemType === "reasoning" ? "reasoning" : row.entry.id}
+          thinking={thoughtIsStatus}
+        >
+          {activity}
+        </TimelineActivityLabel>
+      )}
     </button>
   );
 }

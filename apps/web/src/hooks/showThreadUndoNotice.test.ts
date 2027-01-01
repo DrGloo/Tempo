@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { toastManager } from "../components/ui/toast";
 import {
+  beginThreadUndoBatch,
   releaseThreadUndoShortcut,
   showThreadUndoNotice,
   threadUndoClaimsShortcut,
@@ -56,5 +57,22 @@ describe("thread undo notice", () => {
     expect(threadUndoClaimsShortcut()).toBe(false);
     showThreadUndoNotice({ ...options, claim: ThreadUndo.begin("pin", "env/next") });
     expect(threadUndoClaimsShortcut()).toBe(true);
+  });
+
+  it("shows a batch only once it closes and never merges it with another action's notice", async () => {
+    const { undo, options } = setup();
+    const batch = beginThreadUndoBatch();
+    const batchUndo = vi.fn(async () => AsyncResult.success(undefined));
+    for (const id of ["a", "b", "c"]) {
+      batch.show({ ...options, undo: batchUndo, claim: ThreadUndo.begin("pin", `env/${id}`) });
+    }
+    showThreadUndoNotice(options);
+    expect(notice().count).toBe(1);
+    batch.close();
+    expect(notice().count).toBe(3);
+    await notice().undo();
+    expect(batchUndo).toHaveBeenCalledTimes(3);
+    expect(undo).not.toHaveBeenCalled();
+    expect(notice().count).toBe(1);
   });
 });

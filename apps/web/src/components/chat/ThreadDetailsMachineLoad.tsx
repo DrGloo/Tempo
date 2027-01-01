@@ -178,6 +178,8 @@ export function ThreadDetailsMachineLoad({
   // stay hidden until a sample newer than the one held when the connection dropped arrives.
   const sample = result._tag === "Success" ? result.value : null;
   const [staleSample, setStaleSample] = useState<typeof sample>(null);
+  // The user's open or closed choice holds only for the pressure it was made under.
+  const [openChoice, setOpenChoice] = useState<{ open: boolean; pressure: string } | null>(null);
   if (!connected && sample !== null && sample !== staleSample) setStaleSample(sample);
   if (!connected || sample === null || sample === staleSample) return null;
   const snapshot = sample;
@@ -190,6 +192,9 @@ export function ThreadDetailsMachineLoad({
   const cpuFill = snapshot.cpuUtilization === null ? null : percentOf(snapshot.cpuUtilization);
   const cpuValue = cpuFill === null ? gt("Unavailable") : `${cpuFill}%`;
   const tones = [cpuTone, ioTone, toneOf(pressure?.disk), toneOf(pressure?.memory)];
+  const pressureKey = tones.join("|");
+  const open =
+    openChoice?.pressure === pressureKey ? openChoice.open : tones.some((tone) => tone !== null);
   return (
     <ThreadDetailsSection
       headingId="thread-details-machine-load-heading"
@@ -197,7 +202,10 @@ export function ThreadDetailsMachineLoad({
       showHeading={false}
       nested
     >
-      <Collapsible defaultOpen={tones.some((tone) => tone !== null)}>
+      <Collapsible
+        open={open}
+        onOpenChange={(next) => setOpenChoice({ open: next, pressure: pressureKey })}
+      >
         <CollapsibleTrigger render={<ThreadDetailsControl />} className="group/load">
           <CpuIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
           <span className="truncate">{gt("Machine load")}</span>

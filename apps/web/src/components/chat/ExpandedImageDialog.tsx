@@ -38,7 +38,7 @@ import { registerChatOverlay } from "./threadOverlayRetention";
 import { mediaReferenceFileName } from "@drgloo/client-runtime/media-reference";
 import { mediaMimeType, mediaMimeTypeFromExtension } from "@drgloo/shared/mediaPreview";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { useOwnerWindow } from "../../lib/ownerWindow";
+import { isElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
 
 interface ExpandedImageDialogProps {
   preview: ExpandedImagePreview;
@@ -307,8 +307,10 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
         className="row-start-1 h-full max-h-none w-full max-w-none items-center justify-center overflow-visible [--media-width:92vw] [--media-height:min(calc((100vh-var(--native-titlebar-height,0px))*0.86),calc(100vh-var(--native-titlebar-height,0px)-160px))] sm:[--media-width:calc(92vw-96px)]"
         onKeyDown={onKeyDown}
         onWheel={(event) => {
-          const zoomed = event.target instanceof Element && event.target.closest('[role="region"]');
-          if (!editing && !(zoomed && zoomed.scrollWidth > zoomed.clientWidth)) swipe(event);
+          if (editing || !isElementOfAnyWindow(event.target)) return;
+          if (event.target.closest("[data-media-chrome], pre")) return;
+          const viewport = event.target.closest('[role="region"]');
+          if (!viewport || viewport.scrollWidth <= viewport.clientWidth) swipe(event);
         }}
         initialFocus={() =>
           closeButtonRef.current?.closest<HTMLElement>('[data-slot="media-dialog-popup"]') ?? true
@@ -352,6 +354,9 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
         >
           <span className="sr-only" aria-live="polite" aria-atomic="true">
             {item.name}
+            {imageCount > 1
+              ? " " + gt("{position} of {count}", { position: index + 1, count: imageCount })
+              : null}
           </span>
           <Button
             type="button"
@@ -373,7 +378,9 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
               name={item.name}
               index={index}
               count={imageCount}
-              ready={isVideo || imageUnavailable || fittedIndex === index}
+              ready={
+                isVideo || imageUnavailable || showingAccessibilityDetails || fittedIndex === index
+              }
               hidden={editing}
             >
               {accessibilityDetails && item.source ? (

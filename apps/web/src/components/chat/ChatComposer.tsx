@@ -184,7 +184,6 @@ import { useComposerMenuItems } from "./useComposerMenuItems";
 import {
   EMPTY_SLASH_SKILL_USAGE,
   recordSlashSkillUsage,
-  SLASH_SKILL_USAGE_STORAGE_KEY,
   SlashSkillUsageSchema,
   type SlashMenuSection,
 } from "./composerSlashMenu.logic";
@@ -1625,6 +1624,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerPreviewAnnotations.length === 0 &&
     composerReviewComments.length === 0;
   const linkedEnvironments = useLinkedEnvironments(environmentId);
+  const skillUsageKey = `tempo:composer-skill-usage:${JSON.stringify([environmentId, selectedProviderEntry?.instanceId ?? selectedProvider])}`;
   const [slashSection, setSlashSection] = useState<SlashMenuSection | null>(null);
   if (slashSection !== null && composerTrigger?.kind !== "slash-command") {
     setSlashSection(null);
@@ -1652,6 +1652,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     compactSlashCommandAvailable,
     slashCommandAtPromptStart,
     slashSection,
+    skillUsageKey,
     selectedProvider,
     selectedProviderSkills:
       composerTrigger &&
@@ -2062,6 +2063,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [shownComposerSessionKey, setShownComposerSessionKey] = useState(composerSessionKey);
   if (shownComposerSessionKey !== composerSessionKey) {
     setShownComposerSessionKey(composerSessionKey);
+    setSlashSection(null);
+    setKeepsStackedComposer(wantsStackedComposer);
     setComposerHighlightedItemId(null);
     setComposerHighlightedSearchKey(null);
     setComposerSubmissionError(null);
@@ -2761,10 +2764,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       setComposerHighlightedItemId(null);
       return;
     }
-    if (item.type === "skill" || item.type === "provider-slash-command") {
-      const skillName = item.type === "skill" ? item.skill.name : item.command.name;
+    const skillName =
+      item.type === "skill"
+        ? item.skill.name
+        : item.type === "provider-slash-command"
+          ? item.skillName
+          : undefined;
+    if (skillName) {
       writeLocalStorageValue(
-        SLASH_SKILL_USAGE_STORAGE_KEY,
+        skillUsageKey,
         (usage) => recordSlashSkillUsage(usage, skillName, Date.now()),
         EMPTY_SLASH_SKILL_USAGE,
         SlashSkillUsageSchema,

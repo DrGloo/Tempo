@@ -19,7 +19,7 @@ export function ImageHeader(props: {
       data-media-chrome=""
       className={cn(
         "absolute bottom-full left-1/2 mb-2 flex w-max min-w-full max-w-[var(--media-width)] -translate-x-1/2 items-center justify-between gap-6",
-        !props.ready && "opacity-0",
+        !props.ready && "opacity-0 focus-within:opacity-100",
         props.hidden && "invisible",
       )}
     >
@@ -27,12 +27,7 @@ export function ImageHeader(props: {
         aria-hidden="true"
         className="flex min-w-0 items-baseline gap-2 whitespace-nowrap text-white/50 text-xs tabular-nums"
       >
-        <span
-          aria-live="polite"
-          aria-atomic="true"
-          dir="auto"
-          className="truncate font-medium text-sm text-white/90"
-        >
+        <span dir="auto" className="truncate font-medium text-sm text-white/90">
           {props.name}
         </span>
         {props.count > 1

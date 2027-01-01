@@ -398,7 +398,8 @@ export function ViewedImageThumbnails({ images }: { images: ReadonlyArray<Viewed
             knownSize={dimensions}
             workspaceRoot={workspaceRoot}
             style={viewedThumbnailStyle}
-            className="rounded-sm object-cover object-top"
+            standalone={false}
+            className="rounded-sm object-cover object-top focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
             onImageExpand={onImageExpand}
           />
         ) : null;
@@ -743,6 +744,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   return (
     <WorkLogRow
       data-work-entry-id={workEntry.id}
+      data-expanded-work={expanded ? "" : undefined}
       data-v2-item-type={workEntry.projectedItem?.item.type}
       data-v2-item-visibility={workEntry.projectedItem?.visibility}
       onClick={

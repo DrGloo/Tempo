@@ -198,7 +198,7 @@ export function ThreadDetailsUsage({
           return (
             <Collapsible
               key={key}
-              open={collapsed[key] === false}
+              open={!(collapsed[key] ?? Boolean(weekly))}
               onOpenChange={(open) =>
                 setCollapsed((current) => ({ ...collapsedGroups(current), [key]: !open }))
               }

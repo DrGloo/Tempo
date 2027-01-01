@@ -18,10 +18,10 @@ const FLOATING_TEXT_INSET_PX = 16;
 function slashRect(view: Window, composer: HTMLElement, queryLength: number): DOMRect | null {
   const selection = view.getSelection();
   const node = selection?.focusNode;
-  if (!selection || !(node instanceof Text) || !composer.contains(node)) return null;
+  if (!selection || node?.nodeType !== Node.TEXT_NODE || !composer.contains(node)) return null;
   const start = selection.focusOffset - queryLength - 1;
-  if (start < 0 || node.data[start] !== "/") return null;
-  const range = node.ownerDocument.createRange();
+  if (start < 0 || node.nodeValue?.[start] !== "/") return null;
+  const range = composer.ownerDocument.createRange();
   range.setStart(node, start);
   range.setEnd(node, start + 1);
   const rect = range.getBoundingClientRect();

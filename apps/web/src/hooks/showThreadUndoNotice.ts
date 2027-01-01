@@ -27,6 +27,11 @@ type UndoOptions = {
   commit?: () => void;
 };
 
+type LiveUndo = UndoOptions & { batch?: object };
+
+// Restores a few threads at a time, so undoing a long batch does not flood the connection.
+const UNDO_CONCURRENCY = 6;
+
 type UndoNotice = {
   action: UndoOptions["action"];
   count: number;
@@ -86,7 +91,7 @@ function setNotice(notice: UndoNotice | null) {
   announce(m(msg("{summary}, {label}", { summary, label })), "thread-undo-notice");
 }
 
-let liveUndos: UndoOptions[] = [];
+let liveUndos: LiveUndo[] = [];
 let expiry: ReturnType<typeof setTimeout> | undefined;
 // A new notice owns mod+z even inside a text field, until the user presses
 // another key or edits text. After that, mod+z is the field's own undo again.
@@ -115,10 +120,10 @@ function refreshNotice() {
     setNotice(null);
     return;
   }
-  const group: UndoOptions[] = [];
+  const group: LiveUndo[] = [];
   for (let index = liveUndos.length - 1; index >= 0; index--) {
     const entry = liveUndos[index]!;
-    if (entry.action !== latest.action) break;
+    if (entry.action !== latest.action || entry.batch !== latest.batch) break;
     group.push(entry);
   }
   setNotice({
@@ -131,43 +136,51 @@ function refreshNotice() {
       liveUndos = liveUndos.filter((entry) => !group.includes(entry));
       refreshNotice();
       let undone = 0;
-      const refused: UndoOptions[] = [];
-      await Promise.all(
-        current.map(async (entry) => {
-          const { undo, failureTitle, claim } = entry;
-          const reportFailure = (error: unknown) => {
-            toastManager.add(
-              stackedThreadToast({
-                type: "error",
-                title: m(failureTitle),
-                description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
-              }),
-            );
-          };
-          try {
-            const result = await undo();
-            if (result._tag === "Refused") {
-              reportFailure(new Error(result.message));
-              if (claim.isCurrent()) {
-                refused.push(entry);
-              } else {
-                entry.commit?.();
-              }
-              return;
+      const refused: LiveUndo[] = [];
+      const queue = [...current];
+      const restore = async (entry: LiveUndo) => {
+        const { undo, failureTitle, claim } = entry;
+        if (!claim.isCurrent()) {
+          entry.commit?.();
+          return;
+        }
+        const reportFailure = (error: unknown) => {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: m(failureTitle),
+              description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+            }),
+          );
+        };
+        try {
+          const result = await undo();
+          if (result._tag === "Refused") {
+            reportFailure(new Error(result.message));
+            if (claim.isCurrent()) {
+              refused.push(entry);
+            } else {
+              entry.commit?.();
             }
-            claim.finish();
-            if (result._tag === "Success") undone++;
-            else if (!isAtomCommandInterrupted(result)) {
-              reportFailure(squashAtomCommandFailure(result));
-            }
-          } catch (error) {
-            claim.finish();
-            reportFailure(error);
+            return;
           }
+          claim.finish();
+          if (result._tag === "Success") undone++;
+          else if (!isAtomCommandInterrupted(result)) {
+            reportFailure(squashAtomCommandFailure(result));
+          }
+        } catch (error) {
+          claim.finish();
+          reportFailure(error);
+        }
+      };
+      await Promise.all(
+        Array.from({ length: Math.min(UNDO_CONCURRENCY, queue.length) }, async () => {
+          for (let entry = queue.shift(); entry; entry = queue.shift()) await restore(entry);
         }),
       );
       if (refused.length > 0) {
-        const stillCurrent: UndoOptions[] = [];
+        const stillCurrent: LiveUndo[] = [];
         for (const entry of refused) {
           if (entry.claim.isCurrent()) {
             stillCurrent.push(entry);
@@ -211,9 +224,48 @@ export function releaseThreadUndoShortcut() {
 
 /** Shows one compact confirmation for the currently undoable thread actions. */
 export function showThreadUndoNotice(options: UndoOptions) {
-  if (!options.claim.isCurrent()) return;
-  liveUndos.push(options);
+  showLiveUndos([options]);
+}
+
+function showLiveUndos(entries: readonly LiveUndo[]) {
+  const current = entries.filter((entry) => {
+    if (entry.claim.isCurrent()) return true;
+    entry.commit?.();
+    return false;
+  });
+  if (current.length === 0) return;
+  liveUndos.push(...current);
   shortcutClaimed = true;
   refreshNotice();
   scheduleExpiry();
+}
+
+export type ThreadUndoBatch = {
+  /** Holds an action's Undo until `close`, in place of `showThreadUndoNotice`. */
+  readonly show: (options: UndoOptions) => void;
+  /** Shows every held Undo as one notice that restores them together. */
+  readonly close: () => void;
+};
+
+/**
+ * Collects the Undos of one bulk action. Nothing shows while it runs, so Undo cannot restore
+ * only the part that finished, and the batch never merges with other actions' notices.
+ */
+export function beginThreadUndoBatch(): ThreadUndoBatch {
+  const batch = {};
+  let held: LiveUndo[] = [];
+  let closed = false;
+  return {
+    show: (options) => {
+      if (closed) showThreadUndoNotice(options);
+      else held.push({ ...options, batch });
+    },
+    close: () => {
+      if (closed) return;
+      closed = true;
+      const entries = held;
+      held = [];
+      showLiveUndos(entries);
+    },
+  };
 }

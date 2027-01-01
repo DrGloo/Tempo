@@ -2210,6 +2210,9 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
         row.viewedImages &&
           row.kind !== "turn-fold" &&
           "flex items-start gap-2 *:first:min-w-0 *:first:flex-1",
+        row.kind === "work" &&
+          row.viewedImages &&
+          "has-[[data-expanded-work]]:block has-[[data-expanded-work]]:[&>[data-image-gallery]]:hidden",
         isWorkLogRow || isWorkLogEvent
           ? undefined
           : row.kind === "turn-fold" || row.kind === "working"
@@ -2465,11 +2468,9 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
           agents={row.agents}
           label={error ? `${row.label} · ${error}` : row.label}
         />
-        <TimelineRowTimestamp
-          createdAt={row.createdAt}
-          timestampFormat={ctx.timestampFormat}
-          className="ms-auto"
-        />
+        <div className="ms-auto flex min-w-0 justify-end overflow-hidden">
+          <TimelineRowTimestamp createdAt={row.createdAt} timestampFormat={ctx.timestampFormat} />
+        </div>
         {row.viewedImages ? <ViewedImageThumbnails images={row.viewedImages} /> : null}
       </div>
       {loading ? <WorkHistorySkeleton /> : null}

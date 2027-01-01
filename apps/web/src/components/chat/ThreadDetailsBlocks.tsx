@@ -65,6 +65,8 @@ export function ThreadDetailsBlocks(props: {
     if (last && block.group !== null && last[0]!.group === block.group) last.push(block);
     else runs.push([block]);
   }
+  // A custom order can split the usage blocks; only the first of their runs is headed.
+  const firstUsageRun = runs.findIndex((run) => run[0]!.group === "usage");
   // A block that renders nothing is hidden by CSS. Left in the list, its zero-size box throws
   // its neighbors' drag offsets off the card, so a drag skips it. Content can come and go mid-drag.
   const syncHiddenBlocks = () => {
@@ -195,7 +197,7 @@ export function ThreadDetailsBlocks(props: {
                   <ThreadDetailsSection
                     headingId={`thread-details-${run[0]!.id}-group-heading`}
                     title={groupTitles[group]}
-                    showHeading={group === "usage"}
+                    showHeading={group === "usage" && index === firstUsageRun}
                     separated={false}
                   >
                     <div

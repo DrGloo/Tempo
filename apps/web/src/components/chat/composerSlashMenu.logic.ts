@@ -11,7 +11,6 @@ export const SlashSkillUsageSchema = Schema.Record(
 );
 export type SlashSkillUsage = typeof SlashSkillUsageSchema.Type;
 
-export const SLASH_SKILL_USAGE_STORAGE_KEY = "tempo:composer-skill-usage";
 export const EMPTY_SLASH_SKILL_USAGE: SlashSkillUsage = {};
 
 export type SlashMenuSection = "skills" | "commands";
@@ -40,7 +39,7 @@ function decayedSkillScore(usage: SlashSkillUsage, name: string, now: number): n
 
 function slashItemName(item: ComposerCommandItem): string {
   if (item.type === "skill") return item.skill.name;
-  if (item.type === "provider-slash-command") return item.command.name;
+  if (item.type === "provider-slash-command") return item.skillName ?? item.command.name;
   return item.type === "slash-command" ? item.command : "";
 }
 
@@ -57,10 +56,15 @@ export interface SlashMenuGroup {
   readonly items: ReadonlyArray<ComposerCommandItem>;
 }
 
-/** 0: exact name match, 1: prefix match, 2: substring match, 3: matched only via description. */
+/** -1: exact built-in, 0: exact name match, 1: prefix match, 2: substring match, 3: matched only via description. */
 function nameMatchRank(item: ComposerCommandItem, query: string): number {
-  const name = slashItemName(item).toLowerCase();
+  const name = slashItemName(item).toLowerCase().normalize("NFC");
+  if (item.type === "skill") {
+    if (query === "skill") return 0;
+    if (query.startsWith("skill:")) query = query.slice("skill:".length);
+  }
   const shortName = name.slice(name.lastIndexOf(":") + 1);
+  if (name === query && item.type === "slash-command") return -1;
   if (name === query || shortName === query) return 0;
   if (name.startsWith(query) || shortName.startsWith(query)) return 1;
   return name.includes(query) ? 2 : 3;
@@ -79,15 +83,12 @@ export function organizeSlashMenuItems(
   query = "",
 ): SlashMenuGroup[] {
   // Descriptions are shown only on hover/highlight, so hide description-only matches when names match.
+  query = query.normalize("NFC");
   const nameMatches = found.filter((item) => nameMatchRank(item, query) < 3);
   const items = nameMatches.length > 0 ? nameMatches : found;
-  // Before workspace skills finish scanning, some providers surface skills as slash commands.
-  const hasExplicitSkills = items.some((item) => item.type === "skill");
   const isSkillItem = (item: ComposerCommandItem) =>
     item.type === "skill" ||
-    (!hasExplicitSkills &&
-      item.type === "provider-slash-command" &&
-      usage[item.command.name] !== undefined);
+    (item.type === "provider-slash-command" && item.skillName !== undefined);
   // Plugin-provided skills are namespaced with a colon (e.g. "plugin:skill").
   const isPluginSkill = (item: ComposerCommandItem) => Number(slashItemName(item).includes(":"));
   const compareByNameRank = (a: ComposerCommandItem, b: ComposerCommandItem) =>
@@ -153,7 +154,13 @@ export function organizeSlashMenuItems(
   ];
   // Enter picks the first row when filtering, so promote Commands when a command matches better.
   const [topSkill, topCommand] = [skills[0], commands[0]];
-  if (query && topSkill && topCommand && compareByNameRank(topCommand, topSkill) < 0) {
+  if (
+    query &&
+    topSkill &&
+    topCommand &&
+    (compareByNameRank(topCommand, topSkill) < 0 ||
+      slashItemName(topCommand).toLowerCase().normalize("NFC") === query)
+  ) {
     groups.reverse();
   }
   return groups.filter((group) => group.items.length > 0);

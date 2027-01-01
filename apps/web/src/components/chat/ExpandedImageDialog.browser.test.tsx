@@ -54,9 +54,16 @@ describe("ExpandedImageDialog", () => {
     await expect.element(page.getByRole("img", { name: "red.svg" })).toBeVisible();
     const popup = document.querySelector('[data-slot="media-dialog-popup"]');
     await vi.waitFor(() => expect(popup?.contains(document.activeElement)).toBe(true));
+    const announcement = popup!.querySelector('[aria-live="polite"]')!;
+    const names = page.getByRole("button", { name: "red.svg", exact: true });
+    await act(() => {
+      names.element().dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaX: 110 }));
+    });
+    expect(announcement.textContent).toContain("1 of 2");
     await userEvent.keyboard("{ArrowRight}");
     await expect.element(page.getByRole("img", { name: "green.svg" })).toBeVisible();
     await expect.element(next).toHaveAttribute("aria-disabled", "true");
+    expect(announcement.textContent).toContain("2 of 2");
     await userEvent.keyboard("{ArrowRight}");
     await expect.element(page.getByRole("img", { name: "green.svg" })).toBeVisible();
     await userEvent.keyboard("{ArrowLeft}");
