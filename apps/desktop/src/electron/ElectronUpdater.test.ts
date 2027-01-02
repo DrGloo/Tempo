@@ -115,6 +115,36 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "darwin")(
           assert.equal(checkForUpdates.mock.calls.length, 2);
         }).pipe(Effect.provide(ElectronUpdater.layer)),
     );
+
+    it.effect("leaves the archive to the bundled helper when Squirrel would reject it", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const resources = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "tempo-mac-helper-",
+        });
+        yield* fileSystem.writeFileString(path.join(resources, "tempo-mac-update"), "");
+        const checkForUpdates = vi.fn(() =>
+          nativeUpdater.emit("error", new Error("Code signature did not pass validation")),
+        );
+        Object.assign(nativeUpdater, { checkForUpdates });
+
+        const { resourcesPath } = process;
+        const { isUpdateSupported } = autoUpdater;
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            Object.assign(process, { resourcesPath });
+            autoUpdater.isUpdateSupported = isUpdateSupported;
+          }),
+        );
+        Object.assign(process, { resourcesPath: resources });
+        vi.resetModules();
+        const packaged = yield* Effect.promise(() => import("./ElectronUpdater.ts"));
+
+        yield* packaged.make.prepareInstall;
+        assert.equal(checkForUpdates.mock.calls.length, 0);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    );
   },
 );
 
